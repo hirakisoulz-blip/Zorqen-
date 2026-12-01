@@ -169,7 +169,7 @@ export default class OpenAILikeProvider extends BaseProvider {
 }).ZORQEN_AI;
 
 const bindingFetch: typeof fetch | undefined = aiBinding
-  ? (input, init) => aiBinding.fetch(new Request(input, init))
+  ? (input, init) => aiBinding.fetch(input, init)
   : undefined;
 
 return getOpenAILikeModel(
