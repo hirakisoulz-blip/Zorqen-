@@ -164,6 +164,19 @@ export default class OpenAILikeProvider extends BaseProvider {
       throw new Error(`Missing configuration for ${this.name} provider`);
     }
 
-    return getOpenAILikeModel(baseUrl, apiKey, model);
+    const aiBinding = (serverEnv as Env & {
+  ZORQEN_AI?: Fetcher;
+}).ZORQEN_AI;
+
+const bindingFetch: typeof fetch | undefined = aiBinding
+  ? (input, init) => aiBinding.fetch(new Request(input, init))
+  : undefined;
+
+return getOpenAILikeModel(
+  baseUrl,
+  apiKey,
+  model,
+  bindingFetch,
+);
   }
 }
