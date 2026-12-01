@@ -20,8 +20,8 @@ export default class OpenAILikeProvider extends BaseProvider {
     serverEnv: Record<string, string> = {},
   ): Promise<ModelInfo[]> {
     const { baseUrl, apiKey } = this.getProviderBaseUrlAndKey({
-      apiKeys,
-      providerSettings: settings,
+      apiKeys: undefined,
+      providerSettings: undefined,
       serverEnv,
       defaultBaseUrlKey: 'OPENAI_LIKE_API_BASE_URL',
       defaultApiTokenKey: 'OPENAI_LIKE_API_KEY',
@@ -153,8 +153,8 @@ export default class OpenAILikeProvider extends BaseProvider {
     const envRecord = this.convertEnvToRecord(serverEnv);
 
     const { baseUrl, apiKey } = this.getProviderBaseUrlAndKey({
-      apiKeys,
-      providerSettings: providerSettings?.[this.name],
+      apiKeys: undefined,
+      providerSettings: undefined,
       serverEnv: envRecord,
       defaultBaseUrlKey: 'OPENAI_LIKE_API_BASE_URL',
       defaultApiTokenKey: 'OPENAI_LIKE_API_KEY',
