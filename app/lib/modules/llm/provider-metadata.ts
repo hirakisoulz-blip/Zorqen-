@@ -945,12 +945,18 @@ export const PROVIDER_METADATA = {
     },
 
     staticModels: [
-      {
-        name: 'z-ai/glm-5.3-flash',
-        label: 'GLM 5.3 Flash',
+            {
+        name: 'openrouter/free',
+        label: 'OpenRouter Free (Auto)',
         provider: 'OpenRouter',
-        maxTokenAllowed: 1310720,
-        maxCompletionTokens: 16384,
+        maxTokenAllowed: 131072,
+      },
+        {
+    name: 'z-ai/glm-5.3-flash',
+    label: 'GLM 5.3 Flash',
+    provider: 'OpenRouter',
+    maxTokenAllowed: 1310720,
+    maxCompletionTokens: 16384,
       },
       {
         name: 'anthropic/claude-3.5-sonnet',
