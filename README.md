@@ -1,18 +1,14 @@
-# Agent Starter
+# Zorqen
 
-![npm i agents command](./npm-agents-banner.svg)
-
-<a href="https://deploy.workers.cloudflare.com/?url=https://github.com/cloudflare/agents-starter"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare"/></a>
-
-A starter template for building AI chat agents on Cloudflare, powered by the [Agents SDK](https://developers.cloudflare.com/agents/).
+An AI chat agent built on Cloudflare, powered by the [Agents SDK](https://developers.cloudflare.com/agents/).
 
 Uses Workers AI (no API key required), with tools for weather, timezone detection, calculations with approval, task scheduling, and vision (image input).
 
 ## Quick start
 
 ```bash
-npx create-cloudflare@latest --template cloudflare/agents-starter
-cd agents-starter
+git clone https://github.com/hirakisoulz-blip/Zorqen-.git
+cd Zorqen-
 npm install
 npm run dev
 ```
@@ -56,11 +52,7 @@ src/
 - **Kumo UI** — Cloudflare's design system with dark/light mode
 - **Real-time** — WebSocket connection with automatic reconnection and message persistence
 
-## Making it your own
-
-### Name your project
-
-Update the name in `package.json` and `wrangler.jsonc` — the `name` in `wrangler.jsonc` becomes your deployed Worker's URL (`<name>.<subdomain>.workers.dev`).
+## Customize Zorqen
 
 ### Change the system prompt
 
@@ -68,7 +60,7 @@ Edit the `system` string in `server.ts` to give your agent a different personali
 
 ### Replace the demo tools with real ones
 
-The starter ships with demo tools (`getWeather` returns random data, `calculate` does basic arithmetic). Replace them with real implementations:
+Zorqen ships with demo tools (`getWeather` returns random data, `calculate` does basic arithmetic). Replace them with real implementations:
 
 ```ts
 // In server.ts, replace a demo tool with a real API call:
@@ -179,7 +171,7 @@ See [MCP Client API](https://developers.cloudflare.com/agents/api-reference/mcp-
 
 ## Use a different AI model provider
 
-The starter uses [Workers AI](https://developers.cloudflare.com/workers-ai/) by default (no API key needed). To use a different provider:
+Zorqen uses [Workers AI](https://developers.cloudflare.com/workers-ai/) by default (no API key needed). To use a different provider:
 
 ### OpenAI
 
@@ -231,7 +223,7 @@ ANTHROPIC_API_KEY=your-key-here
 npm run deploy
 ```
 
-Your agent is live on Cloudflare's global network. Messages persist in SQLite, streams resume on disconnect, and the agent hibernates when idle.
+Zorqen is live on Cloudflare's global network. Messages persist in SQLite, streams resume on disconnect, and the agent hibernates when idle.
 
 ## Learn more
 
