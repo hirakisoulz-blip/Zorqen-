@@ -139,7 +139,8 @@ npm run build   # production build
 - **Three tool patterns** — server-side auto-execute, client-side (browser), and human-in-the-loop approval
 - **Scheduling** — one-time, delayed, and recurring (cron) tasks
 - **Reasoning display** — shows model thinking as it streams, collapses when done
-- **Debug mode** — toggle in the header to inspect raw message JSON for each message
+- **Top navigation** — Chat, Apps, Automations and History tabs
+- **Apps and Automations sections** — empty states ready for future app connections and scheduled-task lists
 - **Kumo UI** — Cloudflare's design system with dark/light mode
 - **Real-time** — WebSocket connection with automatic reconnection and message persistence
 
