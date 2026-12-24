@@ -21,6 +21,10 @@ npm run dev
 > variable (e.g. in a `.env` file). No third-party (OpenAI/Anthropic) key is
 > needed, but a Cloudflare login is.
 
+> **Clerk keys are required.** The app now asks users to sign in. Follow
+> [Authentication setup](#authentication-setup) before `npm run dev`, or the page
+> shows a short setup message instead of the chat.
+
 Open [http://localhost:5173](http://localhost:5173) to see your agent in action.
 
 Try these prompts to see the different features:
@@ -35,10 +39,97 @@ Try these prompts to see the different features:
 
 ```
 src/
-  server.ts    # Chat agent with tools and scheduling
-  app.tsx      # Chat UI built with Kumo components
-  client.tsx   # React entry point
-  styles.css   # Tailwind + Kumo styles
+  server.ts         # Worker: auth routes, agent routing, chat tools, scheduling
+  auth.ts           # Server-only Clerk verification and signed chat cookie
+  app.tsx           # Chat UI built with Kumo components
+  client.tsx        # React entry point with ClerkProvider
+  worker-env.d.ts   # Extra Worker secret types
+  styles.css        # Tailwind + Kumo styles
+```
+
+## Authentication setup
+
+Zorqen uses [Clerk](https://clerk.com) for sign-in and sign-up. Each signed-in
+user gets a separate `ChatAgent` instance (one Durable Object per Clerk user ID).
+
+### 1. Create a Clerk application
+
+1. Open the [Clerk Dashboard](https://dashboard.clerk.com/) and create an
+   application.
+2. Use the **Development** instance while you test. It gives development keys.
+3. Open **API keys** and copy the **Publishable Key** and the **Secret Key**.
+
+### 2. Put the keys in the right place
+
+| Variable                              | Where it goes                                                     | Who can see it       |
+| ------------------------------------- | ----------------------------------------------------------------- | -------------------- |
+| `VITE_CLERK_PUBLISHABLE_KEY`          | `.env.local` for local dev, and the build environment for deploys | Browser (public)     |
+| `CLERK_SECRET_KEY`                    | `.dev.vars` for local dev, and Worker secrets for deploys         | Worker only (secret) |
+| `CHAT_SESSION_SECRET`                 | `.dev.vars` for local dev, and Worker secrets for deploys         | Worker only (secret) |
+| `CLERK_AUTHORIZED_PARTIES` (optional) | Same place as the other Worker secrets                            | Worker only          |
+
+Local files:
+
+```bash
+# .env.local  (git-ignored)
+VITE_CLERK_PUBLISHABLE_KEY=pk_test_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+```
+
+```bash
+# .dev.vars  (git-ignored, copy from .dev.vars.example)
+CLERK_SECRET_KEY=sk_test_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+CHAT_SESSION_SECRET=replace-with-a-random-string-of-32-or-more-characters
+# CLERK_AUTHORIZED_PARTIES=http://localhost:5173,https://zorqen.example.workers.dev
+```
+
+Make `CHAT_SESSION_SECRET` with `openssl rand -base64 32`.
+
+`CLERK_AUTHORIZED_PARTIES` is optional. Use it to list the browser origins that
+may use your Clerk tokens, for example `http://localhost:5173` plus your
+production URL. Separate the origins with commas.
+
+### 3. Set the production values
+
+```bash
+# Publishable key: needed when you build the frontend.
+# Put it in .env.production, or export it in the shell before the build.
+export VITE_CLERK_PUBLISHABLE_KEY=pk_test_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+# Worker secrets: stored on Cloudflare, never in the repo.
+npx wrangler secret put CLERK_SECRET_KEY
+npx wrangler secret put CHAT_SESSION_SECRET
+```
+
+In the Cloudflare dashboard you can also set them under **Workers & Pages →
+zorqen → Settings → Variables and Secrets**.
+
+Never put `CLERK_SECRET_KEY` or `CHAT_SESSION_SECRET` in a `VITE_` variable. Vite
+copies `VITE_` values into the browser bundle.
+
+### 4. How the auth flow works
+
+1. The browser shows Clerk's `<SignIn />` or `<SignUp />` component.
+2. After sign-in, `src/app.tsx` sends the Clerk session token to
+   `GET /api/session` as `Authorization: Bearer <token>`.
+3. The Worker verifies that token with `verifyToken` from `@clerk/backend`. This
+   checks the signature against your Clerk JWKS, the expiry and the issuer.
+4. The Worker finds the Clerk user ID (`sub`) and sets a signed, HttpOnly cookie
+   named `zorqen_session`. The cookie lasts one hour.
+5. The chat socket connects to `/chat`. The Worker verifies the cookie and picks
+   the agent name `clerk_<user_id>`. The browser never sends a user ID, so it
+   cannot choose another user's agent.
+6. `GET /api/me` is an example protected endpoint. It returns the verified user
+   ID, or `401`.
+
+`/agents/*` is also protected. A request must carry a valid session cookie and
+must name your own agent, so the MCP OAuth callback still works and other
+instances stay private.
+
+### Local checks
+
+```bash
+npm run check   # format, lint, types
+npm run build   # production build
 ```
 
 ## What's included
