@@ -1,0 +1,12 @@
+# Copy this file to `.dev.vars` and fill in your own values.
+# `.dev.vars` is git-ignored. Never commit real keys.
+
+# Clerk Secret Key (server-side only, never prefix with VITE_).
+CLERK_SECRET_KEY=sk_test_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+# Random string with 32 or more characters. Signs the Zorqen chat cookie.
+# Generate one with: openssl rand -base64 32
+CHAT_SESSION_SECRET=change-me-to-a-random-string
+
+# Optional: comma-separated origins allowed to use Clerk tokens here.
+# CLERK_AUTHORIZED_PARTIES=http://localhost:5173,https://zorqen.example.workers.dev

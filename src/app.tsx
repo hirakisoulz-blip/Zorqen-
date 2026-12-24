@@ -1,4 +1,12 @@
-import { Suspense, useCallback, useState, useEffect, useRef } from "react";
+import {
+  Suspense,
+  useCallback,
+  useState,
+  useEffect,
+  useRef,
+  type ReactNode
+} from "react";
+import { SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
 import { useAgent } from "agents/react";
 import { useAgentChat } from "@cloudflare/ai-chat/react";
 import { getToolName, isToolUIPart, type UIMessage } from "ai";
@@ -37,7 +45,8 @@ import {
   XIcon,
   WrenchIcon,
   PaperclipIcon,
-  ImageIcon
+  ImageIcon,
+  SignOutIcon
 } from "@phosphor-icons/react";
 
 // ── Attachment helpers ────────────────────────────────────────────────
@@ -281,8 +290,13 @@ function Chat() {
   const [isAddingServer, setIsAddingServer] = useState(false);
   const mcpPanelRef = useRef<HTMLDivElement>(null);
 
+  const { signOut } = useClerk();
+
+  // The Worker picks the ChatAgent instance for the signed-in user. `basePath`
+  // sends the socket to /chat, and the Worker adds the verified user name.
   const agent = useAgent<ChatAgent>({
     agent: "ChatAgent",
+    basePath: "chat",
     onOpen: useCallback(() => setConnected(true), []),
     onClose: useCallback(() => setConnected(false), []),
     onError: useCallback(
@@ -690,6 +704,19 @@ function Chat() {
             >
               Clear
             </Button>
+            <Button
+              variant="secondary"
+              shape="square"
+              aria-label="Sign out"
+              icon={<SignOutIcon size={16} />}
+              onClick={async () => {
+                await fetch("/api/session", {
+                  method: "DELETE",
+                  credentials: "same-origin"
+                }).catch(() => undefined);
+                await signOut({ redirectUrl: "/" });
+              }}
+            />
           </div>
         </div>
       </header>
@@ -962,6 +989,149 @@ function Chat() {
   );
 }
 
+// ── Authentication gate ───────────────────────────────────────────────
+
+function CenteredNotice({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex items-center justify-center h-screen px-5 text-center text-kumo-subtle">
+      {children}
+    </div>
+  );
+}
+
+function AuthScreen() {
+  const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in");
+
+  const switchMode = (next: "sign-in" | "sign-up") => {
+    // Clear Clerk hash routing steps before showing the other component.
+    window.history.replaceState(null, "", window.location.pathname);
+    setMode(next);
+  };
+
+  return (
+    <div className="flex flex-col h-screen bg-kumo-elevated">
+      <header className="px-5 py-4 bg-kumo-base border-b border-kumo-line">
+        <div className="max-w-3xl mx-auto flex items-center gap-3">
+          <h1 className="text-lg font-semibold text-kumo-default">
+            <span className="mr-2">⛅</span>Zorqen
+          </h1>
+          <Badge variant="secondary">
+            <ChatCircleDotsIcon size={12} weight="bold" className="mr-1" />
+            AI Chat
+          </Badge>
+        </div>
+      </header>
+      <div className="flex-1 overflow-y-auto flex flex-col items-center justify-center gap-4 p-5">
+        {mode === "sign-in" ? (
+          <SignIn routing="hash" />
+        ) : (
+          <SignUp routing="hash" />
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => switchMode(mode === "sign-in" ? "sign-up" : "sign-in")}
+        >
+          {mode === "sign-in"
+            ? "No account yet? Sign up"
+            : "Already have an account? Sign in"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function AuthGate() {
+  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { signOut } = useClerk();
+  const [session, setSession] = useState<"loading" | "ready" | "error">(
+    "loading"
+  );
+  const [attempt, setAttempt] = useState(0);
+
+  // Exchange the Clerk session token for a signed Zorqen cookie. The Worker
+  // verifies the token and sets the cookie; the browser never sends a user ID.
+  useEffect(() => {
+    if (!isLoaded) return;
+    if (!isSignedIn) {
+      setSession("loading");
+      return;
+    }
+    let cancelled = false;
+    setSession("loading");
+    (async () => {
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("No Clerk session token");
+        const response = await fetch("/api/session", {
+          method: "GET",
+          headers: { Authorization: `Bearer ${token}` },
+          credentials: "same-origin"
+        });
+        if (cancelled) return;
+        setSession(response.ok ? "ready" : "error");
+      } catch {
+        if (!cancelled) setSession("error");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoaded, isSignedIn, getToken, attempt]);
+
+  // Keep the signed cookie fresh while the tab stays open.
+  useEffect(() => {
+    if (session !== "ready") return;
+    const timer = setInterval(
+      () => {
+        void (async () => {
+          try {
+            const token = await getToken();
+            if (!token) return;
+            await fetch("/api/session", {
+              headers: { Authorization: `Bearer ${token}` },
+              credentials: "same-origin"
+            });
+          } catch {
+            // The next reconnect or reload will retry.
+          }
+        })();
+      },
+      45 * 60 * 1000
+    );
+    return () => clearInterval(timer);
+  }, [session, getToken]);
+
+  if (!isLoaded) return <CenteredNotice>Loading...</CenteredNotice>;
+  if (!isSignedIn) return <AuthScreen />;
+  if (session === "loading") return <CenteredNotice>Loading...</CenteredNotice>;
+
+  if (session === "error") {
+    return (
+      <CenteredNotice>
+        <div className="flex flex-col items-center gap-3">
+          <Text>Could not open a chat session.</Text>
+          <div className="flex gap-2">
+            <Button variant="primary" onClick={() => setAttempt((n) => n + 1)}>
+              Try again
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                await signOut({ redirectUrl: "/" });
+              }}
+            >
+              Sign out
+            </Button>
+          </div>
+        </div>
+      </CenteredNotice>
+    );
+  }
+
+  return <Chat />;
+}
+
 export default function App() {
   return (
     <Toasty>
@@ -972,7 +1142,7 @@ export default function App() {
           </div>
         }
       >
-        <Chat />
+        <AuthGate />
       </Suspense>
     </Toasty>
   );
