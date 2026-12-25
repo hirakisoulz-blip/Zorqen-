@@ -125,10 +125,40 @@ copies `VITE_` values into the browser bundle.
 must name your own agent, so the MCP OAuth callback still works and other
 instances stay private.
 
+### App connections (Composio)
+
+The Apps tab connects the signed-in user's own accounts through Composio. Four
+Worker values are needed. The first two are secrets; the last two are ordinary
+variables.
+
+| Name                          | What it does                                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `COMPOSIO_API_KEY`            | Project API key. Server-side only, never `VITE_`.                                                             |
+| `COMPOSIO_TOOLKITS`           | Owner allowlist, for example `gmail,slack`. The whole list is rejected if one entry is malformed.             |
+| `COMPOSIO_OAUTH_VERIFIER_URL` | The URL set as the project's OAuth callback verifier, exactly `https://<your-worker-host>/api/apps/callback`. |
+| `CHAT_SESSION_SECRET`         | Already required. It signs the session cookie that names the user.                                            |
+
+**Verified completion is required.** In the Composio dashboard, open
+**Settings → General** and set the OAuth callback verifier URL to this Worker's
+`/api/apps/callback`, then set the same value as
+`COMPOSIO_OAUTH_VERIFIER_URL`. While the value is missing or different, the Apps
+API reports `connectEnabled: false` and the Connect buttons stay closed. This
+is deliberate: without the verifier, Composio activates a link on its own, so a
+link passed to another person could attach that person's account to the sender.
+With the verifier, Composio holds the connection until this Worker confirms the
+signed-in user, and only that user's own account activates.
+
+**Previews.** A preview build is a separate Worker version. Give it its own
+values, or leave it unconfigured and test with `npm run dev` and `.dev.vars`.
+Do not copy production secrets into a preview build, and do not commit any
+secret. A preview without `CLERK_SECRET_KEY` and `CHAT_SESSION_SECRET` answers
+`503` on `/api/session` and `/api/apps`, which is expected.
+
 ### Local checks
 
 ```bash
 npm run check   # format, lint, types
+npm test        # unit and route tests
 npm run build   # production build
 ```
 

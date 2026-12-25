@@ -12,9 +12,16 @@ CHAT_SESSION_SECRET=change-me-to-a-random-string
 # CLERK_AUTHORIZED_PARTIES=http://localhost:5173,https://zorqen.example.workers.dev
 
 # Composio project API key (server-side only, never prefix with VITE_).
-# Stage 1 does not use it in the running app yet.
+# The Apps tab and the connection routes use it. Never expose it to the browser.
 COMPOSIO_API_KEY=ak_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 # Owner-controlled app allowlist: comma-separated Composio toolkit slugs.
 # The server rejects the whole list if one entry is malformed.
 COMPOSIO_TOOLKITS=gmail,slack,github
+
+# The OAuth callback verifier URL, exactly as set in the Composio project
+# (Settings -> General). It must be this Worker's own callback path, for
+# example https://zorqen.example.com/api/apps/callback. While this is unset or
+# different, connecting apps stays closed: Composio would otherwise activate a
+# link by itself, and a shared link could attach another person's account.
+COMPOSIO_OAUTH_VERIFIER_URL=https://zorqen.example.com/api/apps/callback

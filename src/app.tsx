@@ -356,30 +356,428 @@ function EmptyCard({
   );
 }
 
+// ── Apps ──────────────────────────────────────────────────────────────
+
+/** Mirrors the safe app summary the Worker returns. No IDs or tokens. */
+type AppState =
+  | "connected"
+  | "pending"
+  | "attention"
+  | "no_auth"
+  | "not_connected";
+
+interface AppItem {
+  slug: string;
+  name: string;
+  description: string;
+  authRequired: boolean;
+  state: AppState;
+}
+
+interface AppsNotice {
+  result: string;
+  slug: string;
+}
+
+function appStatusText(app: AppItem): string {
+  switch (app.state) {
+    case "connected":
+      return "Connected";
+    case "pending":
+      return "Waiting for sign-in";
+    case "attention":
+      return "Needs attention";
+    case "no_auth":
+      return "Ready to use";
+    default:
+      return "Not connected";
+  }
+}
+
+function appsNoticeText(notice: AppsNotice, apps: AppItem[] | null): string {
+  const name = apps?.find((app) => app.slug === notice.slug)?.name;
+  const label = name ? ` ${name}` : " this app";
+  switch (notice.result) {
+    case "connected":
+      return `${name ?? "The app"} is connected to your account.`;
+    case "pending":
+      return `The sign-in for${label} is not finished yet. Open the app card to try again.`;
+    case "signin":
+      return "Please sign in again to connect apps.";
+    case "unsupported":
+      return "This app is not available in Zorqen.";
+    default:
+      return `The sign-in for${label} did not finish. Please try again.`;
+  }
+}
+
+function AppCard({
+  app,
+  busy,
+  busyAction,
+  confirming,
+  connectEnabled,
+  message,
+  onConnect,
+  onAskDisconnect,
+  onCancelDisconnect,
+  onCancelPending,
+  onDisconnect
+}: {
+  app: AppItem;
+  busy: boolean;
+  busyAction?: "connect" | "disconnect";
+  confirming: boolean;
+  connectEnabled: boolean;
+  message?: string;
+  onConnect: () => void;
+  onAskDisconnect: () => void;
+  onCancelDisconnect: () => void;
+  onCancelPending: () => void;
+  onDisconnect: () => void;
+}) {
+  const isConnected = app.state === "connected";
+  const isPending = app.state === "pending";
+  const needsAttention = app.state === "attention";
+  const connecting = busy && busyAction === "connect";
+  const disconnecting = busy && busyAction === "disconnect";
+
+  return (
+    <Surface className="rounded-xl ring ring-kumo-line p-4 flex flex-col gap-3">
+      <div className="flex items-start gap-3">
+        <div
+          className="shrink-0 h-11 w-11 rounded-lg bg-kumo-control ring ring-kumo-line flex items-center justify-center text-base font-semibold text-kumo-default select-none"
+          aria-hidden="true"
+        >
+          {app.name.slice(0, 1).toUpperCase()}
+        </div>
+        <div className="min-w-0 flex-1 space-y-1">
+          <Text size="sm" bold as="h3">
+            {app.name}
+          </Text>
+          <Text size="xs" variant="secondary">
+            {app.description || "Connects this app to your Zorqen account."}
+          </Text>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <CircleIcon
+          size={8}
+          weight="fill"
+          className={
+            isConnected
+              ? "text-kumo-success"
+              : needsAttention
+                ? "text-kumo-danger"
+                : isPending
+                  ? "text-kumo-warning"
+                  : "text-kumo-inactive"
+          }
+        />
+        <Text size="xs" variant="secondary">
+          {appStatusText(app)}
+        </Text>
+      </div>
+
+      {message && (
+        <Text size="xs" variant="secondary">
+          {message}
+        </Text>
+      )}
+
+      <div className="mt-auto flex flex-wrap gap-2">
+        {confirming ? (
+          <>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={busy}
+              onClick={onDisconnect}
+            >
+              {disconnecting ? "Disconnecting…" : "Confirm disconnect"}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={onCancelDisconnect}
+            >
+              Cancel
+            </Button>
+          </>
+        ) : isConnected ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            onClick={onAskDisconnect}
+          >
+            {disconnecting ? "Disconnecting…" : "Disconnect"}
+          </Button>
+        ) : isPending ? (
+          <>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={busy || !connectEnabled}
+              onClick={onConnect}
+            >
+              {connecting ? "Opening…" : "Try again"}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={onCancelPending}
+            >
+              {disconnecting ? "Cancelling…" : "Cancel"}
+            </Button>
+          </>
+        ) : needsAttention ? (
+          <>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={busy || !connectEnabled}
+              onClick={onConnect}
+            >
+              {connecting ? "Opening…" : "Try again"}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={onAskDisconnect}
+            >
+              {disconnecting ? "Removing…" : "Remove"}
+            </Button>
+          </>
+        ) : connectEnabled ? (
+          <Button
+            variant={app.state === "no_auth" ? "secondary" : "primary"}
+            size="sm"
+            disabled={busy}
+            onClick={onConnect}
+          >
+            {connecting ? "Opening…" : "Connect"}
+          </Button>
+        ) : (
+          <Text size="xs" variant="secondary">
+            Connecting is not open yet.
+          </Text>
+        )}
+      </div>
+    </Surface>
+  );
+}
+
 function AppsPanel() {
+  const [apps, setApps] = useState<AppItem[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<{
+    slug: string;
+    action: "connect" | "disconnect";
+  } | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<AppsNotice | null>(null);
+  const [connectEnabled, setConnectEnabled] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+
+  // Read the callback result once, then drop it from the address bar.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get("result");
+    if (params.get("tab") === "apps" || result) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    if (result) setNotice({ result, slug: params.get("app") ?? "" });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setLoadError(null);
+    (async () => {
+      try {
+        const response = await fetch("/api/apps", {
+          credentials: "same-origin",
+          headers: { accept: "application/json" }
+        });
+        const data = (await response.json().catch(() => null)) as {
+          apps?: AppItem[];
+          connectEnabled?: boolean;
+          message?: string;
+        } | null;
+        if (cancelled) return;
+        if (response.status === 401) {
+          setLoadError("Your session ended. Reload the page to sign in again.");
+        } else if (!response.ok || !Array.isArray(data?.apps)) {
+          setLoadError(data?.message ?? "Could not load your apps.");
+        } else {
+          setApps(data.apps);
+          setConnectEnabled(data.connectEnabled === true);
+        }
+      } catch {
+        if (!cancelled) setLoadError("Could not load your apps.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt]);
+
+  const setMessage = useCallback((slug: string, message: string) => {
+    setMessages((prev) => ({ ...prev, [slug]: message }));
+  }, []);
+
+  const connect = useCallback(
+    async (app: AppItem) => {
+      setBusy({ slug: app.slug, action: "connect" });
+      setMessage(app.slug, "");
+      try {
+        const response = await fetch(
+          `/api/apps/${encodeURIComponent(app.slug)}/connect`,
+          { method: "POST", credentials: "same-origin" }
+        );
+        const data = (await response.json().catch(() => null)) as {
+          redirectUrl?: string;
+          message?: string;
+        } | null;
+        if (response.ok && typeof data?.redirectUrl === "string") {
+          window.location.assign(data.redirectUrl);
+          return;
+        }
+        setMessage(
+          app.slug,
+          data?.message ?? "Could not start the sign-in. Please try again."
+        );
+      } catch {
+        setMessage(app.slug, "Could not start the sign-in. Please try again.");
+      } finally {
+        setBusy(null);
+      }
+    },
+    [setMessage]
+  );
+
+  const disconnect = useCallback(
+    async (app: AppItem) => {
+      setBusy({ slug: app.slug, action: "disconnect" });
+      setMessage(app.slug, "");
+      try {
+        const response = await fetch(
+          `/api/apps/${encodeURIComponent(app.slug)}/disconnect`,
+          { method: "POST", credentials: "same-origin" }
+        );
+        const data = (await response.json().catch(() => null)) as {
+          message?: string;
+        } | null;
+        if (!response.ok) {
+          setMessage(
+            app.slug,
+            data?.message ?? "Could not disconnect this app."
+          );
+          return;
+        }
+        setConfirming(null);
+        setAttempt((n) => n + 1);
+      } catch {
+        setMessage(app.slug, "Could not disconnect this app.");
+      } finally {
+        setBusy(null);
+      }
+    },
+    [setMessage]
+  );
+
   return (
     <div className="h-full overflow-y-auto">
       <div className="max-w-3xl mx-auto px-5 py-6 space-y-5">
         <SectionHeader
           title="Apps"
           description="Connect apps so Zorqen can work with your tools."
-          action={
-            <Button
-              variant="secondary"
-              icon={<PlusIcon size={16} />}
-              disabled
-              title="App connections are not open yet"
-            >
-              Connect app
-            </Button>
-          }
         />
-        <EmptyCard icon={<AppWindowIcon size={30} />} title="No apps connected">
-          <Text size="sm" variant="secondary">
-            App connections are not open yet. When they are ready, the apps you
-            connect will show here.
-          </Text>
-        </EmptyCard>
+
+        {notice && (
+          <Surface className="rounded-xl ring ring-kumo-line px-4 py-3 flex items-start justify-between gap-3">
+            <Text size="sm">{appsNoticeText(notice, apps)}</Text>
+            <Button
+              variant="ghost"
+              shape="square"
+              aria-label="Dismiss message"
+              icon={<XIcon size={14} />}
+              onClick={() => setNotice(null)}
+            />
+          </Surface>
+        )}
+
+        {loading && apps === null && (
+          <Surface className="rounded-xl ring ring-kumo-line px-4 py-6 text-center">
+            <Text size="sm" variant="secondary">
+              Loading apps…
+            </Text>
+          </Surface>
+        )}
+
+        {loadError && (
+          <EmptyCard
+            icon={<AppWindowIcon size={30} />}
+            title="Apps unavailable"
+          >
+            <div className="space-y-3">
+              <Text size="sm" variant="secondary">
+                {loadError}
+              </Text>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setAttempt((n) => n + 1)}
+              >
+                Try again
+              </Button>
+            </div>
+          </EmptyCard>
+        )}
+
+        {!loadError && apps !== null && apps.length === 0 && (
+          <EmptyCard
+            icon={<AppWindowIcon size={30} />}
+            title="No apps available"
+          >
+            <Text size="sm" variant="secondary">
+              The owner has not enabled any apps yet. Check back later.
+            </Text>
+          </EmptyCard>
+        )}
+
+        {!loadError && apps !== null && apps.length > 0 && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {apps.map((app) => (
+              <AppCard
+                key={app.slug}
+                app={app}
+                busy={busy?.slug === app.slug}
+                busyAction={busy?.slug === app.slug ? busy.action : undefined}
+                confirming={confirming === app.slug}
+                connectEnabled={connectEnabled}
+                message={messages[app.slug] || undefined}
+                onConnect={() => void connect(app)}
+                onAskDisconnect={() => {
+                  setConfirming(app.slug);
+                  setMessage(app.slug, "");
+                }}
+                onCancelDisconnect={() => setConfirming(null)}
+                onCancelPending={() => void disconnect(app)}
+                onDisconnect={() => void disconnect(app)}
+              />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -447,7 +845,13 @@ function HistoryPanel() {
 function Chat() {
   const [connected, setConnected] = useState(false);
   const [input, setInput] = useState("");
-  const [activeTab, setActiveTab] = useState<TabId>("chat");
+  const [activeTab, setActiveTab] = useState<TabId>(() => {
+    // A sign-in return trip lands on the Apps tab.
+    const params = new URLSearchParams(window.location.search);
+    return params.get("tab") === "apps" || params.get("result")
+      ? "apps"
+      : "chat";
+  });
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
