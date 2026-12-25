@@ -25,6 +25,15 @@ import {
   verifyClerkRequest
 } from "./auth";
 
+/** Build the agent name for a verified user, or null when the ID is invalid. */
+function safeAgentNameForUser(userId: string): string | null {
+  try {
+    return agentNameForUser(userId);
+  } catch {
+    return null;
+  }
+}
+
 export class ChatAgent extends AIChatAgent<Env> {
   maxPersistedMessages = 100;
   chatRecovery = true;
@@ -289,7 +298,9 @@ async function handleChat(request: Request, env: Env) {
   if (missing) return missing;
   const userId = await getSessionUserId(request, env);
   if (!userId) return new Response("Unauthorized", { status: 401 });
-  const agent = await getAgentByName(env.ChatAgent, agentNameForUser(userId));
+  const agentName = safeAgentNameForUser(userId);
+  if (!agentName) return new Response("Unauthorized", { status: 401 });
+  const agent = await getAgentByName(env.ChatAgent, agentName);
   return agent.fetch(request);
 }
 
@@ -311,7 +322,9 @@ async function authorizeAgentRequest(
   }
   const userId = await getSessionUserId(request, env);
   if (!userId) return new Response("Unauthorized", { status: 401 });
-  if (route.name !== agentNameForUser(userId)) {
+  const agentName = safeAgentNameForUser(userId);
+  if (!agentName) return new Response("Unauthorized", { status: 401 });
+  if (route.name !== agentName) {
     return new Response("Forbidden", { status: 403 });
   }
 }
