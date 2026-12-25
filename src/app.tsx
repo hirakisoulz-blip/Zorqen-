@@ -411,6 +411,50 @@ function appsNoticeText(notice: AppsNotice, apps: AppItem[] | null): string {
   }
 }
 
+/**
+ * Official brand mark for an app, keyed by toolkit slug.
+ *
+ * The marks are bundled in `public/app-logos` as small SVG files, so the card
+ * never loads an external image. A slug without a mark falls back to the
+ * app's initial letter, so a new allowlisted app still looks right.
+ */
+const APP_LOGOS: Record<string, { src: string }> = {
+  gmail: { src: "/app-logos/gmail.svg" },
+  googlecalendar: { src: "/app-logos/google-calendar.svg" },
+  github: { src: "/app-logos/github.svg" },
+  slack: { src: "/app-logos/slack.svg" }
+};
+
+function AppLogo({ app }: { app: AppItem }) {
+  const [failed, setFailed] = useState(false);
+  const logo = APP_LOGOS[app.slug.toLowerCase()];
+
+  if (!logo || failed) {
+    return (
+      <div
+        className="shrink-0 h-11 w-11 rounded-lg bg-kumo-control ring ring-kumo-line flex items-center justify-center text-base font-semibold text-kumo-default select-none"
+        aria-hidden="true"
+      >
+        {app.name.slice(0, 1).toUpperCase()}
+      </div>
+    );
+  }
+
+  return (
+    <div className="shrink-0 h-11 w-11 rounded-lg bg-white ring ring-kumo-line flex items-center justify-center">
+      <img
+        src={logo.src}
+        alt={`${app.name} logo`}
+        width={24}
+        height={24}
+        className="h-6 w-6"
+        decoding="async"
+        onError={() => setFailed(true)}
+      />
+    </div>
+  );
+}
+
 function AppCard({
   app,
   busy,
@@ -445,12 +489,7 @@ function AppCard({
   return (
     <Surface className="rounded-xl ring ring-kumo-line p-4 flex flex-col gap-3">
       <div className="flex items-start gap-3">
-        <div
-          className="shrink-0 h-11 w-11 rounded-lg bg-kumo-control ring ring-kumo-line flex items-center justify-center text-base font-semibold text-kumo-default select-none"
-          aria-hidden="true"
-        >
-          {app.name.slice(0, 1).toUpperCase()}
-        </div>
+        <AppLogo app={app} />
         <div className="min-w-0 flex-1 space-y-1">
           <Text size="sm" bold as="h3">
             {app.name}
