@@ -25,6 +25,8 @@
     "@clerk/react": "^6.22.4",
     "@cloudflare/ai-chat": "^0.9.3",
     "@cloudflare/kumo": "^2.6.0",
+    "@composio/core": "0.36.0",
+    "@composio/vercel": "0.14.2",
     "@phosphor-icons/react": "^2.1.10",
     "@streamdown/code": "^1.1.1",
     "agents": "^0.17.4",
