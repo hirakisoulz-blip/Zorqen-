@@ -3,59 +3,32 @@ import { test } from "node:test";
 import {
   ALLOWED_META_TOOLS,
   ComposioSetupError,
+  EXCLUDED_META_TOOLS,
+  allowlistFromEnv,
+  appStateFor,
+  assertAllowedToolkit,
+  completeAppAuth,
   composioUserId,
   createComposioClient,
   createUserSession,
-  EXCLUDED_META_TOOLS,
+  disconnectApp,
   filterAllowedMetaTools,
-  allowlistFromEnv,
+  listAppsForUser,
   loadMetaToolsForUser,
   parseToolkitAllowlist,
-  readToolkitSummaries,
-  sessionConfig
+  sessionConfig,
+  startAppConnection
 } from "../src/composio.ts";
+import { createFakeClient, defaultMetaTools } from "./fake-composio.ts";
 
 // ── Helpers ───────────────────────────────────────────────────────────
 
-type Client = Parameters<typeof createUserSession>[0];
-type Session = Parameters<typeof readToolkitSummaries>[0];
+type EnvLike = Pick<Env, "COMPOSIO_API_KEY" | "COMPOSIO_TOOLKITS">;
 
-function metaTools(overrides: Record<string, unknown> = {}) {
-  return {
-    COMPOSIO_SEARCH_TOOLS: { description: "search" },
-    COMPOSIO_GET_TOOL_SCHEMAS: { description: "schemas" },
-    COMPOSIO_MANAGE_CONNECTIONS: { description: "connections" },
-    COMPOSIO_MULTI_EXECUTE_TOOL: { description: "execute" },
-    ...overrides
-  };
-}
-
-interface FakeCall {
-  userId: string;
-  config: Record<string, unknown>;
-}
-
-function fakeClient(options?: {
-  tools?: Record<string, unknown>;
-  toolkitItems?: Array<Record<string, unknown>>;
-}) {
-  const calls: FakeCall[] = [];
-  const session = {
-    tools: async () => options?.tools ?? metaTools(),
-    toolkits: async () => ({
-      items: options?.toolkitItems ?? [],
-      cursor: undefined,
-      totalPages: 1
-    })
-  };
-  const client = {
-    create: async (userId: string, config: Record<string, unknown>) => {
-      calls.push({ userId, config });
-      return session;
-    }
-  };
-  return { client: client as unknown as Client, calls };
-}
+const env = (toolkits?: string, key = "ak_test_key"): EnvLike => ({
+  COMPOSIO_API_KEY: key,
+  COMPOSIO_TOOLKITS: toolkits
+});
 
 function codeOf(fn: () => unknown): string {
   try {
@@ -135,6 +108,21 @@ test("rejects an empty or missing allowlist", () => {
   ]);
 });
 
+test("a toolkit must be in the current allowlist", () => {
+  assert.equal(assertAllowedToolkit(env("gmail,slack"), " Gmail "), "gmail");
+  for (const bad of ["github", "", "gmail/slack", 42, null, undefined]) {
+    assert.equal(
+      codeOf(() => assertAllowedToolkit(env("gmail,slack"), bad)),
+      "unsupported_toolkit",
+      `expected rejection for ${JSON.stringify(bad)}`
+    );
+  }
+  assert.equal(
+    codeOf(() => assertAllowedToolkit(env(undefined), "gmail")),
+    "not_configured"
+  );
+});
+
 // ── API key and client ────────────────────────────────────────────────
 
 test("missing API key fails closed", () => {
@@ -185,37 +173,42 @@ test("session config uses the allowlist and disables the sandbox", () => {
 });
 
 test("each user gets a session under their own identity only", async () => {
-  const { client, calls } = fakeClient();
-  await createUserSession(client, "user_one", ["gmail"]);
-  await createUserSession(client, "user_two", ["gmail"]);
+  const { client, calls } = createFakeClient();
+  await createUserSession(client, "user_one", env("gmail"));
+  await createUserSession(client, "user_two", env("gmail"));
 
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0]?.userId, "zorqen_user_one");
-  assert.equal(calls[1]?.userId, "zorqen_user_two");
-  assert.notEqual(calls[0]?.userId, calls[1]?.userId);
-  // The allowlist always comes from the server, never from a caller of the
-  // browser session.
-  assert.deepEqual(calls[0]?.config.toolkits, ["gmail"]);
+  assert.equal(calls.create.length, 2);
+  assert.equal(calls.create[0]?.userId, "zorqen_user_one");
+  assert.equal(calls.create[1]?.userId, "zorqen_user_two");
+  assert.notEqual(calls.create[0]?.userId, calls.create[1]?.userId);
+  // The allowlist comes from the environment, never from a caller argument.
+  assert.deepEqual(calls.create[0]?.config.toolkits, ["gmail"]);
+});
+
+test("a missing allowlist stops session creation before any API call", async () => {
+  const { client, calls } = createFakeClient();
+  assert.equal(
+    await asyncCodeOf(() => createUserSession(client, "user_one", env())),
+    "not_configured"
+  );
+  assert.equal(calls.create.length, 0);
 });
 
 test("an invalid identity never reaches the API", async () => {
-  const { client, calls } = fakeClient();
+  const { client, calls } = createFakeClient();
   assert.equal(
-    await asyncCodeOf(() => createUserSession(client, "bad id", ["gmail"])),
+    await asyncCodeOf(() => createUserSession(client, "bad id", env("gmail"))),
     "invalid_identity"
   );
-  assert.equal(calls.length, 0);
+  assert.equal(calls.create.length, 0);
 });
 
 test("session creation failures are safe and typed", async () => {
-  const client = {
-    create: async () => {
-      throw new Error("upstream 500 with internal detail");
-    }
-  } as unknown as Client;
-
+  const { client } = createFakeClient({
+    fail: { create: "upstream 500 detail" }
+  });
   try {
-    await createUserSession(client, "user_one", ["gmail"]);
+    await createUserSession(client, "user_one", env("gmail"));
     assert.fail("expected a thrown error");
   } catch (error) {
     assert.ok(error instanceof ComposioSetupError);
@@ -228,13 +221,13 @@ test("session creation failures are safe and typed", async () => {
 // ── Meta-tool filtering ───────────────────────────────────────────────
 
 test("keeps the four permitted meta-tools", () => {
-  const filtered = filterAllowedMetaTools(metaTools());
+  const filtered = filterAllowedMetaTools(defaultMetaTools());
   assert.deepEqual(Object.keys(filtered), [...ALLOWED_META_TOOLS]);
 });
 
 test("drops the remote shell and workbench tools", () => {
   const filtered = filterAllowedMetaTools(
-    metaTools({
+    defaultMetaTools({
       [EXCLUDED_META_TOOLS[0]]: { description: "remote bash" },
       [EXCLUDED_META_TOOLS[1]]: { description: "remote workbench" }
     })
@@ -248,14 +241,14 @@ test("drops the remote shell and workbench tools", () => {
 
 test("drops unknown tools instead of passing them through", () => {
   const filtered = filterAllowedMetaTools(
-    metaTools({ COMPOSIO_UNKNOWN_TOOL: { description: "unknown" } })
+    defaultMetaTools({ COMPOSIO_UNKNOWN_TOOL: { description: "unknown" } })
   );
   assert.equal(Object.hasOwn(filtered, "COMPOSIO_UNKNOWN_TOOL"), false);
   assert.equal(Object.keys(filtered).length, 4);
 });
 
 test("fails closed when a permitted meta-tool is missing", () => {
-  const partial = metaTools();
+  const partial = defaultMetaTools();
   delete (partial as Record<string, unknown>).COMPOSIO_MULTI_EXECUTE_TOOL;
   assert.equal(
     codeOf(() => filterAllowedMetaTools(partial)),
@@ -271,76 +264,464 @@ test("fails closed when the tool list is empty", () => {
 });
 
 test("loads tools for one user and returns only approved names", async () => {
-  const { client, calls } = fakeClient({
-    tools: metaTools({
+  const { client, calls } = createFakeClient({
+    metaTools: defaultMetaTools({
       COMPOSIO_REMOTE_BASH_TOOL: { description: "remote bash" }
     })
   });
 
-  const result = await loadMetaToolsForUser(client, "user_one", ["gmail"]);
+  const result = await loadMetaToolsForUser(client, "user_one", env("gmail"));
   assert.equal(result.userId, "zorqen_user_one");
   assert.deepEqual(Object.keys(result.tools), [...ALLOWED_META_TOOLS]);
-  assert.equal(calls[0]?.userId, "zorqen_user_one");
+  assert.equal(calls.create[0]?.userId, "zorqen_user_one");
 });
 
-// ── Toolkit metadata ──────────────────────────────────────────────────
+// ── Connection state mapping ──────────────────────────────────────────
 
-test("toolkit summaries expose connection facts and no identifiers", async () => {
-  const session = {
-    toolkits: async () => ({
-      items: [
-        {
-          slug: "gmail",
-          name: "Gmail",
-          isNoAuth: false,
-          connection: {
-            isActive: true,
-            authConfig: { id: "auth_config_secret", mode: "OAUTH2" },
-            connectedAccount: { id: "ca_secret", status: "ACTIVE" }
-          }
-        },
-        {
-          slug: "slack",
-          name: "Slack",
-          isNoAuth: false,
-          connection: { isActive: false }
-        }
-      ],
-      cursor: undefined,
-      totalPages: 1
-    })
-  } as unknown as Session;
+test("maps every provider status to an honest card state", () => {
+  assert.equal(appStateFor("ACTIVE", false), "connected");
+  assert.equal(appStateFor("INITIATED", false), "pending");
+  assert.equal(appStateFor("INITIALIZING", false), "pending");
+  assert.equal(appStateFor("FAILED", false), "attention");
+  assert.equal(appStateFor("EXPIRED", false), "attention");
+  assert.equal(appStateFor("REVOKED", false), "attention");
+  assert.equal(appStateFor(undefined, false), "not_connected");
+  assert.equal(appStateFor(undefined, true), "no_auth");
+});
 
-  const summaries = await readToolkitSummaries(session, ["gmail", "slack"]);
-  assert.deepEqual(summaries, [
-    {
-      slug: "gmail",
-      name: "Gmail",
-      isAvailable: true,
-      isConnected: true,
-      isNoAuth: false
-    },
-    {
-      slug: "slack",
-      name: "Slack",
-      isAvailable: true,
-      isConnected: false,
-      isNoAuth: false
-    }
-  ]);
+// ── Apps catalogue ────────────────────────────────────────────────────
 
-  const json = JSON.stringify(summaries);
-  assert.ok(!json.includes("auth_config_secret"));
-  assert.ok(!json.includes("ca_secret"));
+test("lists allowlisted apps with real connection state only", async () => {
+  const { client, calls } = createFakeClient({
+    accounts: [
+      {
+        id: "ca_1",
+        userId: "zorqen_user_one",
+        toolkit: "gmail",
+        status: "ACTIVE"
+      },
+      {
+        id: "ca_2",
+        userId: "zorqen_user_one",
+        toolkit: "slack",
+        status: "INITIATED"
+      }
+    ]
+  });
+
+  const apps = await listAppsForUser(
+    client,
+    "user_one",
+    env("gmail,slack,github")
+  );
+  assert.deepEqual(
+    apps.map((app) => [app.slug, app.state]),
+    [
+      ["gmail", "connected"],
+      ["slack", "pending"],
+      ["github", "not_connected"]
+    ]
+  );
+  assert.equal(apps[0]?.authRequired, true);
+  assert.ok(apps[0]?.description.includes("test app"));
+  // The status lookup is scoped to the server-derived user.
+  assert.deepEqual(calls.list[0]?.userIds, ["zorqen_user_one"]);
+  assert.deepEqual(calls.list[0]?.toolkitSlugs, ["gmail", "slack", "github"]);
+});
+
+test("two Clerk users get isolated connection lists", async () => {
+  const { client } = createFakeClient({
+    accounts: [
+      {
+        id: "ca_a",
+        userId: "zorqen_user_a",
+        toolkit: "gmail",
+        status: "ACTIVE"
+      }
+    ]
+  });
+
+  const first = await listAppsForUser(client, "user_a", env("gmail"));
+  const second = await listAppsForUser(client, "user_b", env("gmail"));
+  assert.equal(first[0]?.state, "connected");
+  assert.equal(second[0]?.state, "not_connected");
+});
+
+test("an account for a toolkit outside the allowlist is ignored", async () => {
+  const { client } = createFakeClient({
+    accounts: [
+      {
+        id: "ca_gh",
+        userId: "zorqen_user_one",
+        toolkit: "github",
+        status: "ACTIVE"
+      }
+    ]
+  });
+
+  const apps = await listAppsForUser(client, "user_one", env("gmail"));
+  assert.deepEqual(
+    apps.map((app) => app.slug),
+    ["gmail"]
+  );
+  assert.equal(apps[0]?.state, "not_connected");
+});
+
+test("the strongest state wins when one app has several accounts", async () => {
+  const { client } = createFakeClient({
+    accounts: [
+      {
+        id: "ca_1",
+        userId: "zorqen_user_one",
+        toolkit: "gmail",
+        status: "FAILED"
+      },
+      {
+        id: "ca_2",
+        userId: "zorqen_user_one",
+        toolkit: "gmail",
+        status: "ACTIVE"
+      }
+    ]
+  });
+
+  const apps = await listAppsForUser(client, "user_one", env("gmail"));
+  assert.equal(apps[0]?.state, "connected");
+});
+
+test("no-auth apps are listed as ready to use", async () => {
+  const { client } = createFakeClient({ noAuth: ["gmail"] });
+  const apps = await listAppsForUser(client, "user_one", env("gmail"));
+  assert.equal(apps[0]?.state, "no_auth");
+  assert.equal(apps[0]?.authRequired, false);
+});
+
+test("the app list fails closed without an allowlist or key", async () => {
+  const { client, calls } = createFakeClient();
+  assert.equal(
+    await asyncCodeOf(() => listAppsForUser(client, "user_one", env())),
+    "not_configured"
+  );
+  assert.equal(
+    await asyncCodeOf(() => listAppsForUser(client, "bad id", env("gmail"))),
+    "invalid_identity"
+  );
+  assert.equal(calls.getMany.length, 0);
+  assert.equal(calls.list.length, 0);
 });
 
 test("an allowlisted app missing from the catalogue fails closed", async () => {
-  const session = {
-    toolkits: async () => ({ items: [], cursor: undefined, totalPages: 1 })
-  } as unknown as Session;
+  const { client } = createFakeClient({ catalogue: ["gmail"] });
+  assert.equal(
+    await asyncCodeOf(() =>
+      listAppsForUser(client, "user_one", env("gmailzendesk"))
+    ),
+    "unsupported_toolkit"
+  );
+});
+
+test("a provider failure in the app list is safe and typed", async () => {
+  const { client } = createFakeClient({ fail: { list: "upstream 500 leak" } });
+  try {
+    await listAppsForUser(client, "user_one", env("gmail"));
+    assert.fail("expected a thrown error");
+  } catch (error) {
+    assert.ok(error instanceof ComposioSetupError);
+    assert.equal(error.code, "apps_failed");
+    assert.ok(!error.message.includes("upstream"));
+  }
+});
+
+test("the app list carries no identifiers or tokens", async () => {
+  const { client } = createFakeClient({
+    accounts: [
+      {
+        id: "ca_secret",
+        userId: "zorqen_user_one",
+        toolkit: "gmail",
+        status: "ACTIVE"
+      }
+    ]
+  });
+
+  const apps = await listAppsForUser(client, "user_one", env("gmail"));
+  const text = JSON.stringify(apps);
+  for (const leak of [
+    "ca_secret",
+    "auth_config_internal",
+    "secret_token",
+    "zorqen_user_one",
+    "ak_test_key"
+  ]) {
+    assert.equal(text.includes(leak), false, `leaked ${leak}`);
+  }
+  assert.deepEqual(Object.keys(apps[0] ?? {}).sort(), [
+    "authRequired",
+    "description",
+    "name",
+    "slug",
+    "state"
+  ]);
+});
+
+// ── Connect ───────────────────────────────────────────────────────────
+
+test("starts a hosted sign-in for an allowlisted app", async () => {
+  const { client, calls } = createFakeClient();
+  const result = await startAppConnection(
+    client,
+    "user_one",
+    "gmail",
+    env("gmail"),
+    "https://zorqen.example/api/apps/callback"
+  );
+
+  assert.equal(result.slug, "gmail");
+  assert.equal(result.redirectUrl, "https://connect.composio.dev/link/lk_test");
+  assert.equal(calls.create[0]?.userId, "zorqen_user_one");
+  assert.deepEqual(calls.authorize, [
+    {
+      toolkit: "gmail",
+      callbackUrl: "https://zorqen.example/api/apps/callback"
+    }
+  ]);
+});
+
+test("an app outside the allowlist never starts a sign-in", async () => {
+  const { client, calls } = createFakeClient();
+  assert.equal(
+    await asyncCodeOf(() =>
+      startAppConnection(
+        client,
+        "user_one",
+        "github",
+        env("gmail"),
+        "https://x"
+      )
+    ),
+    "unsupported_toolkit"
+  );
+  assert.equal(calls.create.length, 0);
+  assert.equal(calls.authorize.length, 0);
+});
+
+test("the session itself refuses an app outside the allowlist", async () => {
+  // Guard against a future change that drops the local check: the session
+  // created by the server still rejects the toolkit.
+  const { client, calls } = createFakeClient();
+  const { session } = await createUserSession(client, "user_one", env("gmail"));
+  await assert.rejects(() => session.authorize("github"));
+  assert.deepEqual(calls.create[0]?.config.toolkits, ["gmail"]);
+});
+
+test("a non-https or missing link fails closed", async () => {
+  for (const redirectUrl of [
+    null,
+    "",
+    "http://connect.composio.dev/x",
+    "javascript:alert(1)"
+  ]) {
+    const { client } = createFakeClient({ redirectUrl });
+    assert.equal(
+      await asyncCodeOf(() =>
+        startAppConnection(
+          client,
+          "user_one",
+          "gmail",
+          env("gmail"),
+          "https://zorqen.example/cb"
+        )
+      ),
+      "connect_failed"
+    );
+  }
+});
+
+test("a provider failure while connecting is safe and typed", async () => {
+  const { client } = createFakeClient({
+    fail: { authorize: "token=abc leaked" }
+  });
+  try {
+    await startAppConnection(
+      client,
+      "user_one",
+      "gmail",
+      env("gmail"),
+      "https://zorqen.example/cb"
+    );
+    assert.fail("expected a thrown error");
+  } catch (error) {
+    assert.ok(error instanceof ComposioSetupError);
+    assert.equal(error.code, "connect_failed");
+    assert.ok(!error.message.includes("token"));
+  }
+});
+
+// ── Disconnect ────────────────────────────────────────────────────────
+
+test("disconnects the account found for this user only", async () => {
+  const { client, calls } = createFakeClient({
+    accounts: [
+      {
+        id: "ca_a",
+        userId: "zorqen_user_a",
+        toolkit: "gmail",
+        status: "ACTIVE"
+      },
+      {
+        id: "ca_b",
+        userId: "zorqen_user_b",
+        toolkit: "gmail",
+        status: "ACTIVE"
+      }
+    ]
+  });
+
+  const result = await disconnectApp(client, "user_a", "gmail", env("gmail"));
+  assert.equal(result.slug, "gmail");
+  assert.deepEqual(calls.list[0]?.userIds, ["zorqen_user_a"]);
+  assert.deepEqual(calls.deleted, ["ca_a"]);
+});
+
+test("another user's account id never reaches a delete call", async () => {
+  const { client, calls } = createFakeClient({
+    accounts: [
+      {
+        id: "ca_b",
+        userId: "zorqen_user_b",
+        toolkit: "gmail",
+        status: "ACTIVE"
+      }
+    ]
+  });
 
   assert.equal(
-    await asyncCodeOf(() => readToolkitSummaries(session, ["github"])),
+    await asyncCodeOf(() =>
+      disconnectApp(client, "user_a", "ca_b", env("gmail"))
+    ),
+    "unsupported_toolkit"
+  );
+  assert.equal(calls.list.length, 0);
+  assert.deepEqual(calls.deleted, []);
+});
+
+test("disconnecting an app that is not connected is refused", async () => {
+  const { client, calls } = createFakeClient();
+  assert.equal(
+    await asyncCodeOf(() =>
+      disconnectApp(client, "user_one", "gmail", env("gmail"))
+    ),
+    "not_connected"
+  );
+  assert.deepEqual(calls.deleted, []);
+});
+
+test("an app outside the allowlist is never disconnected", async () => {
+  const { client, calls } = createFakeClient({
+    accounts: [
+      {
+        id: "ca_gh",
+        userId: "zorqen_user_one",
+        toolkit: "github",
+        status: "ACTIVE"
+      }
+    ]
+  });
+  assert.equal(
+    await asyncCodeOf(() =>
+      disconnectApp(client, "user_one", "github", env("gmail"))
+    ),
+    "unsupported_toolkit"
+  );
+  assert.equal(calls.list.length, 0);
+  assert.deepEqual(calls.deleted, []);
+});
+
+test("a provider failure while disconnecting is safe and typed", async () => {
+  const { client } = createFakeClient({
+    accounts: [
+      {
+        id: "ca_a",
+        userId: "zorqen_user_one",
+        toolkit: "gmail",
+        status: "ACTIVE"
+      }
+    ],
+    fail: { delete: "internal stack trace" }
+  });
+  try {
+    await disconnectApp(client, "user_one", "gmail", env("gmail"));
+    assert.fail("expected a thrown error");
+  } catch (error) {
+    assert.ok(error instanceof ComposioSetupError);
+    assert.equal(error.code, "disconnect_failed");
+    assert.ok(!error.message.includes("stack"));
+  }
+});
+
+// ── Verifier redemption ───────────────────────────────────────────────
+
+test("redeems a verifier URI for the signed-in user", async () => {
+  const { client, calls } = createFakeClient({ completedToolkit: "gmail" });
+  const result = await completeAppAuth(
+    client,
+    "user_one",
+    "https://backend.composio.dev/api/v3/session/abc123",
+    env("gmail")
+  );
+
+  assert.equal(result.slug, "gmail");
+  assert.deepEqual(calls.completed, [
+    {
+      userId: "zorqen_user_one",
+      sessionUri: "https://backend.composio.dev/api/v3/session/abc123"
+    }
+  ]);
+});
+
+test("an invalid or empty verifier URI never reaches the API", async () => {
+  const { client, calls } = createFakeClient();
+  for (const bad of [undefined, "", "  ", "short", 42, "x".repeat(3000)]) {
+    assert.equal(
+      await asyncCodeOf(() =>
+        completeAppAuth(client, "user_one", bad, env("gmail"))
+      ),
+      "callback_failed"
+    );
+  }
+  assert.equal(calls.completed.length, 0);
+});
+
+test("an expired verifier URI reports a safe callback failure", async () => {
+  const { client } = createFakeClient({
+    fail: { completeAuth: "404 session expired for user zorqen_other" }
+  });
+  try {
+    await completeAppAuth(
+      client,
+      "user_one",
+      "https://backend.composio.dev/api/v3/session/expired",
+      env("gmail")
+    );
+    assert.fail("expected a thrown error");
+  } catch (error) {
+    assert.ok(error instanceof ComposioSetupError);
+    assert.equal(error.code, "callback_failed");
+    assert.ok(!error.message.includes("zorqen_other"));
+  }
+});
+
+test("a verifier URI for a toolkit outside the allowlist is refused", async () => {
+  const { client } = createFakeClient({ completedToolkit: "github" });
+  assert.equal(
+    await asyncCodeOf(() =>
+      completeAppAuth(
+        client,
+        "user_one",
+        "https://backend.composio.dev/api/v3/session/abc123",
+        env("gmail")
+      )
+    ),
     "unsupported_toolkit"
   );
 });

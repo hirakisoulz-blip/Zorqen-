@@ -15,6 +15,7 @@ import {
   tool
 } from "ai";
 import { z } from "zod";
+import { handleAppsRequest } from "./apps";
 import {
   SESSION_TTL_SECONDS,
   agentNameForUser,
@@ -324,6 +325,11 @@ export default {
     }
     if (url.pathname === "/api/me") {
       return handleMe(request, env);
+    }
+    if (url.pathname === "/api/apps" || url.pathname.startsWith("/api/apps/")) {
+      const appsResponse = await handleAppsRequest(request, env, url);
+      if (appsResponse) return appsResponse;
+      return new Response("Not found", { status: 404 });
     }
     if (url.pathname === "/chat" || url.pathname.startsWith("/chat/")) {
       return handleChat(request, env);
