@@ -8,4 +8,8 @@ interface Env {
   CHAT_SESSION_SECRET: string;
   /** Optional comma-separated list of allowed browser origins for Clerk tokens. */
   CLERK_AUTHORIZED_PARTIES?: string;
+  /** Composio project API key. Server-side only, never prefixed with VITE_. */
+  COMPOSIO_API_KEY?: string;
+  /** Owner-controlled toolkit allowlist, for example `gmail,slack,github`. */
+  COMPOSIO_TOOLKITS?: string;
 }
