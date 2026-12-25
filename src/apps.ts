@@ -6,6 +6,7 @@
 // the toolkit allowlist is read from the Worker environment.
 import { getSessionUserId, verifyClerkRequest } from "./auth";
 import {
+  APPS_CALLBACK_PATH,
   type AppSummary,
   type ComposioClient,
   ComposioSetupError,
@@ -15,7 +16,9 @@ import {
   createComposioClient,
   describeComposioError,
   disconnectApp,
+  isVerifierConfigured,
   listAppsForUser,
+  requireVerifierUrl,
   startAppConnection
 } from "./composio";
 
@@ -26,7 +29,7 @@ export interface AppsDeps {
 
 const defaultDeps: AppsDeps = { createClient: createComposioClient };
 
-const CALLBACK_PATH = "/api/apps/callback";
+const CALLBACK_PATH = APPS_CALLBACK_PATH;
 
 // ── Responses ─────────────────────────────────────────────────────────
 
@@ -50,9 +53,12 @@ function statusFor(code: string): number {
   switch (code) {
     case "not_configured":
     case "invalid_allowlist":
+    case "verifier_not_configured":
       return 503;
     case "not_connected":
       return 404;
+    case "already_connected":
+      return 409;
     case "invalid_identity":
       return 401;
     case "unsupported_toolkit":
@@ -112,6 +118,7 @@ function missingSecrets(env: Env): Response | null {
 async function handleList(
   request: Request,
   env: Env,
+  url: URL,
   deps: AppsDeps
 ): Promise<Response> {
   const userId = await authenticatedUserId(request, env);
@@ -123,7 +130,10 @@ async function handleList(
     allowlistFromEnv(env);
     const client = deps.createClient(env);
     const apps: AppSummary[] = await listAppsForUser(client, userId, env);
-    return json({ apps });
+    // Connecting needs the owner-configured verifier. Disconnecting stays
+    // available, so a user can always remove an account.
+    const connectEnabled = isVerifierConfigured(env, url.origin);
+    return json({ apps, connectEnabled });
   } catch (error) {
     return fail(error);
   }
@@ -142,16 +152,16 @@ async function handleConnect(
 
   try {
     assertAllowedToolkit(env, slug);
+    // Verified completion is mandatory. The verifier URL is checked against
+    // this Worker's own origin before any link is created.
+    requireVerifierUrl(env, url.origin);
     const client = deps.createClient(env);
-    // The callback URL is built from this Worker's own origin, never from
-    // the request body.
-    const callbackUrl = `${url.origin}${CALLBACK_PATH}`;
     const result = await startAppConnection(
       client,
       userId,
       slug,
       env,
-      callbackUrl
+      url.origin
     );
     return json(result);
   } catch (error) {
@@ -182,11 +192,11 @@ async function handleDisconnect(
 /**
  * GET /api/apps/callback: the provider's return trip.
  *
- * Identity comes from the verified session only. Either Composio sends a
- * one-time verifier URI, which is redeemed for this user, or the provider
- * returns to us directly. In both cases the app state is then re-read from
- * the provider for this user, so a query parameter alone never proves a
- * connection.
+ * Identity comes from the verified session only. Completion is mandatory and
+ * verified: it needs the one-time verifier URI and only succeeds when the
+ * pending connection belongs to the signed-in user. The hosted direct return
+ * is not accepted, so `status`, `user_id` and `connected_account_id` in the
+ * query are ignored. The app state is then re-read for this user.
  */
 async function handleCallback(
   request: Request,
@@ -198,24 +208,27 @@ async function handleCallback(
   if (!userId) return backToApps("", "signin");
 
   const sessionUri = url.searchParams.get("session_uri");
-  const requested = url.searchParams.get("toolkit") ?? "";
   let slug = "";
   let result = "error";
 
   try {
-    if (!sessionUri && !requested) {
+    requireVerifierUrl(env, url.origin);
+    if (!sessionUri) {
       throw new ComposioSetupError(
         "callback_failed",
         "This sign-in link is not complete. Please start again from the Apps tab."
       );
     }
+
     const client = deps.createClient(env);
-    if (sessionUri) {
-      const completed = await completeAppAuth(client, userId, sessionUri, env);
-      slug = completed.slug;
-    } else {
-      slug = assertAllowedToolkit(env, requested);
-    }
+    const completed = await completeAppAuth(
+      client,
+      userId,
+      sessionUri,
+      env,
+      url.origin
+    );
+    slug = completed.slug;
 
     const apps = await listAppsForUser(client, userId, env);
     const app = apps.find((item) => item.slug === slug);
@@ -250,7 +263,7 @@ export async function handleAppsRequest(
     if (request.method !== "GET") return methodNotAllowed("GET");
     const missing = missingSecrets(env);
     if (missing) return missing;
-    return handleList(request, env, deps);
+    return handleList(request, env, url, deps);
   }
 
   if (path === CALLBACK_PATH) {
@@ -265,7 +278,13 @@ export async function handleAppsRequest(
   if (parts.length !== 4 || parts[0] !== "api" || parts[1] !== "apps") {
     return null;
   }
-  const slug = decodeURIComponent(parts[2] ?? "");
+  let slug: string;
+  try {
+    slug = decodeURIComponent(parts[2] ?? "");
+  } catch {
+    // Malformed percent-encoding is a bad request, never a crash.
+    return json({ error: "invalid_request" }, 400);
+  }
   const action = parts[3];
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(slug)) return null;
 

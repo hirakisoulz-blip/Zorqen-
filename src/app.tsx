@@ -414,26 +414,33 @@ function appsNoticeText(notice: AppsNotice, apps: AppItem[] | null): string {
 function AppCard({
   app,
   busy,
+  busyAction,
   confirming,
+  connectEnabled,
   message,
   onConnect,
   onAskDisconnect,
   onCancelDisconnect,
+  onCancelPending,
   onDisconnect
 }: {
   app: AppItem;
   busy: boolean;
+  busyAction?: "connect" | "disconnect";
   confirming: boolean;
+  connectEnabled: boolean;
   message?: string;
   onConnect: () => void;
   onAskDisconnect: () => void;
   onCancelDisconnect: () => void;
+  onCancelPending: () => void;
   onDisconnect: () => void;
 }) {
   const isConnected = app.state === "connected";
   const isPending = app.state === "pending";
   const needsAttention = app.state === "attention";
-  const canDisconnect = isConnected || needsAttention;
+  const connecting = busy && busyAction === "connect";
+  const disconnecting = busy && busyAction === "disconnect";
 
   return (
     <Surface className="rounded-xl ring ring-kumo-line p-4 flex flex-col gap-3">
@@ -488,7 +495,7 @@ function AppCard({
               disabled={busy}
               onClick={onDisconnect}
             >
-              {busy ? "Disconnecting…" : "Confirm disconnect"}
+              {disconnecting ? "Disconnecting…" : "Confirm disconnect"}
             </Button>
             <Button
               variant="secondary"
@@ -499,28 +506,66 @@ function AppCard({
               Cancel
             </Button>
           </>
-        ) : canDisconnect ? (
+        ) : isConnected ? (
           <Button
             variant="secondary"
             size="sm"
             disabled={busy}
             onClick={onAskDisconnect}
           >
-            Disconnect
+            {disconnecting ? "Disconnecting…" : "Disconnect"}
           </Button>
-        ) : (
+        ) : isPending ? (
+          <>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={busy || !connectEnabled}
+              onClick={onConnect}
+            >
+              {connecting ? "Opening…" : "Try again"}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={onCancelPending}
+            >
+              {disconnecting ? "Cancelling…" : "Cancel"}
+            </Button>
+          </>
+        ) : needsAttention ? (
+          <>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={busy || !connectEnabled}
+              onClick={onConnect}
+            >
+              {connecting ? "Opening…" : "Try again"}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={onAskDisconnect}
+            >
+              {disconnecting ? "Removing…" : "Remove"}
+            </Button>
+          </>
+        ) : connectEnabled ? (
           <Button
             variant={app.state === "no_auth" ? "secondary" : "primary"}
             size="sm"
             disabled={busy}
             onClick={onConnect}
           >
-            {busy
-              ? "Opening…"
-              : isPending || needsAttention
-                ? "Try again"
-                : "Connect"}
+            {connecting ? "Opening…" : "Connect"}
           </Button>
+        ) : (
+          <Text size="xs" variant="secondary">
+            Connecting is not open yet.
+          </Text>
         )}
       </div>
     </Surface>
@@ -531,10 +576,14 @@ function AppsPanel() {
   const [apps, setApps] = useState<AppItem[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{
+    slug: string;
+    action: "connect" | "disconnect";
+  } | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<AppsNotice | null>(null);
+  const [connectEnabled, setConnectEnabled] = useState(true);
   const [attempt, setAttempt] = useState(0);
 
   // Read the callback result once, then drop it from the address bar.
@@ -559,6 +608,7 @@ function AppsPanel() {
         });
         const data = (await response.json().catch(() => null)) as {
           apps?: AppItem[];
+          connectEnabled?: boolean;
           message?: string;
         } | null;
         if (cancelled) return;
@@ -568,6 +618,7 @@ function AppsPanel() {
           setLoadError(data?.message ?? "Could not load your apps.");
         } else {
           setApps(data.apps);
+          setConnectEnabled(data.connectEnabled === true);
         }
       } catch {
         if (!cancelled) setLoadError("Could not load your apps.");
@@ -586,7 +637,7 @@ function AppsPanel() {
 
   const connect = useCallback(
     async (app: AppItem) => {
-      setBusy(app.slug);
+      setBusy({ slug: app.slug, action: "connect" });
       setMessage(app.slug, "");
       try {
         const response = await fetch(
@@ -616,7 +667,7 @@ function AppsPanel() {
 
   const disconnect = useCallback(
     async (app: AppItem) => {
-      setBusy(app.slug);
+      setBusy({ slug: app.slug, action: "disconnect" });
       setMessage(app.slug, "");
       try {
         const response = await fetch(
@@ -710,8 +761,10 @@ function AppsPanel() {
               <AppCard
                 key={app.slug}
                 app={app}
-                busy={busy === app.slug}
+                busy={busy?.slug === app.slug}
+                busyAction={busy?.slug === app.slug ? busy.action : undefined}
                 confirming={confirming === app.slug}
+                connectEnabled={connectEnabled}
                 message={messages[app.slug] || undefined}
                 onConnect={() => void connect(app)}
                 onAskDisconnect={() => {
@@ -719,6 +772,7 @@ function AppsPanel() {
                   setMessage(app.slug, "");
                 }}
                 onCancelDisconnect={() => setConfirming(null)}
+                onCancelPending={() => void disconnect(app)}
                 onDisconnect={() => void disconnect(app)}
               />
             ))}

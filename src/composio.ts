@@ -66,6 +66,8 @@ export type ComposioErrorCode =
   | "invalid_identity"
   | "unsupported_toolkit"
   | "not_connected"
+  | "already_connected"
+  | "verifier_not_configured"
   | "session_failed"
   | "tools_unavailable"
   | "apps_failed"
@@ -166,6 +168,68 @@ export function allowlistFromEnv(
   env: Pick<Env, "COMPOSIO_TOOLKITS">
 ): string[] {
   return parseToolkitAllowlist(env.COMPOSIO_TOOLKITS);
+}
+
+/** The only callback path this Worker accepts for verified completion. */
+export const APPS_CALLBACK_PATH = "/api/apps/callback";
+
+const VERIFIER_MESSAGE =
+  "Secure app sign-in is not set up on this server yet. Please try again later.";
+
+/**
+ * Return the owner-configured OAuth verifier URL, or fail closed.
+ *
+ * Composio only defers activation to a verifier when the project has the
+ * verifier URL set in Settings → General. The Worker cannot read or set that
+ * project setting, so the URL is required here as `COMPOSIO_OAUTH_VERIFIER_URL`
+ * and must be exactly this Worker's callback path. A missing, malformed or
+ * different value disables all connecting: without the verifier, Composio
+ * activates links itself and a stolen link could bind another person's
+ * provider account to this user.
+ */
+export function requireVerifierUrl(
+  env: Pick<Env, "COMPOSIO_OAUTH_VERIFIER_URL">,
+  origin: string
+): string {
+  const raw =
+    typeof env.COMPOSIO_OAUTH_VERIFIER_URL === "string"
+      ? env.COMPOSIO_OAUTH_VERIFIER_URL.trim()
+      : "";
+  if (!raw) {
+    throw new ComposioSetupError("verifier_not_configured", VERIFIER_MESSAGE);
+  }
+
+  let candidate: URL;
+  try {
+    candidate = new URL(raw);
+  } catch {
+    throw new ComposioSetupError("verifier_not_configured", VERIFIER_MESSAGE);
+  }
+
+  const matches =
+    candidate.protocol === "https:" &&
+    candidate.pathname === APPS_CALLBACK_PATH &&
+    !candidate.search &&
+    !candidate.hash &&
+    candidate.origin === new URL(origin).origin;
+
+  if (!matches) {
+    throw new ComposioSetupError("verifier_not_configured", VERIFIER_MESSAGE);
+  }
+  return candidate.toString();
+}
+
+/** True only when verified completion is configured for this origin. */
+export function isVerifierConfigured(
+  env: Pick<Env, "COMPOSIO_OAUTH_VERIFIER_URL">,
+  origin: string
+): boolean {
+  try {
+    requireVerifierUrl(env, origin);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -452,21 +516,51 @@ export async function listAppsForUser(
   });
 }
 
+/** How many stale accounts one connect call may remove. */
+const MAX_STALE_ACCOUNTS = 10;
+
 /**
  * Start the provider's hosted authentication for one allowlisted app.
  *
- * The session is created with the server allowlist, so Composio itself
- * refuses any toolkit outside it. The returned link is handed only to the
- * signed-in user and is never logged.
+ * Verified completion is mandatory: without the owner-configured verifier URL
+ * this refuses, so a link that Composio would activate on its own is never
+ * handed out. The session is created with the server allowlist, so Composio
+ * also refuses any toolkit outside it.
+ *
+ * Before a new link is made, this user's stale accounts for the app are
+ * removed, so retries cannot pile up pending connections. An active account
+ * means the app is already connected, and the call refuses.
  */
 export async function startAppConnection(
   client: ComposioClient,
   clerkUserId: string,
   slug: unknown,
-  env: Pick<Env, "COMPOSIO_TOOLKITS">,
-  callbackUrl: string
+  env: Pick<Env, "COMPOSIO_TOOLKITS" | "COMPOSIO_OAUTH_VERIFIER_URL">,
+  origin: string
 ): Promise<{ slug: string; redirectUrl: string }> {
   const toolkit = assertAllowedToolkit(env, slug);
+  const callbackUrl = requireVerifierUrl(env, origin);
+  const userId = composioUserId(clerkUserId);
+
+  try {
+    const existing = await listUserAccounts(client, userId, [toolkit]);
+    if (existing.some((item) => item.status === "ACTIVE")) {
+      throw new ComposioSetupError(
+        "already_connected",
+        "This app is already connected to your account."
+      );
+    }
+    for (const stale of existing.slice(0, MAX_STALE_ACCOUNTS)) {
+      await client.connectedAccounts.delete(stale.id);
+    }
+  } catch (error) {
+    if (error instanceof ComposioSetupError) throw error;
+    throw new ComposioSetupError(
+      "connect_failed",
+      "Could not start the sign-in for this app. Please try again later."
+    );
+  }
+
   const { session } = await createUserSession(client, clerkUserId, env);
 
   let redirectUrl: string | null | undefined;
@@ -527,6 +621,33 @@ export async function disconnectApp(
     );
   }
 
+  // Second ownership check for a live connection: the session API also
+  // returns the active account for this user, through a different endpoint.
+  // Both must name the same account before it is revoked. Pending or failed
+  // accounts have no session entry; for those, the user-filtered list above
+  // is the only proof Composio offers (its account records carry no owner
+  // field), and deleting one cannot remove a working connection.
+  if (account.status === "ACTIVE") {
+    try {
+      const { session } = await createUserSession(client, clerkUserId, env);
+      const page = await session.toolkits({ toolkits: [toolkit] });
+      const item = page.items.find((entry) => entry.slug === toolkit);
+      const activeId = item?.connection?.connectedAccount?.id;
+      if (!item?.connection?.isActive || activeId !== account.id) {
+        throw new ComposioSetupError(
+          "disconnect_failed",
+          "Could not confirm this connection. Please try again later."
+        );
+      }
+    } catch (error) {
+      if (error instanceof ComposioSetupError) throw error;
+      throw new ComposioSetupError(
+        "disconnect_failed",
+        "Could not confirm this connection. Please try again later."
+      );
+    }
+  }
+
   try {
     await client.connectedAccounts.delete(account.id);
   } catch (error) {
@@ -554,8 +675,12 @@ export async function completeAppAuth(
   client: ComposioClient,
   clerkUserId: string,
   sessionUri: unknown,
-  env: Pick<Env, "COMPOSIO_TOOLKITS">
+  env: Pick<Env, "COMPOSIO_TOOLKITS" | "COMPOSIO_OAUTH_VERIFIER_URL">,
+  origin: string
 ): Promise<{ slug: string }> {
+  // Without the verifier there is no verified completion, so nothing is
+  // completed here even if a URI arrives.
+  requireVerifierUrl(env, origin);
   const userId = composioUserId(clerkUserId);
   const uri = typeof sessionUri === "string" ? sessionUri.trim() : "";
   if (!SESSION_URI_PATTERN.test(uri)) {

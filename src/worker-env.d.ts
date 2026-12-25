@@ -12,4 +12,10 @@ interface Env {
   COMPOSIO_API_KEY?: string;
   /** Owner-controlled toolkit allowlist, for example `gmail,slack,github`. */
   COMPOSIO_TOOLKITS?: string;
+  /**
+   * The URL set as the project's OAuth callback verifier in Composio
+   * (Settings → General). It must be this Worker's `/api/apps/callback`.
+   * When it is unset or different, connecting stays closed.
+   */
+  COMPOSIO_OAUTH_VERIFIER_URL?: string;
 }

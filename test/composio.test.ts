@@ -13,9 +13,11 @@ import {
   createUserSession,
   disconnectApp,
   filterAllowedMetaTools,
+  isVerifierConfigured,
   listAppsForUser,
   loadMetaToolsForUser,
   parseToolkitAllowlist,
+  requireVerifierUrl,
   sessionConfig,
   startAppConnection
 } from "../src/composio.ts";
@@ -23,11 +25,19 @@ import { createFakeClient, defaultMetaTools } from "./fake-composio.ts";
 
 // ── Helpers ───────────────────────────────────────────────────────────
 
-type EnvLike = Pick<Env, "COMPOSIO_API_KEY" | "COMPOSIO_TOOLKITS">;
+type EnvLike = Pick<
+  Env,
+  "COMPOSIO_API_KEY" | "COMPOSIO_TOOLKITS" | "COMPOSIO_OAUTH_VERIFIER_URL"
+>;
 
-const env = (toolkits?: string, key = "ak_test_key"): EnvLike => ({
-  COMPOSIO_API_KEY: key,
-  COMPOSIO_TOOLKITS: toolkits
+const ORIGIN = "https://zorqen.example";
+const VERIFIER = `${ORIGIN}/api/apps/callback`;
+
+const env = (toolkits?: string, overrides: Partial<EnvLike> = {}): EnvLike => ({
+  COMPOSIO_API_KEY: "ak_test_key",
+  COMPOSIO_TOOLKITS: toolkits,
+  COMPOSIO_OAUTH_VERIFIER_URL: VERIFIER,
+  ...overrides
 });
 
 function codeOf(fn: () => unknown): string {
@@ -121,6 +131,35 @@ test("a toolkit must be in the current allowlist", () => {
     codeOf(() => assertAllowedToolkit(env(undefined), "gmail")),
     "not_configured"
   );
+});
+
+// ── Verifier configuration ────────────────────────────────────────────
+
+test("a configured verifier must be this Worker's callback URL", () => {
+  assert.equal(requireVerifierUrl(env("gmail"), ORIGIN), VERIFIER);
+  assert.equal(isVerifierConfigured(env("gmail"), ORIGIN), true);
+});
+
+test("a missing or wrong verifier fails closed", () => {
+  const bad: Array<string | undefined> = [
+    undefined,
+    "",
+    "   ",
+    "http://zorqen.example/api/apps/callback",
+    "https://zorqen.example/api/apps/callback?x=1",
+    "https://zorqen.example/api/apps/other",
+    "https://other.example/api/apps/callback",
+    "not a url"
+  ];
+  for (const value of bad) {
+    const candidate = env("gmail", { COMPOSIO_OAUTH_VERIFIER_URL: value });
+    assert.equal(
+      codeOf(() => requireVerifierUrl(candidate, ORIGIN)),
+      "verifier_not_configured",
+      `expected rejection for ${JSON.stringify(value)}`
+    );
+    assert.equal(isVerifierConfigured(candidate, ORIGIN), false);
+  }
 });
 
 // ── API key and client ────────────────────────────────────────────────
@@ -473,7 +512,7 @@ test("starts a hosted sign-in for an allowlisted app", async () => {
     "user_one",
     "gmail",
     env("gmail"),
-    "https://zorqen.example/api/apps/callback"
+    ORIGIN
   );
 
   assert.equal(result.slug, "gmail");
@@ -491,13 +530,7 @@ test("an app outside the allowlist never starts a sign-in", async () => {
   const { client, calls } = createFakeClient();
   assert.equal(
     await asyncCodeOf(() =>
-      startAppConnection(
-        client,
-        "user_one",
-        "github",
-        env("gmail"),
-        "https://x"
-      )
+      startAppConnection(client, "user_one", "github", env("gmail"), ORIGIN)
     ),
     "unsupported_toolkit"
   );
@@ -524,13 +557,7 @@ test("a non-https or missing link fails closed", async () => {
     const { client } = createFakeClient({ redirectUrl });
     assert.equal(
       await asyncCodeOf(() =>
-        startAppConnection(
-          client,
-          "user_one",
-          "gmail",
-          env("gmail"),
-          "https://zorqen.example/cb"
-        )
+        startAppConnection(client, "user_one", "gmail", env("gmail"), ORIGIN)
       ),
       "connect_failed"
     );
@@ -542,13 +569,7 @@ test("a provider failure while connecting is safe and typed", async () => {
     fail: { authorize: "token=abc leaked" }
   });
   try {
-    await startAppConnection(
-      client,
-      "user_one",
-      "gmail",
-      env("gmail"),
-      "https://zorqen.example/cb"
-    );
+    await startAppConnection(client, "user_one", "gmail", env("gmail"), ORIGIN);
     assert.fail("expected a thrown error");
   } catch (error) {
     assert.ok(error instanceof ComposioSetupError);
@@ -662,12 +683,23 @@ test("a provider failure while disconnecting is safe and typed", async () => {
 // ── Verifier redemption ───────────────────────────────────────────────
 
 test("redeems a verifier URI for the signed-in user", async () => {
-  const { client, calls } = createFakeClient({ completedToolkit: "gmail" });
+  const { client, calls } = createFakeClient({
+    completedToolkit: "gmail",
+    accounts: [
+      {
+        id: "ca_pending",
+        userId: "zorqen_user_one",
+        toolkit: "gmail",
+        status: "INITIALIZING"
+      }
+    ]
+  });
   const result = await completeAppAuth(
     client,
     "user_one",
     "https://backend.composio.dev/api/v3/session/abc123",
-    env("gmail")
+    env("gmail"),
+    ORIGIN
   );
 
   assert.equal(result.slug, "gmail");
@@ -684,7 +716,7 @@ test("an invalid or empty verifier URI never reaches the API", async () => {
   for (const bad of [undefined, "", "  ", "short", 42, "x".repeat(3000)]) {
     assert.equal(
       await asyncCodeOf(() =>
-        completeAppAuth(client, "user_one", bad, env("gmail"))
+        completeAppAuth(client, "user_one", bad, env("gmail"), ORIGIN)
       ),
       "callback_failed"
     );
@@ -701,7 +733,8 @@ test("an expired verifier URI reports a safe callback failure", async () => {
       client,
       "user_one",
       "https://backend.composio.dev/api/v3/session/expired",
-      env("gmail")
+      env("gmail"),
+      ORIGIN
     );
     assert.fail("expected a thrown error");
   } catch (error) {
@@ -712,16 +745,203 @@ test("an expired verifier URI reports a safe callback failure", async () => {
 });
 
 test("a verifier URI for a toolkit outside the allowlist is refused", async () => {
-  const { client } = createFakeClient({ completedToolkit: "github" });
+  const { client } = createFakeClient({
+    completedToolkit: "github",
+    accounts: [
+      {
+        id: "ca_gh",
+        userId: "zorqen_user_one",
+        toolkit: "github",
+        status: "INITIALIZING"
+      }
+    ]
+  });
   assert.equal(
     await asyncCodeOf(() =>
       completeAppAuth(
         client,
         "user_one",
         "https://backend.composio.dev/api/v3/session/abc123",
-        env("gmail")
+        env("gmail"),
+        ORIGIN
       )
     ),
     "unsupported_toolkit"
   );
+});
+
+// ── Verified completion is mandatory ──────────────────────────────────
+
+test("connecting is refused when the verifier is missing", async () => {
+  for (const value of [
+    undefined,
+    "",
+    "http://zorqen.example/api/apps/callback"
+  ]) {
+    const { client, calls } = createFakeClient();
+    const candidate = env("gmail", { COMPOSIO_OAUTH_VERIFIER_URL: value });
+    assert.equal(
+      await asyncCodeOf(() =>
+        startAppConnection(client, "user_one", "gmail", candidate, ORIGIN)
+      ),
+      "verifier_not_configured"
+    );
+    assert.equal(calls.list.length, 0);
+    assert.equal(calls.create.length, 0);
+    assert.equal(calls.authorize.length, 0);
+  }
+});
+
+test("completion is refused when the verifier is missing", async () => {
+  const { client, calls } = createFakeClient({ completedToolkit: "gmail" });
+  const candidate = env("gmail", { COMPOSIO_OAUTH_VERIFIER_URL: undefined });
+  assert.equal(
+    await asyncCodeOf(() =>
+      completeAppAuth(
+        client,
+        "user_one",
+        "https://backend.composio.dev/api/v3/session/abc123",
+        candidate,
+        ORIGIN
+      )
+    ),
+    "verifier_not_configured"
+  );
+  assert.equal(calls.completed.length, 0);
+});
+
+test("a new link removes this user's stale pending accounts", async () => {
+  const { client, calls } = createFakeClient({
+    accounts: [
+      {
+        id: "ca_pending",
+        userId: "zorqen_user_one",
+        toolkit: "gmail",
+        status: "INITIATED"
+      },
+      {
+        id: "ca_failed",
+        userId: "zorqen_user_one",
+        toolkit: "gmail",
+        status: "FAILED"
+      },
+      {
+        id: "ca_other",
+        userId: "zorqen_user_two",
+        toolkit: "gmail",
+        status: "INITIATED"
+      }
+    ]
+  });
+
+  await startAppConnection(client, "user_one", "gmail", env("gmail"), ORIGIN);
+  assert.deepEqual(calls.deleted.sort(), ["ca_failed", "ca_pending"]);
+  assert.equal(calls.authorize.length, 1);
+});
+
+test("an already connected app is not linked a second time", async () => {
+  const { client, calls } = createFakeClient({
+    accounts: [
+      {
+        id: "ca_live",
+        userId: "zorqen_user_one",
+        toolkit: "gmail",
+        status: "ACTIVE"
+      }
+    ]
+  });
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      startAppConnection(client, "user_one", "gmail", env("gmail"), ORIGIN)
+    ),
+    "already_connected"
+  );
+  assert.deepEqual(calls.deleted, []);
+  assert.equal(calls.authorize.length, 0);
+});
+
+test("a verifier URI that belongs to another user is refused", async () => {
+  const { client, calls } = createFakeClient({ completedToolkit: "gmail" });
+  // No pending account for this user: the provider refuses the redemption.
+  assert.equal(
+    await asyncCodeOf(() =>
+      completeAppAuth(
+        client,
+        "user_one",
+        "https://backend.composio.dev/api/v3/session/other-user",
+        env("gmail"),
+        ORIGIN
+      )
+    ),
+    "callback_failed"
+  );
+  assert.equal(calls.completed.length, 1);
+});
+
+test("a replayed verifier URI is refused", async () => {
+  const uri = "https://backend.composio.dev/api/v3/session/abc123";
+  const accounts = [
+    {
+      id: "ca_pending",
+      userId: "zorqen_user_one",
+      toolkit: "gmail",
+      status: "INITIATED"
+    }
+  ];
+  const first = createFakeClient({ accounts: [...accounts] });
+  await completeAppAuth(first.client, "user_one", uri, env("gmail"), ORIGIN);
+
+  const second = createFakeClient({
+    accounts: [...accounts],
+    usedSessionUris: [uri]
+  });
+  assert.equal(
+    await asyncCodeOf(() =>
+      completeAppAuth(second.client, "user_one", uri, env("gmail"), ORIGIN)
+    ),
+    "callback_failed"
+  );
+});
+
+// ── Second ownership check on revoke ──────────────────────────────────
+
+test("an active account must also appear in this user's session", async () => {
+  const { client, calls } = createFakeClient({
+    accounts: [
+      {
+        id: "ca_live",
+        userId: "zorqen_user_one",
+        toolkit: "gmail",
+        status: "ACTIVE"
+      }
+    ],
+    sessionActiveAccountId: "ca_someone_else"
+  });
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      disconnectApp(client, "user_one", "gmail", env("gmail"))
+    ),
+    "disconnect_failed"
+  );
+  assert.deepEqual(calls.deleted, []);
+  assert.deepEqual(calls.sessionToolkits, [["gmail"]]);
+});
+
+test("a pending account can be cancelled without a session entry", async () => {
+  const { client, calls } = createFakeClient({
+    accounts: [
+      {
+        id: "ca_pending",
+        userId: "zorqen_user_one",
+        toolkit: "gmail",
+        status: "INITIATED"
+      }
+    ]
+  });
+
+  await disconnectApp(client, "user_one", "gmail", env("gmail"));
+  assert.deepEqual(calls.deleted, ["ca_pending"]);
+  assert.deepEqual(calls.sessionToolkits, []);
 });
