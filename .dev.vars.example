@@ -10,3 +10,11 @@ CHAT_SESSION_SECRET=change-me-to-a-random-string
 
 # Optional: comma-separated origins allowed to use Clerk tokens here.
 # CLERK_AUTHORIZED_PARTIES=http://localhost:5173,https://zorqen.example.workers.dev
+
+# Composio project API key (server-side only, never prefix with VITE_).
+# Stage 1 does not use it in the running app yet.
+COMPOSIO_API_KEY=ak_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+# Owner-controlled app allowlist: comma-separated Composio toolkit slugs.
+# The server rejects the whole list if one entry is malformed.
+COMPOSIO_TOOLKITS=gmail,slack,github
