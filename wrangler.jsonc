@@ -4,6 +4,12 @@
   "main": "src/server.ts",
   "compatibility_date": "2026-06-11",
   "compatibility_flags": ["nodejs_compat"],
+  // Keep plain-text variables that are set in the Cloudflare dashboard.
+  // Without this, every `wrangler deploy` deletes them, because this file is
+  // treated as the source of truth for `vars`. Secrets are never deleted by a
+  // deploy, which is why only the variables went missing. This key is
+  // top-level only: it cannot be set under `env`.
+  "keep_vars": true,
   "ai": { "binding": "AI", "remote": true },
   "assets": {
     "directory": "./public",
