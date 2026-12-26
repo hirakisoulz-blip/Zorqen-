@@ -71,7 +71,10 @@ export type ComposioErrorCode =
   | "apps_failed"
   | "connect_failed"
   | "disconnect_failed"
-  | "callback_failed";
+  | "callback_failed"
+  | "invalid_query"
+  | "invalid_tool"
+  | "discovery_failed";
 
 /**
  * A safe, typed error. The message is written for users and never contains
