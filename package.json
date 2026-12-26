@@ -18,7 +18,7 @@
     "types": "wrangler types env.d.ts",
     "format": "oxfmt --write .",
     "lint": "oxlint src/",
-    "test": "node --import ./test/ts-resolver.mjs --test test/composio.test.ts test/apps.test.ts",
+    "test": "node --import ./test/ts-resolver.mjs --test test/composio.test.ts test/apps.test.ts test/auth.test.ts test/routes.test.ts",
     "check": "oxfmt --check . && oxlint src/ && tsc"
   },
   "dependencies": {

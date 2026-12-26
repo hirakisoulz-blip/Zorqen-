@@ -168,7 +168,58 @@ export async function getSessionUserId(
 
 // ── Agent naming ──────────────────────────────────────────────────────
 
-/** One ChatAgent instance per verified Clerk user ID. */
+/** Prefix for every Zorqen chat agent name. */
+export const AGENT_NAME_PREFIX = "clerk_";
+
+/**
+ * The canonical Clerk user ID rule for the whole Worker.
+ *
+ * Chat routing (`agentNameForUser`) and Composio (`composioUserId` in
+ * `src/composio.ts`) both call `isVerifiedClerkUserId`, so the two layers
+ * always accept exactly the same IDs.
+ *
+ * Clerk user IDs are `user_` plus a base62 suffix, and a hyphen is allowed by
+ * the Composio rule that shipped in Stage 2. Letters, digits, `_` and `-` are
+ * kept unchanged. Every other character is refused instead of replaced:
+ * replacing a dot or another unusual character with `_` would make two
+ * different users share one name, and therefore one chat history and one set
+ * of Composio connections.
+ */
+const VERIFIED_CLERK_ID_PATTERN = /^[A-Za-z0-9_-]{1,191}$/;
+
+/** True only for a user ID that can map to one, unambiguous agent name. */
+export function isVerifiedClerkUserId(value: unknown): value is string {
+  return typeof value === "string" && VERIFIED_CLERK_ID_PATTERN.test(value);
+}
+
+/**
+ * One ChatAgent instance per verified Clerk user ID.
+ *
+ * The mapping is a prefix plus the ID, with no rewriting. For every accepted
+ * ID it is one-to-one, so two users can never share an agent. An ID outside
+ * the accepted set throws instead of being cleaned up, and the chat routes
+ * turn that into an unauthorized response (fail closed).
+ */
 export function agentNameForUser(userId: string): string {
-  return `clerk_${userId.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+  if (!isVerifiedClerkUserId(userId)) {
+    throw new Error("Invalid Clerk user ID.");
+  }
+  return `${AGENT_NAME_PREFIX}${userId}`;
+}
+
+/**
+ * Recover the user ID from an agent name, or null.
+ *
+ * This is the inverse used by server-side app tools. It accepts only names
+ * that the strict mapping above could have produced, and checks the round
+ * trip again, so a renamed or handcrafted route never yields an identity.
+ * Never read a user ID from a request body or a query string.
+ */
+export function clerkUserIdFromAgentName(agentName: string): string | null {
+  if (typeof agentName !== "string") return null;
+  if (!agentName.startsWith(AGENT_NAME_PREFIX)) return null;
+  const userId = agentName.slice(AGENT_NAME_PREFIX.length);
+  if (!isVerifiedClerkUserId(userId)) return null;
+  if (agentNameForUser(userId) !== agentName) return null;
+  return userId;
 }
