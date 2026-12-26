@@ -1,0 +1,8 @@
+// Stage 0 spike only. Not deployed. Mirrors the app's runtime settings.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "zorqen-composio-spike",
+  "main": "./worker.ts",
+  "compatibility_date": "2026-06-11",
+  "compatibility_flags": ["nodejs_compat"]
+}
