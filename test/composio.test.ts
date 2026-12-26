@@ -21,6 +21,7 @@ import {
   sessionConfig,
   startAppConnection
 } from "../src/composio.ts";
+import { isVerifiedClerkUserId } from "../src/auth.ts";
 import { createFakeClient, defaultMetaTools } from "./fake-composio.ts";
 
 // ── Helpers ───────────────────────────────────────────────────────────
@@ -181,12 +182,77 @@ test("derives a namespaced Composio identity from the Clerk user", () => {
   assert.equal(composioUserId("user_2abcDEF123"), "zorqen_user_2abcDEF123");
 });
 
+test("keeps a hyphenated Clerk identity unchanged", () => {
+  assert.equal(composioUserId("user-1"), "zorqen_user-1");
+  assert.equal(composioUserId("user_2ab-cd_9-X"), "zorqen_user_2ab-cd_9-X");
+});
+
 test("rejects an invalid or empty Clerk identity", () => {
-  for (const bad of ["", "   ", "user 1", "user$1", "a".repeat(200)]) {
+  for (const bad of [
+    "",
+    "   ",
+    " user_one",
+    "user_one ",
+    "user 1",
+    "user$1",
+    "user.1",
+    "user/1",
+    "user:1",
+    "user\u20141",
+    "a".repeat(200),
+    "a".repeat(192)
+  ]) {
     assert.equal(
       codeOf(() => composioUserId(bad)),
       "invalid_identity"
     );
+  }
+});
+
+test("accepts exactly the IDs the chat mapping accepts", () => {
+  // One canonical rule: the two layers must agree on every case, and the
+  // accepted value must reach Composio unchanged.
+  const cases = [
+    "user_1",
+    "user-1",
+    "user_a-b_C",
+    "-",
+    "_",
+    "a".repeat(191),
+    "a".repeat(192),
+    "",
+    " ",
+    " user_1",
+    "user_1 ",
+    "user_1\n",
+    "user.1",
+    "user/1",
+    "user:1",
+    "user\u20141",
+    "user\u00e91",
+    "user\u00001"
+  ];
+  for (const value of cases) {
+    const chatAccepts = isVerifiedClerkUserId(value);
+    let composioAccepts = true;
+    try {
+      composioUserId(value);
+    } catch {
+      composioAccepts = false;
+    }
+    assert.equal(composioAccepts, chatAccepts, JSON.stringify(value));
+    if (chatAccepts) {
+      assert.equal(composioUserId(value), `zorqen_${value}`);
+    }
+  }
+});
+
+test("hyphen and underscore never collapse in Composio identities", () => {
+  const ids = ["user-a", "user_a", "user-a_b", "user_a-b", "userab"];
+  const names = ids.map((id) => composioUserId(id));
+  assert.equal(new Set(names).size, ids.length);
+  for (const [index, id] of ids.entries()) {
+    assert.equal(names[index], `zorqen_${id}`);
   }
 });
 

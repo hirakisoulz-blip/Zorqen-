@@ -14,14 +14,12 @@
 //   filtered here, so a change on either side cannot expose them.
 import { Composio } from "@composio/core";
 import { VercelProvider } from "@composio/vercel";
+import { isVerifiedClerkUserId } from "./auth";
 
 // ── Settings ──────────────────────────────────────────────────────────
 
 /** Prefix for every Zorqen-owned Composio user ID. */
 export const COMPOSIO_USER_PREFIX = "zorqen_";
-
-/** Clerk user IDs are opaque and use only these characters. */
-const CLERK_USER_ID_PATTERN = /^[A-Za-z0-9_-]{1,191}$/;
 
 /** Toolkit slugs are lowercase: a letter, then letters, digits or underscores. */
 const TOOLKIT_SLUG_PATTERN = /^[a-z][a-z0-9_]{1,62}$/;
@@ -114,19 +112,20 @@ const BAD_ALLOWLIST_MESSAGE =
 /**
  * Derive the Composio user ID from a verified Clerk user ID.
  *
- * The only input is the server-side Clerk identity. A missing or unusual ID
- * is rejected instead of cleaned up, so two users can never collapse into one
- * Composio identity.
+ * The only input is the server-side Clerk identity. The check is the same
+ * canonical rule the chat agent mapping uses (`isVerifiedClerkUserId`), so
+ * both layers accept exactly the same IDs. The value is used unchanged: no
+ * trim and no replacement. A missing or unusual ID is rejected instead of
+ * cleaned up, so two users can never collapse into one Composio identity.
  */
 export function composioUserId(clerkUserId: string): string {
-  const value = typeof clerkUserId === "string" ? clerkUserId.trim() : "";
-  if (!CLERK_USER_ID_PATTERN.test(value)) {
+  if (!isVerifiedClerkUserId(clerkUserId)) {
     throw new ComposioSetupError(
       "invalid_identity",
       "We could not confirm your account. Please sign in again."
     );
   }
-  return `${COMPOSIO_USER_PREFIX}${value}`;
+  return `${COMPOSIO_USER_PREFIX}${clerkUserId}`;
 }
 
 // ── Toolkit allowlist ─────────────────────────────────────────────────

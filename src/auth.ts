@@ -172,15 +172,20 @@ export async function getSessionUserId(
 export const AGENT_NAME_PREFIX = "clerk_";
 
 /**
- * The only user IDs this Worker accepts for agent routing.
+ * The canonical Clerk user ID rule for the whole Worker.
  *
- * Clerk user IDs are `user_` plus letters and digits. Underscores are kept
- * because they are part of that ID. Every other character is refused instead
- * of replaced: replacing a dot or another unusual character with `_` would
- * make two different users share one agent name, and therefore one chat
- * history and one set of Composio connections.
+ * Chat routing (`agentNameForUser`) and Composio (`composioUserId` in
+ * `src/composio.ts`) both call `isVerifiedClerkUserId`, so the two layers
+ * always accept exactly the same IDs.
+ *
+ * Clerk user IDs are `user_` plus a base62 suffix, and a hyphen is allowed by
+ * the Composio rule that shipped in Stage 2. Letters, digits, `_` and `-` are
+ * kept unchanged. Every other character is refused instead of replaced:
+ * replacing a dot or another unusual character with `_` would make two
+ * different users share one name, and therefore one chat history and one set
+ * of Composio connections.
  */
-const VERIFIED_CLERK_ID_PATTERN = /^[A-Za-z0-9_]{1,191}$/;
+const VERIFIED_CLERK_ID_PATTERN = /^[A-Za-z0-9_-]{1,191}$/;
 
 /** True only for a user ID that can map to one, unambiguous agent name. */
 export function isVerifiedClerkUserId(value: unknown): value is string {

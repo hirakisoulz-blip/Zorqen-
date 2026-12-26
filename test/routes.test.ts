@@ -147,7 +147,14 @@ test("the chat route refuses a malformed session cookie", async () => {
 test("the chat route refuses a verified ID that cannot name an agent", async () => {
   // The session is genuine, but the ID has a character the mapping refuses.
   const { deps, namespaces } = harness();
-  for (const userId of ["user.a", "user-1", "user/1", "", "user_1 x"]) {
+  for (const userId of [
+    "user.a",
+    "user/1",
+    "",
+    "user_1 x",
+    "user\u20141",
+    `${"a".repeat(192)}`
+  ]) {
     const { response } = await call("/chat", testEnv(), deps, {
       cookie: await cookieFor(userId)
     });
@@ -212,6 +219,27 @@ test("a verified user reaches their own agent", async () => {
   assert.equal(response.status, 200);
   assert.equal(body, "agent:clerk_user_a");
   assert.deepEqual(namespaces, ["clerk_user_a"]);
+});
+
+test("a hyphenated Clerk ID reaches its own agent", async () => {
+  const { deps, namespaces } = harness();
+  const { response, body } = await call("/chat", testEnv(), deps, {
+    cookie: await cookieFor("user-2ab-cd")
+  });
+  assert.equal(response.status, 200);
+  assert.equal(body, "agent:clerk_user-2ab-cd");
+  assert.deepEqual(namespaces, ["clerk_user-2ab-cd"]);
+});
+
+test("hyphen and underscore IDs reach different agents", async () => {
+  const { deps, namespaces } = harness();
+  for (const userId of ["user-a", "user_a"]) {
+    const { response } = await call("/chat", testEnv(), deps, {
+      cookie: await cookieFor(userId)
+    });
+    assert.equal(response.status, 200, userId);
+  }
+  assert.deepEqual(namespaces, ["clerk_user-a", "clerk_user_a"]);
 });
 
 test("two users reach two different agents", async () => {

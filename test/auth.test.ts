@@ -38,6 +38,10 @@ test("round-trips every accepted character", () => {
     "user_1",
     "USER_9",
     "user_ABC_123_xyz",
+    "user-1",
+    "user_2ab-cd_9-X",
+    "-",
+    "_",
     "0",
     "user_" + "a".repeat(100),
     "user_" + "Z9_".repeat(46) + "x"
@@ -51,7 +55,19 @@ test("round-trips every accepted character", () => {
 });
 
 test("distinct user IDs never share an agent name", () => {
-  const ids = ["user_a", "user_A", "user_a1", "user_1a", "user_aa", "user_a_"];
+  const ids = [
+    "user_a",
+    "user_A",
+    "user_a1",
+    "user_1a",
+    "user_aa",
+    "user_a_",
+    "user-a",
+    "user_a-b",
+    "user_a_b",
+    "user_ab",
+    "user_a-b_"
+  ];
   const names = ids.map((id) => agentNameForUser(id));
   assert.equal(new Set(names).size, ids.length);
   for (const name of names) {
@@ -82,7 +98,8 @@ test("malformed or forged agent names have no identity", () => {
     "clerk_user.1",
     "clerk_user/1",
     "clerk_user 1",
-    "clerk_user-1",
+    "clerk_ user_1",
+    "clerk_user\u20141",
     "clerk_user_1 ",
     " clerk_user_1",
     "clerk_user_1\n",
@@ -124,6 +141,11 @@ test("missing or invalid user IDs are refused", () => {
     "user.1",
     "user:1",
     "user=1",
+    "user%1",
+    "user+1",
+    "user_1\\",
+    "user\u20141",
+    "user\u00e91",
     "user\u00001",
     "user_1".repeat(40)
   ];
@@ -183,10 +205,79 @@ test("the old mapping collided, the new one fails closed", () => {
   assert.equal(clerkUserIdFromAgentName("clerk_user_a"), "user_a");
   assert.notEqual(clerkUserIdFromAgentName("clerk_user_a"), "user.a");
 
-  // A hyphen is a different, also invalid ID today: it would have been kept
-  // by the old code, so it never collided with the underscore name.
+  // A hyphen was kept by the old mapping too. The shared rule accepts it now,
+  // and it stays a different identity from the underscore ID, with no
+  // rewriting in either direction.
   assert.equal(legacyAgentNameForUser("user-a"), "clerk_user-a");
-  assert.equal(isVerifiedClerkUserId("user-a"), false);
+  assert.equal(isVerifiedClerkUserId("user-a"), true);
+  assert.equal(agentNameForUser("user-a"), "clerk_user-a");
+  assert.notEqual(agentNameForUser("user-a"), agentNameForUser("user_a"));
+});
+
+test("hyphenated IDs map one-to-one without rewriting", () => {
+  const id = "user_2ab-cd_9-X";
+  const name = agentNameForUser(id);
+  assert.equal(name, "clerk_user_2ab-cd_9-X");
+  assert.equal(clerkUserIdFromAgentName(name), id);
+
+  const ids = [
+    "user-a",
+    "user_a",
+    "user_a-b",
+    "user_ab",
+    "user-a_b",
+    "user_a-b_"
+  ];
+  const names = ids.map((value) => agentNameForUser(value));
+  assert.equal(new Set(names).size, ids.length);
+  for (const value of ids) {
+    assert.equal(agentNameForUser(value), `${AGENT_NAME_PREFIX}${value}`);
+    assert.equal(clerkUserIdFromAgentName(agentNameForUser(value)), value);
+  }
+});
+
+test("no pair of accepted IDs collapses to one agent name", () => {
+  // Every string over the accepted punctuation alphabet up to length 3 is a
+  // different identity. Nothing is replaced, so names cannot collide.
+  const alphabet = ["a", "b", "_", "-"];
+  const ids: string[] = [];
+  for (const first of alphabet) {
+    ids.push(first);
+    for (const second of alphabet) {
+      ids.push(first + second);
+      for (const third of alphabet) ids.push(first + second + third);
+    }
+  }
+  const names = ids.map((value) => agentNameForUser(value));
+  assert.equal(new Set(names).size, ids.length);
+  for (const [index, id] of ids.entries()) {
+    assert.equal(names[index], `${AGENT_NAME_PREFIX}${id}`);
+    assert.equal(clerkUserIdFromAgentName(names[index] as string), id);
+  }
+});
+
+test("the length limit is the same for hyphen and underscore IDs", () => {
+  const longest = `user-${"a-".repeat(93)}`;
+  assert.equal(longest.length, 191);
+  assert.ok(isVerifiedClerkUserId(longest));
+  assert.equal(clerkUserIdFromAgentName(agentNameForUser(longest)), longest);
+
+  const tooLong = `${longest}a`;
+  assert.equal(tooLong.length, 192);
+  assert.equal(isVerifiedClerkUserId(tooLong), false);
+  assert.equal(
+    codeOf(() => agentNameForUser(tooLong)),
+    "Invalid Clerk user ID."
+  );
+
+  const empty = ["", " ", "\n"];
+  for (const value of empty) {
+    assert.equal(isVerifiedClerkUserId(value), false);
+    assert.equal(
+      codeOf(() => agentNameForUser(value)),
+      "Invalid Clerk user ID."
+    );
+  }
 });
 
 test("a repeated prefix is a different identity, not a bypass", () => {
