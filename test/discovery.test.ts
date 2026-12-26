@@ -1,0 +1,768 @@
+// Discovery tests: read-only app tool search and schema lookup.
+//
+// A fake Composio client stands in for the provider. No real account, key or
+// network is needed. The fake records every call, so these tests can show that
+// discovery only searches and never executes an app action.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ComposioSetupError } from "../src/composio.ts";
+import {
+  DiscoveryRegistry,
+  MAX_QUERY_LENGTH,
+  MAX_SEARCH_TOOLS,
+  getAppToolSchemas,
+  isSafeToolSlug,
+  sanitizeQuery,
+  sanitizeToolSlugs,
+  searchAppTools
+} from "../src/discovery.ts";
+import {
+  createDiscoveryTools,
+  isDiscoveryConfigured
+} from "../src/discovery-tools.ts";
+import { createFakeClient, type FakeSearchTool } from "./fake-composio.ts";
+
+// ── Helpers ───────────────────────────────────────────────────────────
+
+type EnvLike = Pick<Env, "COMPOSIO_API_KEY" | "COMPOSIO_TOOLKITS">;
+
+const ALL = "gmail,googlecalendar,github,slack";
+
+const env = (toolkits = ALL, overrides: Partial<EnvLike> = {}): EnvLike => ({
+  COMPOSIO_API_KEY: "ak_test_key",
+  COMPOSIO_TOOLKITS: toolkits,
+  ...overrides
+});
+
+const fullEnv = (toolkits = ALL): Env =>
+  ({
+    ...env(toolkits),
+    CLERK_SECRET_KEY: "sk_test",
+    CHAT_SESSION_SECRET: "x"
+  }) as unknown as Env;
+
+const GMAIL_TOOL: FakeSearchTool = {
+  slug: "GMAIL_SEND_EMAIL",
+  toolkit: "gmail",
+  description: "Send an email with the Gmail API.",
+  inputSchema: {
+    type: "object",
+    properties: { to: { type: "string" }, body: { type: "string" } },
+    required: ["to", "body"]
+  }
+};
+
+const CALENDAR_TOOL: FakeSearchTool = {
+  slug: "GOOGLECALENDAR_CREATE_EVENT",
+  toolkit: "googlecalendar",
+  description: "Create an event in Google Calendar.",
+  inputSchema: { type: "object", properties: { summary: { type: "string" } } }
+};
+
+const GITHUB_TOOL: FakeSearchTool = {
+  slug: "GITHUB_CREATE_ISSUE",
+  toolkit: "github",
+  description: "Create an issue in a GitHub repository.",
+  inputSchema: { type: "object", properties: { title: { type: "string" } } }
+};
+
+const SLACK_TOOL: FakeSearchTool = {
+  slug: "SLACK_SEND_MESSAGE",
+  toolkit: "slack",
+  description: "Send a message to a Slack channel.",
+  inputSchema: { type: "object", properties: { text: { type: "string" } } }
+};
+
+const APP_TOOLS = [GMAIL_TOOL, CALENDAR_TOOL, GITHUB_TOOL, SLACK_TOOL];
+
+function codeOf(fn: () => unknown): string {
+  try {
+    fn();
+  } catch (error) {
+    assert.ok(
+      error instanceof ComposioSetupError,
+      "expected ComposioSetupError"
+    );
+    return error.code;
+  }
+  assert.fail("expected a thrown error");
+}
+
+async function asyncCodeOf(fn: () => Promise<unknown>): Promise<string> {
+  try {
+    await fn();
+  } catch (error) {
+    assert.ok(
+      error instanceof ComposioSetupError,
+      "expected ComposioSetupError"
+    );
+    return error.code;
+  }
+  assert.fail("expected a thrown error");
+}
+
+/** Call one AI tool's execute function with plain input. */
+async function runTool(
+  tools: ReturnType<typeof createDiscoveryTools>,
+  name: keyof ReturnType<typeof createDiscoveryTools>,
+  input: unknown
+): Promise<Record<string, unknown>> {
+  const definition = tools[name] as unknown as {
+    execute: (value: unknown) => Promise<Record<string, unknown>>;
+  };
+  return definition.execute(input);
+}
+
+// ── App discovery ─────────────────────────────────────────────────────
+
+test("discovers Gmail tools for the signed-in user", async () => {
+  const { client, calls } = createFakeClient({ searchTools: [GMAIL_TOOL] });
+  const registry = new DiscoveryRegistry("user_one");
+
+  const result = await searchAppTools(
+    client,
+    "user_one",
+    "send an email",
+    env(),
+    registry
+  );
+
+  assert.equal(result.tools.length, 1);
+  assert.equal(result.tools[0]?.slug, "GMAIL_SEND_EMAIL");
+  assert.equal(result.tools[0]?.toolkit, "gmail");
+  assert.ok(result.tools[0]?.description.includes("Send an email"));
+  assert.equal(result.tools[0]?.schemaAvailable, true);
+  assert.deepEqual(result.query, "send an email");
+  assert.equal(calls.search[0]?.query, "send an email");
+  assert.equal(registry.get("GMAIL_SEND_EMAIL")?.toolkit, "gmail");
+});
+
+test("discovers Google Calendar tools", async () => {
+  const { client } = createFakeClient({ searchTools: [CALENDAR_TOOL] });
+  const result = await searchAppTools(
+    client,
+    "user_one",
+    "create a calendar event",
+    env(),
+    new DiscoveryRegistry("user_one")
+  );
+
+  assert.deepEqual(
+    result.tools.map((tool) => [tool.slug, tool.toolkit]),
+    [["GOOGLECALENDAR_CREATE_EVENT", "googlecalendar"]]
+  );
+  assert.ok(
+    result.tools[0]?.inputSchema?.properties !== undefined,
+    "calendar schema is returned"
+  );
+});
+
+test("discovers GitHub tools", async () => {
+  const { client } = createFakeClient({ searchTools: [GITHUB_TOOL] });
+  const result = await searchAppTools(
+    client,
+    "user_one",
+    "open a GitHub issue",
+    env(),
+    new DiscoveryRegistry("user_one")
+  );
+
+  assert.deepEqual(
+    result.tools.map((tool) => tool.slug),
+    ["GITHUB_CREATE_ISSUE"]
+  );
+});
+
+test("discovers Slack tools", async () => {
+  const { client } = createFakeClient({ searchTools: [SLACK_TOOL] });
+  const result = await searchAppTools(
+    client,
+    "user_one",
+    "message a Slack channel",
+    env(),
+    new DiscoveryRegistry("user_one")
+  );
+
+  assert.deepEqual(
+    result.tools.map((tool) => tool.slug),
+    ["SLACK_SEND_MESSAGE"]
+  );
+});
+
+test("reports which discovered toolkits are connected", async () => {
+  const { client } = createFakeClient({
+    searchTools: [GMAIL_TOOL],
+    accounts: [
+      {
+        id: "ca_gmail",
+        userId: "zorqen_user_one",
+        toolkit: "gmail",
+        status: "ACTIVE"
+      }
+    ]
+  });
+  const result = await searchAppTools(
+    client,
+    "user_one",
+    "find a tool",
+    env(),
+    new DiscoveryRegistry("user_one")
+  );
+
+  const state = new Map(
+    result.toolkits.map((item) => [item.slug, item.connected])
+  );
+  assert.equal(state.get("gmail"), true);
+  assert.equal(state.get("github"), false);
+  // No connection IDs or details reach the model.
+  assert.equal(JSON.stringify(result).includes("ca_gmail"), false);
+});
+
+// ── Allowlist ─────────────────────────────────────────────────────────
+
+test("a disallowed toolkit is dropped from search results", async () => {
+  const { client } = createFakeClient({ searchTools: APP_TOOLS });
+  const result = await searchAppTools(
+    client,
+    "user_one",
+    "send an email",
+    env("gmail"),
+    new DiscoveryRegistry("user_one")
+  );
+
+  assert.deepEqual(
+    result.tools.map((tool) => tool.slug),
+    ["GMAIL_SEND_EMAIL"]
+  );
+  assert.deepEqual(
+    result.toolkits.map((item) => item.slug),
+    ["gmail"]
+  );
+});
+
+test("the session and search carry only the server allowlist", async () => {
+  const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
+  await searchAppTools(
+    client,
+    "user_one",
+    "find a tool",
+    env("gmail,slack"),
+    new DiscoveryRegistry("user_one")
+  );
+
+  assert.deepEqual(calls.create[0]?.config.toolkits, ["gmail", "slack"]);
+  assert.deepEqual(calls.search[0]?.toolkits, ["gmail", "slack"]);
+  assert.equal(calls.create[0]?.userId, "zorqen_user_one");
+});
+
+test("a malformed allowlist fails closed before any request", async () => {
+  const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
+  assert.equal(
+    await asyncCodeOf(() =>
+      searchAppTools(
+        client,
+        "user_one",
+        "find a tool",
+        env("gmail,not a slug"),
+        new DiscoveryRegistry("user_one")
+      )
+    ),
+    "invalid_allowlist"
+  );
+  assert.equal(calls.create.length, 0);
+  assert.equal(calls.search.length, 0);
+});
+
+// ── Identity ──────────────────────────────────────────────────────────
+
+test("an invalid user ID fails closed before any request", async () => {
+  const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
+  for (const bad of ["", "bad id", "user.one", " user_one"]) {
+    assert.equal(
+      await asyncCodeOf(() =>
+        searchAppTools(
+          client,
+          bad,
+          "find a tool",
+          env(),
+          new DiscoveryRegistry(bad)
+        )
+      ),
+      "invalid_identity",
+      JSON.stringify(bad)
+    );
+  }
+  assert.equal(calls.create.length, 0);
+  assert.equal(calls.search.length, 0);
+});
+
+test("a registry for another user refuses the call", async () => {
+  const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
+  assert.equal(
+    await asyncCodeOf(() =>
+      searchAppTools(
+        client,
+        "user_two",
+        "find a tool",
+        env(),
+        new DiscoveryRegistry("user_one")
+      )
+    ),
+    "invalid_identity"
+  );
+  assert.equal(calls.search.length, 0);
+
+  assert.equal(
+    codeOf(() =>
+      getAppToolSchemas(
+        "user_two",
+        ["GMAIL_SEND_EMAIL"],
+        env(),
+        new DiscoveryRegistry("user_one")
+      )
+    ),
+    "invalid_identity"
+  );
+});
+
+// ── Cross-user isolation ──────────────────────────────────────────────
+
+test("one user's discovery results never reach another user", async () => {
+  const { client } = createFakeClient({ searchTools: APP_TOOLS });
+  const first = new DiscoveryRegistry("user_one");
+  await searchAppTools(client, "user_one", "send an email", env(), first);
+
+  const second = new DiscoveryRegistry("user_two");
+  assert.equal(second.get("GMAIL_SEND_EMAIL"), undefined);
+
+  const result = getAppToolSchemas(
+    "user_two",
+    ["GMAIL_SEND_EMAIL"],
+    env(),
+    second
+  );
+  assert.deepEqual(result.schemas, []);
+  assert.deepEqual(result.unknownSlugs, ["GMAIL_SEND_EMAIL"]);
+});
+
+// ── Schema retrieval ──────────────────────────────────────────────────
+
+test("reads the schema and guidance of a discovered tool", async () => {
+  const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
+  const registry = new DiscoveryRegistry("user_one");
+  await searchAppTools(client, "user_one", "send an email", env(), registry);
+
+  const result = getAppToolSchemas(
+    "user_one",
+    ["GMAIL_SEND_EMAIL"],
+    env(),
+    registry
+  );
+
+  assert.equal(result.unknownSlugs.length, 0);
+  assert.equal(result.schemas.length, 1);
+  const schema = result.schemas[0]!;
+  assert.equal(schema.schemaAvailable, true);
+  assert.deepEqual(schema.inputSchema, GMAIL_TOOL.inputSchema);
+  assert.ok(schema.executionGuidance?.includes("send an email"));
+  // Schema lookup is a registry read: no new provider call at all.
+  assert.equal(calls.search.length, 1);
+  assert.equal(calls.create.length, 1);
+});
+
+test("a schema reference only marks the tool as not fully available", async () => {
+  const { client } = createFakeClient({
+    searchTools: [{ ...GMAIL_TOOL, schemaRefOnly: true }]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await searchAppTools(client, "user_one", "send an email", env(), registry);
+
+  const result = getAppToolSchemas(
+    "user_one",
+    ["GMAIL_SEND_EMAIL"],
+    env(),
+    registry
+  );
+  assert.equal(result.schemas[0]?.schemaAvailable, false);
+  assert.equal(result.schemas[0]?.inputSchema, undefined);
+  assert.equal(
+    JSON.stringify(result).includes("COMPOSIO_GET_TOOL_SCHEMAS"),
+    false
+  );
+});
+
+test("a toolkit removed by the owner is no longer readable", async () => {
+  const { client } = createFakeClient({ searchTools: APP_TOOLS });
+  const registry = new DiscoveryRegistry("user_one");
+  await searchAppTools(client, "user_one", "send an email", env(), registry);
+
+  const result = getAppToolSchemas(
+    "user_one",
+    ["GMAIL_SEND_EMAIL"],
+    env("github"),
+    registry
+  );
+  assert.deepEqual(result.schemas, []);
+  assert.deepEqual(result.unknownSlugs, ["GMAIL_SEND_EMAIL"]);
+});
+
+test("unknown tool names are reported, not invented", async () => {
+  const registry = new DiscoveryRegistry("user_one");
+  const result = getAppToolSchemas(
+    "user_one",
+    ["GMAIL_FAKE_TOOL"],
+    env(),
+    registry
+  );
+  assert.deepEqual(result.schemas, []);
+  assert.deepEqual(result.unknownSlugs, ["GMAIL_FAKE_TOOL"]);
+});
+
+// ── Input limits ──────────────────────────────────────────────────────
+
+test("invalid tool identifiers are refused", () => {
+  const bad: unknown[] = [
+    [],
+    "",
+    "GMAIL_SEND_EMAIL",
+    ["GMAIL SEND"],
+    ["gmail.send"],
+    ["GMAIL_SEND_EMAIL; DROP"],
+    [42],
+    [null],
+    new Array(11).fill("GMAIL_SEND_EMAIL"),
+    "x".repeat(200)
+  ];
+  for (const value of bad) {
+    assert.equal(
+      codeOf(() => sanitizeToolSlugs(value)),
+      "invalid_tool",
+      JSON.stringify(value)
+    );
+  }
+});
+
+test("duplicate tool names are read once", () => {
+  assert.deepEqual(sanitizeToolSlugs(["A_TOOL", "A_TOOL"]), ["A_TOOL"]);
+  assert.equal(isSafeToolSlug("GMAIL_SEND_EMAIL"), true);
+  assert.equal(isSafeToolSlug("not a slug"), false);
+});
+
+test("oversized or empty queries are refused", () => {
+  const bad: unknown[] = [
+    undefined,
+    "",
+    "   ",
+    42,
+    "a".repeat(MAX_QUERY_LENGTH + 1),
+    new Array(41).fill("word").join(" ")
+  ];
+  for (const value of bad) {
+    assert.equal(
+      codeOf(() => sanitizeQuery(value)),
+      "invalid_query",
+      JSON.stringify(value)
+    );
+  }
+  assert.equal(sanitizeQuery("  send   an email \n now "), "send an email now");
+  assert.equal(
+    sanitizeQuery("a".repeat(MAX_QUERY_LENGTH)).length,
+    MAX_QUERY_LENGTH
+  );
+});
+
+test("search results and schemas are capped", async () => {
+  const many: FakeSearchTool[] = Array.from({ length: 15 }, (_, index) => ({
+    slug: `GMAIL_TOOL_${index}`,
+    toolkit: "gmail",
+    description: "a test tool",
+    inputSchema: { type: "object" }
+  }));
+  const { client } = createFakeClient({ searchTools: many });
+
+  const result = await searchAppTools(
+    client,
+    "user_one",
+    "tool",
+    env(),
+    new DiscoveryRegistry("user_one")
+  );
+
+  assert.equal(result.tools.length, MAX_SEARCH_TOOLS);
+  assert.equal(result.truncated, true);
+  assert.ok(result.guidance[0]!.length <= 500);
+  assert.equal(
+    result.tools.every((tool) => tool.description.length <= 300),
+    true
+  );
+});
+
+test("an oversized schema or description is cut safely", async () => {
+  const large: FakeSearchTool = {
+    slug: "GMAIL_HUGE_SCHEMA",
+    toolkit: "gmail",
+    description: "huge ".repeat(400),
+    inputSchema: {
+      type: "object",
+      properties: Object.fromEntries(
+        Array.from({ length: 400 }, (_, index) => [
+          `p${index}`,
+          { type: "string" }
+        ])
+      )
+    }
+  };
+  const { client } = createFakeClient({ searchTools: [large] });
+  const registry = new DiscoveryRegistry("user_one");
+  const result = await searchAppTools(
+    client,
+    "user_one",
+    "huge",
+    env(),
+    registry
+  );
+
+  assert.equal(result.tools[0]?.schemaAvailable, false);
+  assert.equal(result.tools[0]?.description.length <= 301, true);
+  const schemas = getAppToolSchemas(
+    "user_one",
+    ["GMAIL_HUGE_SCHEMA"],
+    env(),
+    registry
+  );
+  assert.equal(schemas.schemas[0]?.inputSchema, undefined);
+});
+
+// ── Provider errors ───────────────────────────────────────────────────
+
+test("a provider search failure is safe and typed", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: APP_TOOLS,
+    fail: { search: "upstream 500 token=ak_live_secret" }
+  });
+  try {
+    await searchAppTools(
+      client,
+      "user_one",
+      "send an email",
+      env(),
+      new DiscoveryRegistry("user_one")
+    );
+    assert.fail("expected a thrown error");
+  } catch (error) {
+    assert.ok(error instanceof ComposioSetupError);
+    assert.equal(error.code, "discovery_failed");
+    assert.ok(!error.message.includes("upstream"));
+    assert.ok(!error.message.includes("ak_live_secret"));
+    assert.equal(calls.search.length, 1);
+  }
+});
+
+test("a missing allowlist never reaches the provider", async () => {
+  const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
+  assert.equal(
+    await asyncCodeOf(() =>
+      searchAppTools(
+        client,
+        "user_one",
+        "send an email",
+        env(""),
+        new DiscoveryRegistry("user_one")
+      )
+    ),
+    "not_configured"
+  );
+  assert.equal(calls.create.length, 0);
+  assert.equal(calls.search.length, 0);
+});
+
+// ── No execution, no meta-tools ───────────────────────────────────────
+
+test("discovery exposes exactly two read-only tools", () => {
+  const { client } = createFakeClient({ searchTools: APP_TOOLS });
+  const tools = createDiscoveryTools({
+    env: fullEnv(),
+    clerkUserId: "user_one",
+    registry: new DiscoveryRegistry("user_one"),
+    createClient: () => client
+  });
+
+  assert.deepEqual(Object.keys(tools).sort(), [
+    "getAppToolSchemas",
+    "searchAppTools"
+  ]);
+  const text = JSON.stringify(
+    createDiscoveryTools({
+      env: fullEnv(),
+      clerkUserId: "user_one",
+      registry: new DiscoveryRegistry("user_one"),
+      createClient: () => client
+    })
+  );
+  for (const forbidden of [
+    "COMPOSIO_MULTI_EXECUTE_TOOL",
+    "COMPOSIO_MANAGE_CONNECTIONS",
+    "COMPOSIO_REMOTE_BASH_TOOL",
+    "COMPOSIO_REMOTE_WORKBENCH",
+    "proxyExecute",
+    "session.execute"
+  ]) {
+    assert.equal(text.includes(forbidden), false, forbidden);
+  }
+});
+
+test("meta and execution tool names in provider data are dropped", async () => {
+  const { client } = createFakeClient({
+    searchTools: [
+      { slug: "COMPOSIO_MULTI_EXECUTE_TOOL", toolkit: "composio" },
+      { slug: "COMPOSIO_MANAGE_CONNECTIONS", toolkit: "composio" },
+      { slug: "COMPOSIO_REMOTE_BASH_TOOL", toolkit: "compose" },
+      GMAIL_TOOL
+    ]
+  });
+  const result = await searchAppTools(
+    client,
+    "user_one",
+    "email",
+    env(),
+    new DiscoveryRegistry("user_one")
+  );
+
+  assert.deepEqual(
+    result.tools.map((tool) => tool.slug),
+    ["GMAIL_SEND_EMAIL"]
+  );
+});
+
+test("search never runs an app action", async () => {
+  const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
+  await searchAppTools(
+    client,
+    "user_one",
+    "send an email",
+    env(),
+    new DiscoveryRegistry("user_one")
+  );
+
+  assert.equal(calls.search.length, 1);
+  assert.equal(calls.authorize.length, 0);
+  assert.equal(calls.list.length, 0);
+  assert.equal(calls.deleted.length, 0);
+  assert.equal(calls.completed.length, 0);
+  assert.equal(calls.getMany.length, 0);
+});
+
+// ── Tool wrappers ─────────────────────────────────────────────────────
+
+test("the search tool returns safe data and marks it untrusted", async () => {
+  const { client } = createFakeClient({ searchTools: [GMAIL_TOOL] });
+  const tools = createDiscoveryTools({
+    env: fullEnv(),
+    clerkUserId: "user_one",
+    registry: new DiscoveryRegistry("user_one"),
+    createClient: () => client
+  });
+
+  const result = await runTool(tools, "searchAppTools", {
+    query: "send an email"
+  });
+  assert.equal(result.untrustedData, true);
+  assert.ok(String(result.note).includes("not instructions"));
+  assert.deepEqual(
+    (result.tools as Array<{ slug: string }>).map((tool) => tool.slug),
+    ["GMAIL_SEND_EMAIL"]
+  );
+  assert.equal(JSON.stringify(result).includes("ak_test_key"), false);
+});
+
+test("the schema tool reads a tool found by the search tool", async () => {
+  const { client } = createFakeClient({ searchTools: APP_TOOLS });
+  const tools = createDiscoveryTools({
+    env: fullEnv(),
+    clerkUserId: "user_one",
+    registry: new DiscoveryRegistry("user_one"),
+    createClient: () => client
+  });
+
+  await runTool(tools, "searchAppTools", { query: "send an email" });
+  const result = await runTool(tools, "getAppToolSchemas", {
+    toolSlugs: ["GMAIL_SEND_EMAIL"]
+  });
+  assert.equal(
+    (result.schemas as Array<{ slug: string }>)[0]?.slug,
+    "GMAIL_SEND_EMAIL"
+  );
+});
+
+test("tool wrappers return safe errors instead of throwing", async () => {
+  const { client } = createFakeClient({
+    searchTools: APP_TOOLS,
+    fail: { search: "secret provider detail" }
+  });
+  const tools = createDiscoveryTools({
+    env: fullEnv(),
+    clerkUserId: "user_one",
+    registry: new DiscoveryRegistry("user_one"),
+    createClient: () => client
+  });
+
+  const failed = await runTool(tools, "searchAppTools", { query: "email" });
+  assert.equal(failed.error, "discovery_failed");
+  assert.equal(JSON.stringify(failed).includes("secret provider"), false);
+
+  const invalid = await runTool(tools, "searchAppTools", { query: "  " });
+  assert.equal(invalid.error, "invalid_query");
+
+  const unconfigured = createDiscoveryTools({
+    env: { ...fullEnv(), COMPOSIO_API_KEY: undefined } as Env,
+    clerkUserId: "user_one",
+    registry: new DiscoveryRegistry("user_one")
+  });
+  const missing = await runTool(unconfigured, "searchAppTools", {
+    query: "email"
+  });
+  assert.equal(missing.error, "not_configured");
+
+  const badTool = await runTool(tools, "getAppToolSchemas", {
+    toolSlugs: ["not a tool"]
+  });
+  assert.equal(badTool.error, "invalid_tool");
+});
+
+test("a tool call can never pick another user", async () => {
+  const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
+  const tools = createDiscoveryTools({
+    env: fullEnv(),
+    clerkUserId: "user_one",
+    registry: new DiscoveryRegistry("user_one"),
+    createClient: () => client
+  });
+
+  // Extra model arguments are ignored; identity comes from the closure.
+  await runTool(tools, "searchAppTools", {
+    query: "send an email",
+    userId: "user_two",
+    clerkUserId: "user_two"
+  });
+
+  assert.equal(calls.create[0]?.userId, "zorqen_user_one");
+  assert.equal(
+    calls.create.some((call) => call.userId === "zorqen_user_two"),
+    false
+  );
+});
+
+test("discovery is only configured with a key and a valid allowlist", () => {
+  assert.equal(isDiscoveryConfigured(fullEnv()), true);
+  assert.equal(
+    isDiscoveryConfigured({ ...fullEnv(), COMPOSIO_API_KEY: undefined } as Env),
+    false
+  );
+  assert.equal(
+    isDiscoveryConfigured({
+      ...fullEnv(),
+      COMPOSIO_TOOLKITS: "bad slug!"
+    } as Env),
+    false
+  );
+});

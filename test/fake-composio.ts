@@ -10,6 +10,16 @@ export interface FakeAccount {
   status: string;
 }
 
+export interface FakeSearchTool {
+  slug: string;
+  toolkit: string;
+  description?: string;
+  inputSchema?: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
+  /** Return only a schema reference, like the real API does for big tools. */
+  schemaRefOnly?: boolean;
+}
+
 export interface FakeOptions {
   /** Toolkit slugs the catalogue knows about. */
   catalogue?: string[];
@@ -27,10 +37,20 @@ export interface FakeOptions {
   usedSessionUris?: string[];
   /** Force the id a session reports as its active account. */
   sessionActiveAccountId?: string;
+  /** Tools a session search can return. Filtered by the session toolkits. */
+  searchTools?: FakeSearchTool[];
+  /** Replace the whole search response with this value. */
+  searchResponse?: Record<string, unknown>;
   /** One message for each method that must fail. */
   fail?: Partial<
     Record<
-      "create" | "authorize" | "getMany" | "list" | "delete" | "completeAuth",
+      | "create"
+      | "authorize"
+      | "getMany"
+      | "list"
+      | "delete"
+      | "completeAuth"
+      | "search",
       string
     >
   >;
@@ -60,7 +80,8 @@ export function createFakeClient(options: FakeOptions = {}) {
     sessionToolkits: [] as string[][],
     list: [] as Array<{ userIds?: string[]; toolkitSlugs?: string[] }>,
     deleted: [] as string[],
-    completed: [] as Array<{ userId: string; sessionUri: string }>
+    completed: [] as Array<{ userId: string; sessionUri: string }>,
+    search: [] as Array<{ query: string; toolkits?: string[] }>
   };
 
   function mustFail(method: keyof NonNullable<FakeOptions["fail"]>) {
@@ -97,6 +118,91 @@ export function createFakeClient(options: FakeOptions = {}) {
       };
     },
     tools: async () => options.metaTools ?? defaultMetaTools(),
+    search: async (params: { query: string; toolkits?: string[] }) => {
+      calls.search.push(params);
+      mustFail("search");
+      if (options.searchResponse) return options.searchResponse;
+
+      const allowed = (calls.create.at(-1)?.config.toolkits ?? []) as string[];
+      const userId = calls.create.at(-1)?.userId;
+      // A simple whole-word match, so a query reaches only relevant tools.
+      const words = params.query
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((word) => word.length >= 3);
+      const tools = (options.searchTools ?? []).filter((tool) => {
+        if (!allowed.includes(tool.toolkit)) return false;
+        if (words.length === 0) return false;
+        const text = `${tool.slug} ${tool.description ?? ""}`.toLowerCase();
+        return words.some((word) =>
+          new RegExp(`(^|[^a-z0-9])${word}([^a-z0-9]|$)`).test(text)
+        );
+      });
+
+      const toolSchemas: Record<string, unknown> = {};
+      for (const tool of tools) {
+        toolSchemas[tool.slug] = {
+          toolkit: tool.toolkit,
+          toolSlug: tool.slug,
+          description: tool.description ?? `${tool.slug} test tool`,
+          hasFullSchema: !tool.schemaRefOnly,
+          ...(tool.inputSchema && !tool.schemaRefOnly
+            ? { inputSchema: tool.inputSchema }
+            : {}),
+          ...(tool.outputSchema && !tool.schemaRefOnly
+            ? { outputSchema: tool.outputSchema }
+            : {}),
+          ...(tool.schemaRefOnly
+            ? {
+                schemaRef: {
+                  args: { toolSlugs: [tool.slug] },
+                  tool: "COMPOSIO_GET_TOOL_SCHEMAS"
+                }
+              }
+            : {})
+        };
+      }
+
+      return {
+        success: true,
+        error: null,
+        results: tools.length
+          ? [
+              {
+                toolkits: [...new Set(tools.map((tool) => tool.toolkit))],
+                index: 0,
+                useCase: params.query,
+                primaryToolSlugs: tools.map((tool) => tool.slug),
+                relatedToolSlugs: [],
+                executionGuidance: `Use these tools for: ${params.query}`
+              }
+            ]
+          : [],
+        toolSchemas,
+        toolkitConnectionStatuses: allowed.map((slug) => ({
+          description: `${slug} test app`,
+          toolkit: slug,
+          hasActiveConnection: accounts.some(
+            (account) =>
+              account.userId === userId &&
+              account.toolkit === slug &&
+              account.status === "ACTIVE"
+          ),
+          statusMessage: "test status"
+        })),
+        nextStepsGuidance: ["test guidance"],
+        session: {
+          id: "session_test",
+          instructions: "test",
+          generateId: false
+        },
+        timeInfo: {
+          message: "test",
+          currentTimeUtc: "2026-01-01T00:00:00.000Z",
+          currentTimeUtcEpochSeconds: 1767225600
+        }
+      };
+    },
     // The real session only reports ACTIVE connections for its own user.
     toolkits: async (opts?: { toolkits?: string[] }) => {
       const requested = opts?.toolkits ?? [];
