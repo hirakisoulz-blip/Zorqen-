@@ -24,17 +24,21 @@ function get(source: unknown, ...keys: string[]): unknown {
 
 function text(value: unknown, limit = 240): string {
   if (typeof value !== "string" && typeof value !== "number") return "";
-  const clean = String(value).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  const clean = String(value)
+    .replace(/<[^>]*>/g, " ")
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email removed]")
+    .replace(/\s+/g, " ")
+    .trim();
   if (clean.length <= limit) return clean;
   const cut = clean.slice(0, limit);
   const space = cut.lastIndexOf(" ");
-  return `${(space > limit / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  const head = space > limit / 2 ? cut.slice(0, space) : cut;
+  return head.trimEnd() + "…";
 }
 
 function safeContent(value: unknown, limit = 1200): string {
   return text(value, limit)
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/g, "[email removed]")
-    .replace(/https?:\\/\\/api\\.github\\.com\\/[^\\s)]+/gi, "[link removed]")
+    .replace(/https?:\/\/api\.github\.com\/[^\s)]+/gi, "[link removed]")
     .replace(/(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, "[credential removed]");
 }
 
