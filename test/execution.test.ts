@@ -136,7 +136,7 @@ const NOTION_TOOL: FakeSearchTool = {
   description: "Search Notion pages.",
   inputSchema: {
     type: "object",
-    properties: { channel: { type: "string" } }
+    properties: { query: { type: "string" } }
   }
 };
 
