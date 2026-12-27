@@ -130,7 +130,7 @@ const WRITE_TOOL: FakeSearchTool = {
   }
 };
 
-const SLACK_TOOL: FakeSearchTool = {
+const NOTION_TOOL: FakeSearchTool = {
   slug: "NOTION_SEARCH_PAGES",
   toolkit: "notion",
   description: "Search Notion pages.",
@@ -294,7 +294,8 @@ test("a new app needs only a policy profile and its tests", () => {
     "gmail",
     "googlecalendar",
     "github",
-    "slack"
+    "slack",
+    "notion"
   ]);
 
   // The live path still uses only the built-in table.
@@ -490,7 +491,7 @@ test("meta-tools and local tools never reach the provider", async () => {
 
 test("an app without a policy profile does not run", async () => {
   const { client, calls } = createFakeClient({
-    searchTools: [SLACK_TOOL],
+    searchTools: [NOTION_TOOL],
     accounts: [ACCOUNT]
   });
   const registry = new DiscoveryRegistry("user_one");
@@ -503,7 +504,7 @@ test("an app without a policy profile does not run", async () => {
           client,
           registry,
           new ExecutionLimiter(),
-          "gmail,googlecalendar,slack"
+          "gmail,googlecalendar,slack,notion"
         ),
         "NOTION_SEARCH_PAGES",
         { query: "project" }
