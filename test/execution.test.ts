@@ -552,6 +552,16 @@ test("Gmail draft validation rejects missing fields and HTML", async () => {
     ),
     "invalid_arguments"
   );
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
+        recipient_email: "person@example.com",
+        subject: "HTML mode must be explicit",
+        body: "Plain text without an explicit format flag."
+      })
+    ),
+    "invalid_arguments"
+  );
   assert.equal(calls.execute.length, 0);
   assert.equal(calls.create.length, 0);
 });
