@@ -185,6 +185,33 @@ const GITHUB_PROGRESS: {
   }
 ];
 
+/** Google Drive metadata-only progress wording. */
+const DRIVE_PROGRESS: {
+  match: RegExp;
+  running: string;
+  done: string;
+  failed: string;
+}[] = [
+  {
+    match: /^GOOGLEDRIVE_FIND_FILE$/i,
+    running: "Searching your Google Drive…",
+    done: "Found files in your Google Drive",
+    failed: "Could not search your Google Drive"
+  },
+  {
+    match: /^GOOGLEDRIVE_FIND_FOLDER$/i,
+    running: "Looking for folders in your Google Drive…",
+    done: "Found folders in your Google Drive",
+    failed: "Could not search your folders"
+  },
+  {
+    match: /^GOOGLEDRIVE_GET_FILE_METADATA$/i,
+    running: "Opening file details…",
+    done: "Opened file details",
+    failed: "Could not open file details"
+  }
+];
+
 /** Built-in tools, which have no app slug. */
 const LOCAL_PROGRESS: Record<string, Record<ActivityPhase, string>> = {
   getWeather: {
@@ -250,6 +277,10 @@ export function progressMessage(
       entry.match.test(cleanSlug)
     );
     if (calendar) return calendar[phase];
+  }
+  if (name === "Google Drive") {
+    const drive = DRIVE_PROGRESS.find((entry) => entry.match.test(cleanSlug));
+    if (drive) return drive[phase];
   }
   const action = ACTION_PROGRESS.find((entry) =>
     entry.match.test(cleanSlug.replace(/^[A-Za-z0-9]+_/, ""))
@@ -368,7 +399,9 @@ const LIST_WORDS: Record<string, { one: string; many: string }> = {
   pullRequests: { one: "pull request", many: "pull requests" },
   pull_requests: { one: "pull request", many: "pull requests" },
   issues: { one: "issue", many: "issues" },
-  entries: { one: "entry", many: "entries" }
+  entries: { one: "entry", many: "entries" },
+  files: { one: "file", many: "files" },
+  folders: { one: "folder", many: "folders" }
 };
 
 /** A plain record, or null for anything else. */
