@@ -528,11 +528,9 @@ test("Gmail draft validation rejects missing fields and HTML", async () => {
     accounts: [ACCOUNT]
   });
   const registry = new DiscoveryRegistry("user_one");
-  registry.remember([discovered(
-    "GMAIL_CREATE_EMAIL_DRAFT",
-    "gmail",
-    DRAFT_TOOL.inputSchema!
-  )]);
+  registry.remember([
+    discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!)
+  ]);
 
   assert.equal(
     await asyncCodeOf(() =>
