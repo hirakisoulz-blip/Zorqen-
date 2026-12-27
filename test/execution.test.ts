@@ -522,6 +522,117 @@ test("Gmail draft creation runs only as the single approved write", async () => 
   assert.equal(config.proxyExecute, undefined);
 });
 
+test("Gmail connection-check failure is distinct and runs no action", async () => {
+  const { client, calls } = createFakeClient({
+    accounts: [ACCOUNT],
+    fail: { sessionToolkits: "private connection diagnostic" }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([
+    discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!)
+  ]);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
+        recipient_email: "person@example.com",
+        subject: "Reviewed draft",
+        body: "Plain text.",
+        is_html: false
+      })
+    ),
+    "connection_check_failed"
+  );
+  assert.equal(calls.sessionToolkits.length, 1);
+  assert.equal(calls.execute.length, 0);
+});
+
+test("Gmail provider execution failure is distinct and hides provider details", async () => {
+  const { client, calls } = createFakeClient({
+    accounts: [ACCOUNT],
+    fail: { execute: "private provider diagnostic" }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([
+    discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!)
+  ]);
+
+  try {
+    await runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
+      recipient_email: "person@example.com",
+      subject: "Reviewed draft",
+      body: "Plain text.",
+      is_html: false
+    });
+    assert.fail("expected the provider execution to fail");
+  } catch (error) {
+    assert.ok(error instanceof ComposioSetupError);
+    assert.equal(error.code, "action_failed");
+    assert.equal(
+      error.message,
+      "The app action did not complete, and its outcome could not be confirmed. Check the app before attempting again."
+    );
+    assert.equal(error.message.includes("private provider diagnostic"), false);
+  }
+  assert.equal(calls.execute.length, 1);
+});
+
+test("a non-completed Gmail provider result is an ambiguous action failure", async () => {
+  const { client, calls } = createFakeClient({
+    accounts: [ACCOUNT],
+    executeResult: { resultType: "failed" }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([
+    discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!)
+  ]);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
+        recipient_email: "person@example.com",
+        subject: "Reviewed draft",
+        body: "Plain text.",
+        is_html: false
+      })
+    ),
+    "action_failed"
+  );
+  assert.equal(calls.execute.length, 1);
+});
+
+test("schema failure does not instruct the model to retry a Gmail draft", async () => {
+  const { client } = createFakeClient({ accounts: [ACCOUNT] });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([
+    discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", null)
+  ]);
+  const tools = createExecutionTools({
+    env: fullEnv(),
+    clerkUserId: "user_one",
+    registry,
+    limiter: new ExecutionLimiter(),
+    createClient: () => client
+  });
+  const result = await (
+    tools.runAppTool as unknown as {
+      execute: (value: unknown) => Promise<Record<string, unknown>>;
+    }
+  ).execute({
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
+    arguments: {
+      recipient_email: "person@example.com",
+      subject: "Reviewed draft",
+      body: "Plain text.",
+      is_html: false
+    }
+  });
+
+  assert.equal(result.error, "schema_unavailable");
+  assert.equal(String(result.hint).includes("retry"), false);
+  assert.equal(String(result.hint).includes("Do not retry"), true);
+});
+
 test("Gmail draft validation rejects missing fields and HTML", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRAFT_TOOL],
