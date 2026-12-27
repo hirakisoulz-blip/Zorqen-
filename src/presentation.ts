@@ -185,6 +185,33 @@ const GITHUB_PROGRESS: {
   }
 ];
 
+/** Slack-specific progress wording for approved read actions. */
+const SLACK_PROGRESS: {
+  match: RegExp;
+  running: string;
+  done: string;
+  failed: string;
+}[] = [
+  {
+    match: /^SLACK_FIND_CHANNELS$/i,
+    running: "Looking for Slack channels…",
+    done: "Found Slack channels",
+    failed: "Could not find Slack channels"
+  },
+  {
+    match: /^SLACK_FETCH_CONVERSATION_HISTORY$/i,
+    running: "Reading channel messages…",
+    done: "Read channel messages",
+    failed: "Could not read channel messages"
+  },
+  {
+    match: /^SLACK_FETCH_MESSAGE_THREAD_FROM_A_CONVERSATION$/i,
+    running: "Opening that message thread…",
+    done: "Opened that message thread",
+    failed: "Could not open that message thread"
+  }
+];
+
 /** Built-in tools, which have no app slug. */
 const LOCAL_PROGRESS: Record<string, Record<ActivityPhase, string>> = {
   getWeather: {
@@ -245,7 +272,7 @@ export function progressMessage(
     const github = GITHUB_PROGRESS.find((entry) => entry.match.test(cleanSlug));
     if (github) return github[phase];
   }
-  if (name === "Google Calendar") {
+  if (name === "Slack") {\n    const slack = SLACK_PROGRESS.find((entry) => entry.match.test(cleanSlug));\n    if (slack) return slack[phase];\n  }\n  if (name === "Google Calendar") {
     const calendar = CALENDAR_PROGRESS.find((entry) =>
       entry.match.test(cleanSlug)
     );
