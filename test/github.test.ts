@@ -80,7 +80,7 @@ test("GitHub issue projection clips text and drops private provider fields", () 
     issue: {
       number: 12,
       title: "Bug report",
-      body: body + " Contact dev@example.com and use token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456. API https://api.github.com/private",
+      body: "Contact dev@example.com and use token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456. API https://api.github.com/private. " + body,
       state: "open",
       labels: [{ name: "bug", id: 99 }],
       assignees: [{ login: "dev", email: "dev@example.com" }],
