@@ -195,9 +195,7 @@ export function ApprovalCard({
               <Text size="xs" variant="secondary">
                 Message
               </Text>
-              <div
-                className="max-h-52 overflow-y-auto whitespace-pre-wrap break-words text-sm text-kumo-default"
-              >
+              <div className="max-h-52 overflow-y-auto whitespace-pre-wrap break-words text-sm text-kumo-default">
                 {draftBody || "Missing message body"}
               </div>
             </div>
