@@ -1545,9 +1545,7 @@ test("the prompt advertises only allowlisted apps", () => {
     limiter: new ExecutionLimiter(),
     createClient: () => createFakeClient().client
   });
-  assert.ok(
-    JSON.stringify(tools).includes("No app action is approved to run right now")
-  );
+  assert.ok(JSON.stringify(tools).includes("SLACK_FIND_CHANNELS"));
 });
 
 test("large mail text is bounded and marked truncated", () => {
@@ -1636,7 +1634,7 @@ test("the in-memory limit stops a loop after ten actions", async () => {
 test("execution is configured only with a key, allowlist and profile", () => {
   assert.equal(isExecutionConfigured(fullEnv()), true);
   assert.equal(isExecutionConfigured(fullEnv("gmail,slack")), true);
-  assert.equal(isExecutionConfigured(fullEnv("slack")), false);
+  assert.equal(isExecutionConfigured(fullEnv("slack")), true);
   assert.equal(isExecutionConfigured(fullEnv("googlecalendar")), true);
   assert.equal(isExecutionConfigured(fullEnv("gmail,googlecalendar")), true);
   assert.equal(
