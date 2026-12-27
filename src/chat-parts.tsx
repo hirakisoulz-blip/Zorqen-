@@ -180,16 +180,24 @@ export function ApprovalCard({
         {draftArguments ? (
           <div className="space-y-3 mb-3 rounded-lg bg-kumo-elevated p-3">
             <div className="space-y-1">
-              <Text size="xs" variant="secondary">To</Text>
+              <Text size="xs" variant="secondary">
+                To
+              </Text>
               <Text size="sm">{draftRecipient || "Missing recipient"}</Text>
             </div>
             <div className="space-y-1">
-              <Text size="xs" variant="secondary">Subject</Text>
+              <Text size="xs" variant="secondary">
+                Subject
+              </Text>
               <Text size="sm">{draftSubject || "Missing subject"}</Text>
             </div>
             <div className="space-y-1">
-              <Text size="xs" variant="secondary">Message</Text>
-              <div className="max-h-52 overflow-y-auto whitespace-pre-wrap break-words text-sm text-kumo-default">
+              <Text size="xs" variant="secondary">
+                Message
+              </Text>
+              <div
+                className="max-h-52 overflow-y-auto whitespace-pre-wrap break-words text-sm text-kumo-default"
+              >
                 {draftBody || "Missing message body"}
               </div>
             </div>
