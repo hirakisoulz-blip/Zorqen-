@@ -9,9 +9,9 @@
 //   browser, the model or provider data.
 // - Every action is classified as `read`, `write` or `destructive`. An action
 //   that is not listed is unknown and is refused.
-// - Only `read` actions can run in this stage. `write` and `destructive`
-//   actions are listed so the policy is honest about risk, but they need a
-//   separate approval design before they can be enabled.
+// - Read actions run normally. The single Gmail draft action is the only
+//   write exception and must pass the chat's explicit approval gate.
+// - All other write and destructive actions remain blocked.
 // - Adding an app means adding a profile here and its tests. The execution
 //   core does not change.
 // - The profile may name a result projector. Projection is the privacy
