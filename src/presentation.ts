@@ -184,6 +184,38 @@ export function progressMessage(
   return "That step did not finish";
 }
 
+/** A short, plain description of what needs approval, or null. */
+export function approvalDetail(tool: string, input: unknown): string | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const record = input as Record<string, unknown>;
+  if (tool === "calculate") {
+    const a = record.a;
+    const b = record.b;
+    const operator = record.operator;
+    if (
+      (typeof a === "number" || typeof a === "string") &&
+      (typeof b === "number" || typeof b === "string") &&
+      typeof operator === "string"
+    ) {
+      return `Calculate ${a} ${operator} ${b}`;
+    }
+    return null;
+  }
+  if (tool === "scheduleTask") {
+    const description = record.description;
+    return typeof description === "string" && description.trim()
+      ? `Schedule: ${clipPlain(description, 120)}`
+      : "Schedule a reminder";
+  }
+  return null;
+}
+
+/** Keep one short plain line, without tags. */
+function clipPlain(value: string, limit: number): string {
+  const clean = value.replace(/\s+/g, " ").trim();
+  return clean.length > limit ? `${clean.slice(0, limit).trimEnd()}…` : clean;
+}
+
 /** A plain title for an approval or cancellation card. */
 export function actionTitle(tool: string, slug: unknown): string {
   const name = appName(slug);
@@ -279,21 +311,33 @@ export function answerFallback(output: unknown): string {
 /** Internal names, slugs and codes that must never reach a user bubble. */
 const INTERNAL_TOOL_NAMES =
   /\b(?:runAppTool|searchAppTools|getAppToolSchemas)\b/gi;
-const TOOL_SLUG = /\b[A-Z][A-Z0-9]{1,24}(?:_[A-Z0-9]{1,24}){1,5}\b/g;
+
+// A slug is an app prefix or an action verb, then more capitals. This pattern
+// leaves normal identifiers such as ISO_8601, PR_12 or MY_CONSTANT_VALUE
+// alone. A generic uppercase word is not a slug.
+const SLUG_APP =
+  "GMAIL|SLACK|NOTION|GITHUB|GOOGLEDRIVE|GOOGLE_DRIVE|GOOGLECALENDAR|GOOGLE_CALENDAR|GOOGLESHEETS|GOOGLE_SHEETS|LINEAR|JIRA|HUBSPOT|SALESFORCE|DROPBOX|OUTLOOK|DISCORD|TWITTER|LINKEDIN|SHEETS|EXCEL";
+const SLUG_VERB =
+  "FETCH|SEARCH|LIST|GET|SEND|CREATE|UPDATE|DELETE|ARCHIVE|MOVE|REPLY|FORWARD|READ|QUERY|REMOVE|TRASH";
+const TOOL_SLUG = new RegExp(
+  `\\b(?:(?:${SLUG_APP})_[A-Z0-9_]{2,}|(?:${SLUG_VERB})_[A-Z0-9_]{2,})\\b`,
+  "g"
+);
+// Error codes only. A plain English word such as "toolkit" is not a code.
 const ERROR_CODES =
-  /\b(?:invalid_arguments|invalid_tool|schema_unavailable|not_connected|not_allowed_action|rate_limited|discovery_failed|execution_failed|unsupported_toolkit|invalid_allowlist|invalid_identity|not_configured|untrustedData|schemaAvailable|toolSlug|toolkit|inputSchema)\b/g;
+  /\b(?:invalid_arguments|invalid_tool|schema_unavailable|not_connected|not_allowed_action|rate_limited|discovery_failed|execution_failed|unsupported_toolkit|invalid_allowlist|invalid_identity|not_configured|untrustedData|schemaAvailable|toolSlug|inputSchema)\b/g;
 
 const INTERNAL_MARKERS =
   /toolSlug|inputSchema|schemaAvailable|untrustedData|"toolkit"|"arguments"|"hint"|"error":/;
 
 /** True when a string still holds internal execution detail. */
 export function hasInternalDetail(text: string): boolean {
-  const copy = text;
+  // Fresh patterns, because a global pattern keeps state between calls.
   return (
-    INTERNAL_TOOL_NAMES.test(copy) ||
-    TOOL_SLUG.test(copy) ||
-    ERROR_CODES.test(copy) ||
-    /```json[\s\S]*?\b(toolSlug|toolkit|inputSchema)\b[\s\S]*?```/.test(copy)
+    /\b(?:runAppTool|searchAppTools|getAppToolSchemas)\b/i.test(text) ||
+    new RegExp(TOOL_SLUG.source).test(text) ||
+    new RegExp(ERROR_CODES.source).test(text) ||
+    /```json[\s\S]*?\b(toolSlug|toolkit|inputSchema)\b[\s\S]*?```/.test(text)
   );
 }
 
@@ -316,7 +360,9 @@ export function cleanAnswer(text: string): string {
   const openFence = out.indexOf("```");
   if (openFence !== -1 && out.indexOf("```", openFence + 3) === -1) {
     const tail = out.slice(openFence);
-    if (INTERNAL_MARKERS.test(tail) || /```[a-zA-Z]*\s*[{[]/.test(tail)) {
+    // Only a tool payload is dropped. A normal code block the user asked for
+    // shows as it streams.
+    if (INTERNAL_MARKERS.test(tail)) {
       out = out.slice(0, openFence);
     }
   }

@@ -4,6 +4,8 @@ import { CheckCircleIcon, GearIcon, XCircleIcon } from "@phosphor-icons/react";
 import {
   actionTitle,
   answerFallback,
+  approvalDetail,
+  cleanAnswer,
   failureMessage,
   progressMessage,
   slugFromInput
@@ -79,8 +81,9 @@ export function ActivityCard({
 }) {
   const tools = message.parts.filter(isToolUIPart);
   const latest = tools[tools.length - 1];
+  // Text the cleaner would remove does not count as an answer.
   const hasText = message.parts.some(
-    (part) => part.type === "text" && part.text.trim()
+    (part) => part.type === "text" && cleanAnswer(part.text).trim()
   );
   const denied = tools.some(
     (part) =>
@@ -108,8 +111,9 @@ export function ActivityCard({
     return <ActivityLine busy text={progressMessage(tool, slug, "running")} />;
   }
 
+  // A failed or incomplete action is always stated, even when the model also
+  // wrote an answer. Truthful outcome first, polish second.
   if (latest.state === "output-error") {
-    if (hasText) return null;
     return (
       <ActivityLine
         failed
@@ -119,10 +123,7 @@ export function ActivityCard({
   }
 
   const failure = failureMessage(latest.output);
-  if (failure) {
-    if (hasText) return null;
-    return <ActivityLine failed text={failure} />;
-  }
+  if (failure) return <ActivityLine failed text={failure} />;
 
   if (hasText) return null;
   if (streaming)
@@ -145,6 +146,7 @@ export function ApprovalCard({
   const approvalId = (part.approval as { id?: string })?.id;
   const tool = getToolName(part);
   const slug = slugFromInput(part.input);
+  const detail = approvalDetail(tool, part.input);
 
   return (
     <div className="flex justify-start">
@@ -155,6 +157,11 @@ export function ApprovalCard({
             Approval needed: {actionTitle(tool, slug)}
           </Text>
         </div>
+        {detail ? (
+          <Text size="sm">
+            <span className="font-mono">{detail}</span>
+          </Text>
+        ) : null}
         <Text size="xs" variant="secondary">
           Nothing runs until you choose. You can stop at any time.
         </Text>

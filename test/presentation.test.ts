@@ -10,6 +10,7 @@ import {
   actionTitle,
   answerFallback,
   appName,
+  approvalDetail,
   cleanAnswer,
   failureMessage,
   friendlyError,
@@ -75,6 +76,57 @@ test("raw JSON arguments are never shown as an answer", () => {
   );
   assert.equal(streaming.includes("toolSlug"), false);
   assert.ok(streaming.startsWith("I checked your inbox."));
+});
+
+test("cleanAnswer keeps ordinary user-facing content unchanged", () => {
+  const legit = [
+    "This uses ISO_8601 dates.",
+    "The toolkit is installed on the server.",
+    "PR_12 is open for review.",
+    "SCREAMING_SNAKE_CASE is a Python convention.",
+    "My order number is ORDER_2024.",
+    "The variable is MY_CONSTANT_VALUE.",
+    "The header field is X_REQUEST_ID.",
+    "COVID_19 changed travel.",
+    "Backend_error handling needs a test.",
+    "Use snake_case for field names.",
+    "ZORQEN_STAGE_3D is deployed.",
+    "The URL is https://example.com/a_b.",
+    "A normal sentence with no machinery."
+  ];
+  for (const text of legit) {
+    assert.equal(cleanAnswer(text), text);
+  }
+
+  // A code block the user asked for still renders, even while streaming.
+  const codeBlock = 'Here is the body:\n```json\n{"name": "Ana"}';
+  assert.equal(cleanAnswer(codeBlock), codeBlock);
+  const closed = 'Example:\n```json\n{"name":"Ana"}\n```';
+  assert.ok(cleanAnswer(closed).includes('"name"'));
+
+  // The leak check keeps no state between calls.
+  assert.equal(hasInternalDetail("a clean sentence"), false);
+  assert.equal(hasInternalDetail("a clean sentence"), false);
+  assert.equal(hasInternalDetail("GMAIL_FETCH_EMAILS"), true);
+  assert.equal(hasInternalDetail("GMAIL_FETCH_EMAILS"), true);
+});
+
+test("approval cards describe the action in plain words", () => {
+  assert.equal(
+    approvalDetail("calculate", { a: 5000, b: 3, operator: "*" }),
+    "Calculate 5000 * 3"
+  );
+  assert.equal(
+    approvalDetail("scheduleTask", { description: "Take a break" }),
+    "Schedule: Take a break"
+  );
+  assert.equal(approvalDetail("getWeather", { city: "Paris" }), null);
+  assert.equal(approvalDetail("calculate", null), null);
+  // No internal name or argument shape leaks through a detail line.
+  assert.equal(
+    approvalDetail("runAppTool", { toolSlug: "GMAIL_FETCH_EMAILS" }),
+    null
+  );
 });
 
 test("a successful Gmail search produces a natural-language answer", () => {
