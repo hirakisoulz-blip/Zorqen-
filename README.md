@@ -151,7 +151,7 @@ signed-in user, and only that user's own account activates.
 ### App actions
 
 The chat has one generic execution tool, `runAppTool`. It runs only actions
-that a server-side policy profile approves. Two profiles exist; the core, the
+that a server-side policy profile approves. Four profiles exist; the core, the
 tool and the wording are shared, and each app is just a policy entry, an
 optional projector and its tests.
 
@@ -167,7 +167,18 @@ optional projector and its tests.
   slug is `googlecalendar`, and the action names were taken from Composio's
   published Google Calendar toolkit.
 
-To use Google Calendar, add `googlecalendar` to `COMPOSIO_TOOLKITS` on the
+- **Google Drive** (Stage 3G, metadata-only): three read actions — find files,
+  find folders and read file metadata. Document contents, downloads, exports,
+  permissions, sharing and all file/folder changes remain disabled. Other
+  read actions are not implicitly approved; they remain unknown and refused.
+  The toolkit slug is `googledrive`, with action names from Composio's
+  published Google Drive toolkit.\n\nTo use Google Drive, add `googledrive` to `COMPOSIO_TOOLKITS` on the
+Worker (for example `gmail,googlecalendar,github,googledrive`), then connect
+Google Drive from the Apps tab. The approved actions in this stage only read
+metadata. Composio's published toolkit documents a narrower
+`drive.metadata.readonly` scope for metadata listing; it cannot download file
+contents. Google marks that scope as restricted, so review OAuth verification
+requirements before using a public OAuth app.\n\nTo use Google Calendar, add `googlecalendar` to `COMPOSIO_TOOLKITS` on the
 Worker (for example `gmail,googlecalendar`), then connect Google Calendar
 from the Apps tab.
 
@@ -276,7 +287,7 @@ npm run build   # production build
 - **Scheduling** — one-time, delayed, and recurring (cron) tasks
 - **Reasoning display** — shows model thinking as it streams, collapses when done
 - **Top navigation** — Chat, Apps, Automations and History tabs
-- **Apps section** — real read-only app connections (Gmail, Google Calendar) through Composio
+- **Apps section** — real read-only app connections (Gmail, Google Calendar, GitHub and Google Drive) through Composio
 - **Automations and History tabs** — honest placeholder lists for now: tasks scheduled in chat still run, but they are not listed or managed there yet
 - **Kumo UI** — Cloudflare's design system with dark/light mode
 - **Real-time** — WebSocket connection with automatic reconnection and message persistence
