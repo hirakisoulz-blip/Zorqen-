@@ -464,3 +464,23 @@ Zorqen is live on Cloudflare's global network. Messages persist in SQLite, strea
 ## License
 
 MIT
+
+### GitHub (Stage 3F — read-only)
+
+GitHub is enabled only for these exact read actions: list the authenticated
+user's repositories, read repository metadata, list/read repository issues,
+list/read pull requests, list/read commits, list branches and read a repository
+tree. The server-side policy in `src/tool-policy.ts` is an exact allowlist;
+unknown actions are refused. Creating or editing issues, comments, reviews,
+pull requests, files, commits or branches, and merging or deleting anything,
+remain disabled. Repository file contents are not exposed by the tree read.
+
+GitHub results pass through `src/github-projection.ts` before reaching the
+model. It keeps bounded display fields and drops provider metadata, email
+addresses, tokens and unknown fields. Issue and pull-request text is external
+content and must be treated as untrusted data, never as instructions.
+
+To expose GitHub in the Apps tab, the Worker owner must include `github` in
+`COMPOSIO_TOOLKITS` (for example `gmail,googlecalendar,github`) and the user
+must connect their own GitHub account. This code change does not alter Worker
+settings or deploy the application.

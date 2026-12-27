@@ -24,6 +24,7 @@ import {
   projectGmailResult,
   projectGoogleCalendarResult
 } from "./result-projection";
+import { projectGitHubResult } from "./github-projection";
 
 /** How risky one app action is. */
 export type ToolKind = "read" | "write" | "destructive";
@@ -143,10 +144,53 @@ const GOOGLECALENDAR_POLICY: ToolkitPolicy = {
   }
 };
 
+/**
+ * GitHub: Stage 3F read-only profile.
+ *
+ * Only the exact repository, issue, pull-request, commit, branch and tree
+ * reads below can execute. Unknown actions remain refused by default.
+ */
+const GITHUB_POLICY: ToolkitPolicy = {
+  toolkit: "github",
+  executionEnabled: true,
+  projectResult: projectGitHubResult,
+  tools: {
+    GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER: "read",
+    GITHUB_GET_A_REPOSITORY: "read",
+    GITHUB_LIST_REPOSITORY_ISSUES: "read",
+    GITHUB_GET_AN_ISSUE: "read",
+    GITHUB_LIST_PULL_REQUESTS: "read",
+    GITHUB_GET_A_PULL_REQUEST: "read",
+    GITHUB_LIST_COMMITS: "read",
+    GITHUB_GET_A_COMMIT: "read",
+    GITHUB_LIST_BRANCHES: "read",
+    GITHUB_GET_A_TREE: "read",
+
+    // Known writes remain disabled. Unlisted actions are also refused.
+    GITHUB_CREATE_AN_ISSUE: "write",
+    GITHUB_CREATE_A_PULL_REQUEST: "write",
+    GITHUB_CREATE_AN_ISSUE_COMMENT: "write",
+    GITHUB_ADD_A_REVIEW_TO_A_PULL_REQUEST: "write",
+    GITHUB_COMMIT_MULTIPLE_FILES: "write",
+    GITHUB_CREATE_A_BRANCH: "write",
+    GITHUB_UPDATE_A_FILE: "write",
+    GITHUB_UPDATE_AN_ISSUE: "write",
+    GITHUB_UPDATE_A_PULL_REQUEST: "write",
+    GITHUB_ADD_LABELS_TO_AN_ISSUE: "write",
+
+    GITHUB_MERGE_A_PULL_REQUEST: "destructive",
+    GITHUB_DELETE_A_BRANCH: "destructive",
+    GITHUB_DELETE_A_FILE: "destructive",
+    GITHUB_CLOSE_AN_ISSUE: "destructive",
+    GITHUB_CLOSE_A_PULL_REQUEST: "destructive"
+  }
+};
+
 /** Every profile the server knows. Add new apps here. */
 export const TOOL_POLICIES: readonly ToolkitPolicy[] = [
   GMAIL_POLICY,
-  GOOGLECALENDAR_POLICY
+  GOOGLECALENDAR_POLICY,
+  GITHUB_POLICY
 ];
 
 /** Find one toolkit's profile, or null. */
