@@ -46,6 +46,16 @@ export function appName(slug: unknown): string | null {
   return app.charAt(0).toUpperCase() + app.slice(1);
 }
 
+/**
+ * True only for a message part a user may see.
+ *
+ * Internal reasoning is kept for the model and never rendered, not even while
+ * it streams. Tool parts are handled by their own components.
+ */
+export function isVisibleChatPart(type: string): boolean {
+  return type !== "reasoning";
+}
+
 /** Read the tool slug from a tool input, when the model sent one. */
 export function slugFromInput(input: unknown): string | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;

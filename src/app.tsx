@@ -12,7 +12,7 @@ import { useAgentChat } from "@cloudflare/ai-chat/react";
 import { isToolUIPart, type UIMessage } from "ai";
 import type { ChatAgent } from "./server";
 import { ActivityCard, ApprovalCard } from "./chat-parts";
-import { cleanAnswer } from "./presentation";
+import { cleanAnswer, isVisibleChatPart } from "./presentation";
 import {
   Badge,
   Button,
@@ -33,8 +33,6 @@ import {
   CircleIcon,
   MoonIcon,
   SunIcon,
-  BrainIcon,
-  CaretDownIcon,
   PlusIcon,
   XIcon,
   PaperclipIcon,
@@ -1007,9 +1005,12 @@ function Chat() {
                       />
                     ) : null}
 
-                    {/* Render parts in chronological (array) order */}
+                    {/* Render parts in chronological (array) order. Model
+                        planning is kept for the model and never shown. */}
                     {message.parts.map((part, i) => {
                       const key = `${message.id}-${i}`;
+
+                      if (!isVisibleChatPart(part.type)) return null;
 
                       if (isToolUIPart(part)) {
                         if (part.state === "approval-requested") {
@@ -1022,42 +1023,6 @@ function Chat() {
                           );
                         }
                         return null;
-                      }
-
-                      if (part.type === "reasoning") {
-                        if (!part.text.trim()) return null;
-                        const isDone = part.state === "done" || !isStreaming;
-                        return (
-                          <div key={key} className="flex justify-start">
-                            <details className="max-w-[85%] w-full">
-                              <summary className="flex items-center gap-2 cursor-pointer px-3 py-2 rounded-lg bg-purple-500/10 border border-purple-500/20 text-sm select-none">
-                                <BrainIcon
-                                  size={14}
-                                  className="text-purple-400"
-                                />
-                                <span className="font-medium text-kumo-default">
-                                  Reasoning
-                                </span>
-                                {isDone ? (
-                                  <span className="text-xs text-kumo-success">
-                                    Complete
-                                  </span>
-                                ) : (
-                                  <span className="text-xs text-kumo-brand">
-                                    Thinking...
-                                  </span>
-                                )}
-                                <CaretDownIcon
-                                  size={14}
-                                  className="ml-auto text-kumo-inactive"
-                                />
-                              </summary>
-                              <pre className="mt-2 px-3 py-2 rounded-lg bg-kumo-control text-xs text-kumo-default whitespace-pre-wrap overflow-auto max-h-64">
-                                {cleanAnswer(part.text)}
-                              </pre>
-                            </details>
-                          </div>
-                        );
                       }
 
                       if (

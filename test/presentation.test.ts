@@ -15,6 +15,7 @@ import {
   failureMessage,
   friendlyError,
   hasInternalDetail,
+  isVisibleChatPart,
   progressMessage,
   slugFromInput
 } from "../src/presentation.ts";
@@ -298,5 +299,36 @@ test("the chat UI source does not render internal names", () => {
       );
     }
     assert.equal(source.includes("Technical details"), false, file);
+  }
+});
+
+test("the UI never shows a Reasoning section", () => {
+  const app = readFileSync("src/app.tsx", "utf8");
+  assert.equal(app.includes('part.type === "reasoning"'), false);
+  assert.equal(app.includes("Reasoning"), false);
+  assert.equal(app.includes("Thinking..."), false);
+  // The render filter hides reasoning for every state, streaming included.
+  assert.equal(isVisibleChatPart("reasoning"), false);
+  assert.equal(isVisibleChatPart("text"), true);
+  assert.equal(isVisibleChatPart("file"), true);
+  assert.equal(isVisibleChatPart("tool-runAppTool" as string), true);
+});
+
+test("reasoning is hidden in every message state, answers stay visible", () => {
+  const parts = [
+    {
+      type: "reasoning",
+      text: "I will call GMAIL_FETCH_EMAILS",
+      state: "streaming"
+    },
+    { type: "reasoning", text: "Plan: search then read.", state: "done" },
+    { type: "text", text: "I found your three latest emails." }
+  ];
+  const shown = parts
+    .filter((part) => isVisibleChatPart(part.type))
+    .map((part) => part.text);
+  assert.deepEqual(shown, ["I found your three latest emails."]);
+  for (const text of shown) {
+    assert.equal(hasInternalDetail(text), false);
   }
 });

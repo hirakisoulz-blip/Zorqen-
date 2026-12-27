@@ -202,7 +202,9 @@ Recovery is discovery, not permission.
 short progress line per turn, such as "Checking your inbox…" or "Finding the
 right way to help…", then the model's answer. Completed steps, tool names,
 tool slugs, argument JSON, provider errors and technical details are not
-shown. All wording comes from `src/presentation.ts`.
+shown. All wording comes from `src/presentation.ts`. The model's internal
+reasoning is never rendered, not even while it streams; it stays in the
+message history for the model only.
 
 `cleanAnswer` is the output boundary. It removes tool payloads and replaces
 any internal tool name, slug or error code that the model still writes with a
