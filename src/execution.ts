@@ -50,7 +50,6 @@ import {
 } from "./discovery";
 import {
   classifyTool,
-  executableToolSlugs,
   isReadActionAnywhere,
   isApprovalGatedTool,
   projectToolResult
@@ -648,7 +647,22 @@ export async function runAppTool(
   const args = validateToolArguments(entry.inputSchema, toolArguments);
   // Stage 3I creates plain-text drafts only. HTML is not needed for this
   // workflow and would make the approval preview harder to inspect reliably.
-  if (approvalGatedWrite && args.is_html === true) throw badArguments();
+  if (approvalGatedWrite) {
+    const recipient = args.recipient_email;
+    const subject = args.subject;
+    const body = args.body;
+    if (
+      typeof recipient !== "string" ||
+      !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(recipient.trim()) ||
+      typeof subject !== "string" ||
+      !subject.trim() ||
+      typeof body !== "string" ||
+      !body.trim() ||
+      args.is_html === true
+    ) {
+      throw badArguments();
+    }
+  }
 
   // 9. A user-scoped session, narrowed to one toolkit and to the exact action
   //    names that toolkit's policy allows.
