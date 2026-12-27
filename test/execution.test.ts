@@ -246,7 +246,7 @@ test("a tool cannot borrow another app's policy", () => {
 });
 
 test("only toolkits with an enabled profile can run", () => {
-  assert.deepEqual(executableToolkits(), ["gmail", "googlecalendar", "github"]);
+  assert.deepEqual(executableToolkits(), ["gmail", "googlecalendar", "github", "googledrive"]);
   assert.ok(executableToolSlugs("github").length > 0);
   for (const toolkit of ["slack", "notion"]) {
     assert.deepEqual(executableToolSlugs(toolkit), [], toolkit);
@@ -294,6 +294,7 @@ test("a new app needs only a policy profile and its tests", () => {
     "gmail",
     "googlecalendar",
     "github",
+    "googledrive",
     "slack"
   ]);
 
