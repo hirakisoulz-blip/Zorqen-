@@ -181,8 +181,10 @@ in `src/result-projection.ts` keeps only named, useful fields. The Gmail
 projector returns sender name, subject, date, a short preview and message
 references. It removes raw headers, DKIM data, HTML, base64 MIME parts, label
 IDs and other technical metadata. A full message read gets a plain-text body
-of at most 2,000 characters. This is the privacy boundary; the system prompt
-is not.
+of at most 2,000 characters. Plain text is cleaned only where a real tag name
+appears, so text such as "price < 100 and > 50" is kept. An action the
+projector does not know returns a short safe note, never raw provider data.
+This is the privacy boundary; the system prompt is not.
 
 **Progressive trimming.** After projection the result is bounded. If it is
 still over 20,000 characters, extra items are removed from the longest list
@@ -193,7 +195,8 @@ instead of being replaced by a single note.
 hibernation or on a new agent instance. In that case `runAppTool` makes one
 bounded, user-scoped search for the exact action, then repeats every policy,
 schema and argument check. An unapproved or unknown action never causes a
-search. Recovery is discovery, not permission.
+search, and a recovery search uses the same per-minute budget as an action.
+Recovery is discovery, not permission.
 
 **Chat presentation.** Tool calls show a short progress line such as "Working
 with your apps…", never the tool name, JSON input or raw output. Technical

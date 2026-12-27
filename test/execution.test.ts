@@ -24,13 +24,15 @@ import {
   validateToolArguments
 } from "../src/execution.ts";
 import {
-  EXECUTION_SYSTEM_PROMPT,
   createExecutionTools,
+  executionSystemPrompt,
   isExecutionConfigured
 } from "../src/execution-tools.ts";
 import {
   MAX_PROJECTED_BODY,
-  MAX_PROJECTED_PREVIEW
+  MAX_PROJECTED_PREVIEW,
+  plainText,
+  projectGmailResult
 } from "../src/result-projection.ts";
 import {
   TOOL_POLICIES,
@@ -39,7 +41,9 @@ import {
   executableToolkits,
   executableToolSlugs,
   isExecutableTool,
-  policyForToolkit
+  isReadActionAnywhere,
+  policyForToolkit,
+  projectToolResult
 } from "../src/tool-policy.ts";
 import { createFakeClient, type FakeSearchTool } from "./fake-composio.ts";
 
@@ -686,6 +690,108 @@ test("recovery is bounded when the search does not return the tool", async () =>
   assert.equal(calls.execute.length, 0);
 });
 
+test("a recovery attempt uses the rate limit", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  const limiter = new ExecutionLimiter(1);
+
+  const result = await runAppTool(
+    depsFor(client, registry, limiter),
+    "GMAIL_FETCH_EMAILS",
+    { query: "hi" }
+  );
+
+  // One call pays once, even when it also paid for a recovery search.
+  assert.equal(result.toolkit, "gmail");
+  assert.equal(calls.search.length, 1);
+  assert.equal(calls.execute.length, 1);
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry, limiter), "GMAIL_FETCH_EMAILS", {
+        query: "hi"
+      })
+    ),
+    "rate_limited"
+  );
+  assert.equal(calls.execute.length, 1);
+});
+
+test("a failed recovery cannot bypass the rate limit", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [],
+    accounts: [ACCOUNT]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  const limiter = new ExecutionLimiter(1);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry, limiter), "GMAIL_FETCH_EMAILS", {
+        query: "x"
+      })
+    ),
+    "invalid_tool"
+  );
+  assert.equal(calls.search.length, 1);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry, limiter), "GMAIL_FETCH_EMAILS", {
+        query: "x"
+      })
+    ),
+    "rate_limited"
+  );
+  assert.equal(calls.search.length, 1);
+  assert.equal(calls.execute.length, 0);
+});
+
+test("recovery after a failed discovery search fails safely", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    fail: { search: "provider 500 secret detail" }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_FETCH_EMAILS", {
+        query: "x"
+      })
+    ),
+    "invalid_tool"
+  );
+  assert.equal(calls.search.length, 1);
+  assert.equal(calls.create.length, 1);
+  assert.equal(calls.execute.length, 0);
+});
+
+test("recovery cannot reach a toolkit outside the allowlist", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(
+        depsFor(client, registry, new ExecutionLimiter(), "slack"),
+        "GMAIL_FETCH_EMAILS",
+        { query: "x" }
+      )
+    ),
+    "invalid_tool"
+  );
+  assert.equal(calls.search.length, 1);
+  assert.deepEqual(calls.create[0]?.config.toolkits, ["slack"]);
+  assert.equal(calls.execute.length, 0);
+});
+
 test("a catalogue that reports a different toolkit is refused", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [{ ...GET_PROFILE, catalogueToolkit: "slack" }],
@@ -1203,12 +1309,10 @@ test("execution wording comes from policy, not from one app", async () => {
     assert.equal(/gmail/i.test(error.message), false, error.message);
   }
 
-  assert.ok(EXECUTION_SYSTEM_PROMPT.includes("gmail: GMAIL_FETCH_EMAILS"));
-  assert.ok(EXECUTION_SYSTEM_PROMPT.includes("Never paste raw JSON"));
-  assert.equal(
-    /forwarding|drafts|labelling/i.test(EXECUTION_SYSTEM_PROMPT),
-    false
-  );
+  const prompt = executionSystemPrompt(fullEnv());
+  assert.ok(prompt.includes("gmail: GMAIL_FETCH_EMAILS"));
+  assert.ok(prompt.includes("Never paste raw JSON"));
+  assert.equal(/forwarding|drafts|labelling/i.test(prompt), false);
 
   const tools = createExecutionTools({
     env: fullEnv(),
@@ -1220,6 +1324,233 @@ test("execution wording comes from policy, not from one app", async () => {
   const text = JSON.stringify(tools);
   assert.equal(/Gmail read actions/i.test(text), false);
   assert.ok(text.includes("Approved read actions right now"));
+});
+
+test("plain text keeps comparison symbols", () => {
+  assert.equal(
+    plainText("a < b and <b>bold</b> &amp; done"),
+    "a < b and bold & done"
+  );
+  assert.equal(plainText("price < 100 and > 50"), "price < 100 and > 50");
+  assert.equal(plainText("<p>Hello&nbsp;there</p>"), "Hello there");
+});
+
+test("a plain-text body with angle brackets is not cut", async () => {
+  const { client } = createFakeClient({
+    searchTools: [MESSAGE_BY_ID],
+    accounts: [ACCOUNT],
+    executeResult: {
+      data: {
+        message: {
+          messageId: "msg_math",
+          subject: "Totals",
+          messageText: "Total < 100 and > 50"
+        }
+      }
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry, "read one email");
+
+  const result = await runAppTool(
+    depsFor(client, registry),
+    "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
+    { message_id: "msg_math" }
+  );
+
+  assert.equal(
+    (result.data as Record<string, unknown>).body,
+    "Total < 100 and > 50"
+  );
+});
+
+test("an unhandled Gmail action is never returned raw", () => {
+  const raw = { headers: { secret: "provider-only" } };
+  const projected = projectGmailResult("GMAIL_UNKNOWN_READ", raw);
+  const text = JSON.stringify(projected);
+  assert.equal(text.includes("provider-only"), false);
+  assert.equal(text.includes("headers"), false);
+  assert.ok(text.includes("not shown in a safe form"));
+});
+
+test("every executable Gmail read action has an explicit projection", () => {
+  const raw = {
+    secret: "provider-only",
+    payload: { headers: [{ name: "DKIM-Signature", value: "x" }] }
+  };
+  for (const slug of executableToolSlugs("gmail")) {
+    const projected = projectToolResult("gmail", slug, raw);
+    assert.equal(projected.projected, true, slug);
+    const text = JSON.stringify(projected.data);
+    assert.equal(text.includes("provider-only"), false, slug);
+    assert.equal(text.includes("DKIM"), false, slug);
+  }
+});
+
+test("a single message wrapped in data.message is read", async () => {
+  const { client } = createFakeClient({
+    searchTools: [MESSAGE_BY_ID],
+    accounts: [ACCOUNT],
+    executeResult: {
+      data: {
+        data: {
+          message: {
+            messageId: "msg_wrapped",
+            subject: "Wrapped subject",
+            messageText: "Wrapped body"
+          }
+        }
+      }
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry, "read one email");
+
+  const result = await runAppTool(
+    depsFor(client, registry),
+    "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
+    { message_id: "msg_wrapped" }
+  );
+
+  const data = result.data as Record<string, unknown>;
+  assert.equal(data.subject, "Wrapped subject");
+  assert.equal(data.body, "Wrapped body");
+});
+
+test("non-object message entries are skipped", async () => {
+  const { client } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    executeResult: {
+      data: {
+        messages: [
+          "junk",
+          null,
+          42,
+          { messageId: "msg_real", subject: "Real", snippet: "preview" }
+        ]
+      }
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  const result = await runAppTool(
+    depsFor(client, registry),
+    "GMAIL_FETCH_EMAILS",
+    { query: "hi" }
+  );
+
+  const data = result.data as {
+    messages: Array<Record<string, unknown>>;
+    count: number;
+  };
+  assert.equal(data.messages.length, 1);
+  assert.equal(data.messages[0]!.messageId, "msg_real");
+  assert.equal(data.count, 1);
+});
+
+test("more than ten messages are cut and marked hasMore", async () => {
+  const { client } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    executeResult: {
+      data: {
+        messages: Array.from({ length: 12 }, (_, index) => gmailRow(index, 200))
+      }
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  const result = await runAppTool(
+    depsFor(client, registry),
+    "GMAIL_FETCH_EMAILS",
+    { query: "hi" }
+  );
+
+  const data = result.data as {
+    messages: unknown[];
+    count: number;
+    hasMore: boolean;
+  };
+  assert.equal(data.messages.length, 10);
+  assert.equal(data.count, 10);
+  assert.equal(data.hasMore, true);
+});
+
+test("a long string-only result is trimmed and keeps its keys", () => {
+  const data = Object.fromEntries(
+    Array.from({ length: 30 }, (_, index) => [`k${index}`, "v".repeat(4000)])
+  );
+  const bounded = boundToolOutput(data);
+
+  assert.equal(bounded.truncated, true);
+  assert.ok(JSON.stringify(bounded.data).length <= MAX_RESULT_CHARACTERS);
+  assert.equal(Object.keys(bounded.data as object).length, 30);
+});
+
+test("cyclic and unserialisable values are bounded safely", () => {
+  const cyclic: Record<string, unknown> = { a: "x".repeat(3000) };
+  cyclic.self = cyclic;
+
+  const bounded = boundToolOutput(cyclic);
+  assert.equal(bounded.truncated, true);
+  assert.ok(JSON.stringify(bounded.data).length <= MAX_RESULT_CHARACTERS);
+
+  const withFunction = boundToolOutput({ f: () => 1, s: "ok" });
+  assert.equal(withFunction.truncated, true);
+  assert.deepEqual(withFunction.data, { f: null, s: "ok" });
+});
+
+test("a policy without a projector keeps its data and bounds", () => {
+  const calendarPolicy: ToolkitPolicy = {
+    toolkit: "googlecalendar",
+    executionEnabled: true,
+    tools: { GOOGLECALENDAR_EVENTS_LIST: "read" }
+  };
+  const raw = { events: [{ id: "e1" }] };
+  const out = projectToolResult(
+    "googlecalendar",
+    "GOOGLECALENDAR_EVENTS_LIST",
+    raw,
+    [calendarPolicy]
+  );
+
+  assert.equal(out.projected, false);
+  assert.equal(out.data, raw);
+});
+
+test("only read actions are recovery candidates", () => {
+  assert.equal(isReadActionAnywhere("GMAIL_FETCH_EMAILS"), true);
+  assert.equal(isReadActionAnywhere("GMAIL_LIST_LABELS"), true);
+  assert.equal(isReadActionAnywhere("GMAIL_SEND_EMAIL"), false);
+  assert.equal(isReadActionAnywhere("GMAIL_DELETE_MESSAGE"), false);
+  assert.equal(isReadActionAnywhere("NOPE_NOT_A_TOOL"), false);
+  assert.equal(isReadActionAnywhere(42), false);
+});
+
+test("the prompt advertises only allowlisted apps", () => {
+  assert.ok(
+    executionSystemPrompt(fullEnv("gmail")).includes(
+      "gmail: GMAIL_FETCH_EMAILS"
+    )
+  );
+  assert.equal(
+    executionSystemPrompt(fullEnv("slack")).includes("gmail:"),
+    false
+  );
+
+  const tools = createExecutionTools({
+    env: fullEnv("slack"),
+    clerkUserId: "user_one",
+    registry: new DiscoveryRegistry("user_one"),
+    limiter: new ExecutionLimiter(),
+    createClient: () => createFakeClient().client
+  });
+  assert.ok(
+    JSON.stringify(tools).includes("No app action is approved to run right now")
+  );
 });
 
 test("large mail text is bounded and marked truncated", () => {

@@ -153,6 +153,13 @@ function badArguments(): ComposioSetupError {
   );
 }
 
+function rateLimited(): ComposioSetupError {
+  return new ComposioSetupError(
+    "rate_limited",
+    "Too many app actions in a short time. Please wait a minute and try again."
+  );
+}
+
 // ── Rate limit ────────────────────────────────────────────────────────
 
 /**
@@ -560,12 +567,18 @@ export async function runAppTool(
 
   // 3. The toolkit comes from the trusted registry entry for this exact slug.
   //    The model never names an app.
+  // One budget slot covers one call. A recovery search is a provider call, so
+  // it uses the same budget as the action and cannot bypass the limit.
+  let budgetTaken = false;
+
   let entry: DiscoveredTool | undefined = deps.registry.get(toolSlug);
   if (!entry) {
     // The agent's memory is empty after hibernation or on a new instance.
     // One bounded, user-scoped search may find the tool again. A write or
-    // unknown slug is refused here, before any provider request.
+    // unknown slug is refused here, before any provider request or budget.
     if (!isReadActionAnywhere(toolSlug)) throw notAllowed();
+    budgetTaken = true;
+    if (!deps.limiter.tryTake()) throw rateLimited();
     let searches = 0;
     while (!entry && searches < MAX_EXECUTION_RECOVERY_SEARCHES) {
       searches += 1;
@@ -597,14 +610,9 @@ export async function runAppTool(
   const allowedTools = executableToolSlugs(toolkit);
   if (!allowedTools.includes(toolSlug)) throw notAllowed();
 
-  // 6. Best-effort limit. It is checked after the policy gate, so a refused
-  //    action never uses up the user's budget.
-  if (!deps.limiter.tryTake()) {
-    throw new ComposioSetupError(
-      "rate_limited",
-      "Too many app actions in a short time. Please wait a minute and try again."
-    );
-  }
+  // 6. Best-effort limit. A refused action never uses up the user's budget.
+  //    A call that already paid for a recovery search does not pay twice.
+  if (!budgetTaken && !deps.limiter.tryTake()) throw rateLimited();
 
   // 7. The schema is read from the same tool in the app catalogue when it is
   //    not already in memory. A name alone never buys a call.

@@ -25,8 +25,8 @@ import {
 } from "./discovery-tools";
 import { ExecutionLimiter } from "./execution";
 import {
-  EXECUTION_SYSTEM_PROMPT,
   createExecutionTools,
+  executionSystemPrompt,
   isExecutionConfigured
 } from "./execution-tools";
 
@@ -141,7 +141,7 @@ export class ChatAgent extends AIChatAgent<Env> {
 
 ${getSchedulePrompt({ date: new Date() })}
 
-If the user asks to schedule a task, use the schedule tool to schedule the task.${hasDiscovery ? `\n\n${DISCOVERY_SYSTEM_PROMPT}` : ""}${hasExecution ? `\n\n${EXECUTION_SYSTEM_PROMPT}` : ""}`,
+If the user asks to schedule a task, use the schedule tool to schedule the task.${hasDiscovery ? `\n\n${DISCOVERY_SYSTEM_PROMPT}` : ""}${hasExecution ? `\n\n${executionSystemPrompt(this.env)}` : ""}`,
       // Prune old tool calls and reasoning to save tokens on long conversations
       messages: pruneMessages({
         messages: await convertToModelMessages(this.messages),

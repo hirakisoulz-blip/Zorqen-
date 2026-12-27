@@ -31,28 +31,41 @@ export interface ExecutionToolDeps {
   createClient?: (env: Env) => ComposioClient;
 }
 
-/** One prompt line per app that has approved actions, built from policy. */
-function approvedActionLines(): string {
+/**
+ * One prompt line per app that has approved actions and is also on the
+ * owner's allowlist. An app that cannot execute is never advertised.
+ */
+function approvedActionLines(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
+  let allowlist: string[];
+  try {
+    allowlist = allowlistFromEnv(env);
+  } catch {
+    return "";
+  }
   const lines: string[] = [];
   for (const toolkit of executableToolkits()) {
+    if (!allowlist.includes(toolkit)) continue;
     const slugs = executableToolSlugs(toolkit);
     if (slugs.length > 0) lines.push(`- ${toolkit}: ${slugs.join(", ")}`);
   }
   return lines.join("\n");
 }
 
-/** The approved actions, built from policy, for the tool description. */
-function executionToolDescription(): string {
-  const lines = approvedActionLines();
+/** The approved actions, built from policy and the allowlist. */
+function executionToolDescription(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
+  const lines = approvedActionLines(env);
   if (!lines) return "No app action is approved to run right now.";
   return `Run one app action that the server policy approves for the signed-in user. Approved read actions right now:\n${lines}\nIt cannot send, delete or change anything. Use searchAppTools and getAppToolSchemas first, and pass only the fields the schema lists.`;
 }
 
 /** Appended to the chat system prompt only when execution is enabled. */
-export const EXECUTION_SYSTEM_PROMPT = `## App actions
+export function executionSystemPrompt(
+  env: Pick<Env, "COMPOSIO_TOOLKITS">
+): string {
+  return `## App actions
 
 You can run app actions that the server policy approves, with runAppTool. The approved read actions right now are:
-${approvedActionLines()}
+${approvedActionLines(env)}
 
 Rules:
 - Only approved read actions can run. Any action that sends, changes or deletes data is not available. Never say such an action is done.
@@ -66,6 +79,7 @@ Rules:
 - After an action returns, always write a short natural-language answer that uses the result. If a result has an error, explain it in plain words and do not claim success.
 - If a result is marked truncated, say that the view was cut short.
 - Say only what the result shows.`;
+}
 
 /** True only when at least one allowlisted app has an approved profile. */
 export function isExecutionConfigured(env: Env): boolean {
@@ -109,7 +123,7 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
 
   return {
     runAppTool: tool({
-      description: executionToolDescription(),
+      description: executionToolDescription(deps.env),
       inputSchema: z.object({
         toolSlug: z
           .string()

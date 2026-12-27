@@ -62,18 +62,20 @@ function asText(value: unknown): string {
   return "";
 }
 
-/** Remove HTML, entities and repeated whitespace from one string. */
+/**
+ * Remove HTML, entities and repeated whitespace from one string.
+ *
+ * Only a real tag name starts a match. Plain text such as "price < 100 and
+ * > 50" has no tag name after the bracket, so it is kept unchanged. A stray
+ * bracket never turns the rest of a sentence into a tag.
+ */
 export function plainText(value: unknown): string {
   const raw = asText(value);
   if (!raw) return "";
-  let text = raw;
-  if (/<\s*[a-z!/]/i.test(text)) {
-    text = text
-      .replace(/<style[\s\S]*?<\/style>/gi, " ")
-      .replace(/<script[\s\S]*?<\/script>/gi, " ")
-      .replace(/<[^>]+>/g, " ");
-  }
-  text = text
+  const text = raw
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<[a-zA-Z/][^>]*>/g, " ")
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
@@ -120,20 +122,25 @@ export function shortDate(value: unknown): string {
   return clipText(text, MAX_PROJECTED_DATE);
 }
 
+/** Keep only entries that are real records, never strings or numbers. */
+function objectRows(list: unknown[]): unknown[] {
+  return list.filter((entry) => asRecord(entry) !== null);
+}
+
 /** Find the list of message records in a provider result. */
 function messageRows(data: unknown): unknown[] {
-  if (Array.isArray(data)) return data;
+  if (Array.isArray(data)) return objectRows(data);
   const record = asRecord(data);
   if (!record) return [];
   for (const key of ["messages", "emails", "items"]) {
     const value = record[key];
-    if (Array.isArray(value)) return value;
+    if (Array.isArray(value)) return objectRows(value);
   }
   const nested = asRecord(record.data);
   if (nested) {
     for (const key of ["messages", "emails", "items"]) {
       const value = nested[key];
-      if (Array.isArray(value)) return value;
+      if (Array.isArray(value)) return objectRows(value);
     }
   }
   return [];
@@ -141,11 +148,13 @@ function messageRows(data: unknown): unknown[] {
 
 /** Find the one message record in a single-message result. */
 function singleMessage(data: unknown): unknown {
-  if (Array.isArray(data)) return data[0];
+  if (Array.isArray(data)) return messageRows(data)[0];
   const record = asRecord(data);
   if (!record) return undefined;
   const message = record.message;
   if (asRecord(message)) return message;
+  const nested = asRecord(record.data);
+  if (nested && asRecord(nested.message)) return nested.message;
   const rows = messageRows(data);
   if (rows.length > 0) return rows[0];
   if (pick(record, ["messageId", "id", "threadId", "subject"])) return record;
@@ -235,9 +244,10 @@ function labelNames(data: unknown): string[] {
 /**
  * Project one Gmail result.
  *
- * Unknown actions fall through unchanged, so the generic bounds still apply.
- * The function never throws: a result it cannot read becomes an empty, safe
- * object instead of an error the model cannot explain.
+ * An action this projector does not know never returns raw provider data.
+ * It becomes a short note, so a future read action cannot leak by accident.
+ * The function never throws: a result it cannot read becomes a safe object
+ * instead of an error the model cannot explain.
  */
 export function projectGmailResult(toolSlug: string, data: unknown): unknown {
   try {
@@ -272,7 +282,7 @@ export function projectGmailResult(toolSlug: string, data: unknown): unknown {
       return { labels: labelNames(data) };
     }
 
-    return data;
+    return { note: "This result was not shown in a safe form." };
   } catch {
     return { note: "This result could not be read in a safe form." };
   }

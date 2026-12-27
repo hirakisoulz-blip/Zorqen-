@@ -228,6 +228,22 @@ function toolProgress(
   return "A step did not finish";
 }
 
+/** A plain name for a tool, so raw provider names never reach the UI. */
+const TOOL_NAMES: Record<string, string> = {
+  runAppTool: "App action",
+  searchAppTools: "App search",
+  getAppToolSchemas: "App details",
+  getWeather: "Weather check",
+  calculate: "Calculation",
+  scheduleTask: "Scheduled task",
+  getScheduledTasks: "Scheduled tasks",
+  cancelScheduledTask: "Scheduled task"
+};
+
+function toolTitle(toolName: string): string {
+  return TOOL_NAMES[toolName] ?? "Action";
+}
+
 /** Read the safe error message from an app tool result, or null. */
 function appResultError(output: unknown): string | null {
   if (!output || typeof output !== "object" || Array.isArray(output)) {
@@ -287,7 +303,7 @@ function ToolPartView({
             failure ? "ring-2 ring-kumo-danger" : "ring ring-kumo-line"
           }`}
         >
-          <div className="flex items-center gap-2">
+          <output className="flex items-center gap-2">
             <GearIcon
               size={14}
               className={failure ? "text-kumo-danger" : "text-kumo-inactive"}
@@ -298,7 +314,7 @@ function ToolPartView({
             <Badge variant={failure ? "destructive" : "secondary"}>
               {failure ? "Failed" : "Done"}
             </Badge>
-          </div>
+          </output>
           {failure ? (
             <div className="mt-1">
               <Text size="xs" variant="secondary">
@@ -321,7 +337,7 @@ function ToolPartView({
           <div className="flex items-center gap-2 mb-2">
             <GearIcon size={14} className="text-kumo-warning" />
             <Text size="sm" bold>
-              Approval needed: {toolName}
+              Approval needed: {toolTitle(toolName)}
             </Text>
           </div>
           <div className="font-mono mb-3">
@@ -372,7 +388,7 @@ function ToolPartView({
           <div className="flex items-center gap-2">
             <XCircleIcon size={14} className="text-kumo-danger" />
             <Text size="xs" variant="secondary" bold>
-              {toolName}
+              {toolTitle(toolName)}
             </Text>
             <Badge variant="secondary">Rejected</Badge>
           </div>
@@ -386,13 +402,13 @@ function ToolPartView({
     return (
       <div className="flex justify-start">
         <Surface className="max-w-[85%] px-4 py-2.5 rounded-xl ring-2 ring-kumo-danger">
-          <div className="flex items-center gap-2">
+          <output className="flex items-center gap-2">
             <XCircleIcon size={14} className="text-kumo-danger" />
             <Text size="sm" bold>
               {toolProgress(toolName, "failed")}
             </Text>
             <Badge variant="destructive">Error</Badge>
-          </div>
+          </output>
           <div className="mt-1">
             <Text size="xs" variant="secondary">
               Please try again.
@@ -412,12 +428,12 @@ function ToolPartView({
     return (
       <div className="flex justify-start">
         <Surface className="max-w-[85%] px-4 py-2.5 rounded-xl ring ring-kumo-line">
-          <div className="flex items-center gap-2">
+          <output className="flex items-center gap-2">
             <GearIcon size={14} className="text-kumo-inactive animate-spin" />
             <Text size="sm" variant="secondary">
               {toolProgress(toolName, "running")}
             </Text>
-          </div>
+          </output>
         </Surface>
       </div>
     );
