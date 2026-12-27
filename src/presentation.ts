@@ -156,7 +156,6 @@ const CALENDAR_PROGRESS: {
   }
 ];
 
-
 /** GitHub-specific progress wording; no provider action names reach the UI. */
 const GITHUB_PROGRESS: {
   match: RegExp;
@@ -165,13 +164,15 @@ const GITHUB_PROGRESS: {
   failed: string;
 }[] = [
   {
-    match: /^GITHUB_(GET_AN_ISSUE|GET_A_PULL_REQUEST|GET_A_COMMIT|GET_A_REPOSITORY)$/i,
+    match:
+      /^GITHUB_(GET_AN_ISSUE|GET_A_PULL_REQUEST|GET_A_COMMIT|GET_A_REPOSITORY)$/i,
     running: "Opening that GitHub item…",
     done: "Opened that GitHub item",
     failed: "Could not open that GitHub item"
   },
   {
-    match: /^GITHUB_(LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER|LIST_BRANCHES|GET_A_TREE)$/i,
+    match:
+      /^GITHUB_(LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER|LIST_BRANCHES|GET_A_TREE)$/i,
     running: "Looking through your repositories…",
     done: "Looked through your repositories",
     failed: "Could not read your repositories"

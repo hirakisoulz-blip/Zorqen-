@@ -26,7 +26,10 @@ function text(value: unknown, limit = 240): string {
   if (typeof value !== "string" && typeof value !== "number") return "";
   const clean = String(value)
     .replace(/<[^>]*>/g, " ")
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email removed]")
+    .replace(
+      /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+      "[email removed]"
+    )
     .replace(/\s+/g, " ")
     .trim();
   if (clean.length <= limit) return clean;
@@ -42,7 +45,10 @@ function safeContent(value: unknown, limit = 1200): string {
   if (typeof value !== "string" && typeof value !== "number") return "";
   const redacted = String(value)
     .replace(/https?:\/\/api\.github\.com\/[^\s)]+/gi, "[link removed]")
-    .replace(/(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, "[credential removed]");
+    .replace(
+      /(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})/g,
+      "[credential removed]"
+    );
   return text(redacted, limit);
 }
 
@@ -70,9 +76,16 @@ function rows(data: unknown, keys: string[]): unknown[] {
       const item = record(node);
       if (!item) continue;
       for (const key of keys) {
-        if (Array.isArray(item[key])) return (item[key] as unknown[]).filter((entry) => record(entry));
+        if (Array.isArray(item[key]))
+          return (item[key] as unknown[]).filter((entry) => record(entry));
       }
-      for (const key of ["data", "result", "response_data", "response", "payload"]) {
+      for (const key of [
+        "data",
+        "result",
+        "response_data",
+        "response",
+        "payload"
+      ]) {
         if (item[key] !== undefined) next.push(item[key]);
       }
     }
@@ -96,7 +109,13 @@ function one(data: unknown, keys: string[], identifying: string[]): unknown {
         if (record(candidate)) return candidate;
       }
       if (identifying.some((key) => item[key] !== undefined)) return item;
-      for (const key of ["data", "result", "response_data", "response", "payload"]) {
+      for (const key of [
+        "data",
+        "result",
+        "response_data",
+        "response",
+        "payload"
+      ]) {
         if (item[key] !== undefined) next.push(item[key]);
       }
     }
@@ -107,7 +126,10 @@ function one(data: unknown, keys: string[], identifying: string[]): unknown {
 
 function labels(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  return value.slice(0, 10).map((entry) => text(get(entry, "name"), 60)).filter(Boolean);
+  return value
+    .slice(0, 10)
+    .map((entry) => text(get(entry, "name"), 60))
+    .filter(Boolean);
 }
 
 function names(value: unknown): string[] {
@@ -118,7 +140,10 @@ function names(value: unknown): string[] {
 function repository(row: unknown): RecordValue {
   return {
     name: text(get(row, "name"), 100),
-    fullName: text(get(row, "full_name", "fullName", "repository_full_name"), 160),
+    fullName: text(
+      get(row, "full_name", "fullName", "repository_full_name"),
+      160
+    ),
     description: text(get(row, "description"), 300),
     isPrivate: bool(get(row, "private", "is_private")),
     defaultBranch: text(get(row, "default_branch", "defaultBranch"), 100),
@@ -159,8 +184,14 @@ function pullRequest(row: unknown): RecordValue {
     draft: bool(get(row, "draft")),
     merged: bool(get(row, "merged")),
     body: safeContent(get(row, "body"), 1200),
-    baseBranch: text(get(base, "ref") ?? get(row, "base_branch", "baseBranch"), 100),
-    headBranch: text(get(head, "ref") ?? get(row, "head_branch", "headBranch"), 100),
+    baseBranch: text(
+      get(base, "ref") ?? get(row, "base_branch", "baseBranch"),
+      100
+    ),
+    headBranch: text(
+      get(head, "ref") ?? get(row, "head_branch", "headBranch"),
+      100
+    ),
     author: login(get(row, "user", "author")),
     url: text(get(row, "html_url", "htmlUrl"), 300),
     additions: number(get(row, "additions")),
@@ -197,38 +228,68 @@ export function projectGitHubResult(toolSlug: string, data: unknown): unknown {
     if (toolSlug === "GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER") {
       const found = rows(data, ["repositories", "repos", "items"]);
       const kept = found.slice(0, 20);
-      return { repositories: kept.map(repository), count: kept.length, hasMore: found.length > kept.length };
+      return {
+        repositories: kept.map(repository),
+        count: kept.length,
+        hasMore: found.length > kept.length
+      };
     }
     if (toolSlug === "GITHUB_GET_A_REPOSITORY") {
-      const row = one(data, ["repository", "repo"], ["full_name", "fullName", "name"]);
+      const row = one(
+        data,
+        ["repository", "repo"],
+        ["full_name", "fullName", "name"]
+      );
       return { repository: row ? repository(row) : null };
     }
     if (toolSlug === "GITHUB_LIST_REPOSITORY_ISSUES") {
       const found = rows(data, ["issues", "items"]);
       const kept = found.slice(0, 20);
-      return { issues: kept.map(issue), count: kept.length, hasMore: found.length > kept.length };
+      return {
+        issues: kept.map(issue),
+        count: kept.length,
+        hasMore: found.length > kept.length
+      };
     }
     if (toolSlug === "GITHUB_GET_AN_ISSUE") {
       const row = one(data, ["issue"], ["number", "title"]);
       return { issue: row ? issue(row) : null };
     }
     if (toolSlug === "GITHUB_LIST_PULL_REQUESTS") {
-      const found = rows(data, ["pull_requests", "pullRequests", "prs", "items"]);
+      const found = rows(data, [
+        "pull_requests",
+        "pullRequests",
+        "prs",
+        "items"
+      ]);
       const kept = found.slice(0, 20);
-      return { pullRequests: kept.map(pullRequest), count: kept.length, hasMore: found.length > kept.length };
+      return {
+        pullRequests: kept.map(pullRequest),
+        count: kept.length,
+        hasMore: found.length > kept.length
+      };
     }
     if (toolSlug === "GITHUB_GET_A_PULL_REQUEST") {
-      const row = one(data, ["pull_request", "pullRequest", "pr"], ["number", "title"]);
+      const row = one(
+        data,
+        ["pull_request", "pullRequest", "pr"],
+        ["number", "title"]
+      );
       return { pullRequest: row ? pullRequest(row) : null };
     }
     if (toolSlug === "GITHUB_LIST_COMMITS") {
       const found = rows(data, ["commits", "items"]);
       const kept = found.slice(0, 20);
-      return { commits: kept.map(commit), count: kept.length, hasMore: found.length > kept.length };
+      return {
+        commits: kept.map(commit),
+        count: kept.length,
+        hasMore: found.length > kept.length
+      };
     }
     if (toolSlug === "GITHUB_GET_A_COMMIT") {
       const wrapped = one(data, ["commit"], ["sha"]);
-      const row = get(wrapped, "sha") !== undefined ? wrapped : one(data, [], ["sha"]);
+      const row =
+        get(wrapped, "sha") !== undefined ? wrapped : one(data, [], ["sha"]);
       return { commit: row ? commit(row) : null };
     }
     if (toolSlug === "GITHUB_LIST_BRANCHES") {
@@ -238,7 +299,11 @@ export function projectGitHubResult(toolSlug: string, data: unknown): unknown {
         protected: bool(get(entry, "protected")),
         sha: text(get(get(entry, "commit"), "sha"), 12)
       }));
-      return { branches: kept, count: kept.length, hasMore: found.length > kept.length };
+      return {
+        branches: kept,
+        count: kept.length,
+        hasMore: found.length > kept.length
+      };
     }
     if (toolSlug === "GITHUB_GET_A_TREE") {
       const found = rows(data, ["tree", "items"]);
@@ -247,7 +312,11 @@ export function projectGitHubResult(toolSlug: string, data: unknown): unknown {
         type: text(get(entry, "type"), 20),
         sha: text(get(entry, "sha"), 12)
       }));
-      return { entries: kept, count: kept.length, hasMore: found.length > kept.length };
+      return {
+        entries: kept,
+        count: kept.length,
+        hasMore: found.length > kept.length
+      };
     }
     return { note: "This result was not shown in a safe form." };
   } catch {

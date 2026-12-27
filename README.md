@@ -465,7 +465,6 @@ Zorqen is live on Cloudflare's global network. Messages persist in SQLite, strea
 
 MIT
 
-
 ### GitHub (Stage 3F — read-only)
 
 GitHub is enabled only for these exact read actions: list the authenticated

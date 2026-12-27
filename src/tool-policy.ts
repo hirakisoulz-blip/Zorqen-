@@ -144,7 +144,6 @@ const GOOGLECALENDAR_POLICY: ToolkitPolicy = {
   }
 };
 
-
 /**
  * GitHub: Stage 3F read-only profile.
  *

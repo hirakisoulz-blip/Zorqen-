@@ -49,7 +49,10 @@ test("GitHub write and destructive actions remain blocked", () => {
     assert.equal(isReadActionAnywhere(slug), false, slug);
   }
   assert.equal(classifyTool("github", "GITHUB_CREATE_AN_ISSUE"), "write");
-  assert.equal(classifyTool("github", "GITHUB_MERGE_A_PULL_REQUEST"), "destructive");
+  assert.equal(
+    classifyTool("github", "GITHUB_MERGE_A_PULL_REQUEST"),
+    "destructive"
+  );
   assert.equal(classifyTool("slack", READS[0]!), null);
 });
 
@@ -80,7 +83,9 @@ test("GitHub issue projection clips text and drops private provider fields", () 
     issue: {
       number: 12,
       title: "Bug report",
-      body: "Contact dev@example.com and use token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456. API https://api.github.com/private. " + body,
+      body:
+        "Contact dev@example.com and use token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456. API https://api.github.com/private. " +
+        body,
       state: "open",
       labels: [{ name: "bug", id: 99 }],
       assignees: [{ login: "dev", email: "dev@example.com" }],
@@ -103,22 +108,33 @@ test("GitHub issue projection clips text and drops private provider fields", () 
 });
 
 test("GitHub redacts secrets before clipping and keeps tree SHAs", () => {
-  const tokenNearLimit = "x".repeat(1190) + "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890";
+  const tokenNearLimit =
+    "x".repeat(1190) + "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890";
   const issue = projectGitHubResult("GITHUB_GET_AN_ISSUE", {
     issue: { number: 4, title: "Boundary test", body: tokenNearLimit }
   }) as { issue: Record<string, unknown> };
   assert.equal(String(issue.issue.body).includes("ghp_"), false);
 
-  const apiUrlNearLimit = "x".repeat(1190) + "https://api.github.com/repos/private/repo";
+  const apiUrlNearLimit =
+    "x".repeat(1190) + "https://api.github.com/repos/private/repo";
   const issueWithUrl = projectGitHubResult("GITHUB_GET_AN_ISSUE", {
     issue: { number: 5, title: "URL boundary test", body: apiUrlNearLimit }
   });
   assert.equal(JSON.stringify(issueWithUrl).includes("api.github.com"), false);
 
   const tree = projectGitHubResult("GITHUB_GET_A_TREE", {
-    tree: [{ path: "src/index.ts", type: "blob", sha: "1234567890abcdef", url: "https://api.github.com/private" }]
+    tree: [
+      {
+        path: "src/index.ts",
+        type: "blob",
+        sha: "1234567890abcdef",
+        url: "https://api.github.com/private"
+      }
+    ]
   }) as { entries: Array<Record<string, unknown>> };
-  assert.deepEqual(tree.entries, [{ path: "src/index.ts", type: "blob", sha: "1234567890ab…" }]);
+  assert.deepEqual(tree.entries, [
+    { path: "src/index.ts", type: "blob", sha: "1234567890ab…" }
+  ]);
 });
 
 test("GitHub pull request and commit summaries keep only bounded display data", () => {
@@ -145,7 +161,10 @@ test("GitHub pull request and commit summaries keep only bounded display data", 
   const commit = projectGitHubResult("GITHUB_GET_A_COMMIT", {
     commit: {
       sha: "1234567890abcdef",
-      commit: { message: "Fix bug", author: { name: "Dev", email: "dev@example.com", date: "2026-12-27" } },
+      commit: {
+        message: "Fix bug",
+        author: { name: "Dev", email: "dev@example.com", date: "2026-12-27" }
+      },
       author: { login: "dev", email: "dev@example.com" },
       stats: { additions: 2, deletions: 1, total: 3 },
       html_url: "https://github.com/example/repo/commit/123"
@@ -158,15 +177,29 @@ test("GitHub pull request and commit summaries keep only bounded display data", 
 });
 
 test("GitHub lists are capped and unknown projector actions never pass raw data", () => {
-  const items = Array.from({ length: 25 }, (_, i) => ({ name: `repo-${i}`, full_name: `owner/repo-${i}`, token: "secret" }));
-  const listed = projectGitHubResult("GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER", { repositories: items }) as { repositories: unknown[]; hasMore: boolean };
+  const items = Array.from({ length: 25 }, (_, i) => ({
+    name: `repo-${i}`,
+    full_name: `owner/repo-${i}`,
+    token: "secret"
+  }));
+  const listed = projectGitHubResult(
+    "GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER",
+    { repositories: items }
+  ) as { repositories: unknown[]; hasMore: boolean };
   assert.equal(listed.repositories.length, 20);
   assert.equal(listed.hasMore, true);
   assert.equal(JSON.stringify(listed).includes("secret"), false);
-  assert.deepEqual(projectGitHubResult("GITHUB_UNAPPROVED_ACTION", { token: "secret" }), {
-    note: "This result was not shown in a safe form."
-  });
-  assert.equal(projectToolResult("github", "GITHUB_GET_A_REPOSITORY", { token: "secret" }).projected, true);
+  assert.deepEqual(
+    projectGitHubResult("GITHUB_UNAPPROVED_ACTION", { token: "secret" }),
+    {
+      note: "This result was not shown in a safe form."
+    }
+  );
+  assert.equal(
+    projectToolResult("github", "GITHUB_GET_A_REPOSITORY", { token: "secret" })
+      .projected,
+    true
+  );
 });
 
 test("GitHub progress uses friendly wording", () => {
