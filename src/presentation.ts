@@ -368,8 +368,26 @@ export function failureMessage(output: unknown): string | null {
 export function answerFallback(output: unknown): string {
   const failure = failureMessage(output);
   if (failure) return failure;
-  if (!output || typeof output !== "object") return "That action finished.";
-  const record = output as Record<string, unknown>;
+  if (!output || typeof output !== "object" || Array.isArray(output)) {
+    return "The action completed, but no readable result was returned.";
+  }
+
+  // App execution wraps provider data with metadata. Unwrap known envelopes
+  // before formatting so every connected app can reach its actual result.
+  let record = output as Record<string, unknown>;
+  for (let depth = 0; depth < 4; depth++) {
+    const nested =
+      record.data && typeof record.data === "object" && !Array.isArray(record.data)
+        ? record.data
+        : record.result && typeof record.result === "object" && !Array.isArray(record.result)
+          ? record.result
+          : null;
+    if (!nested) break;
+    const nestedRecord = nested as Record<string, unknown>;
+    const nestedFailure = failureMessage(nestedRecord);
+    if (nestedFailure) return nestedFailure;
+    record = nestedRecord;
+  }
 
   if (Array.isArray(record.messages)) {
     const count = record.messages.length;
@@ -425,7 +443,27 @@ export function answerFallback(output: unknown): string {
     return "I checked your account.";
   }
   if (Array.isArray(record.labels)) return "I found your labels.";
-  return "That action finished.";
+
+  // Common list response shapes used by GitHub and other connected apps.
+  for (const key of ["repositories", "items", "branches", "commits", "pullRequests", "pull_requests", "issues"]) {
+    if (Array.isArray(record[key])) {
+      const count = record[key].length;
+      const label = key === "pullRequests" || key === "pull_requests"
+        ? "pull requests"
+        : key;
+      return count === 0
+        ? `I couldn't find any ${label}.`
+        : `I found ${count} ${label}.`;
+    }
+  }
+
+  // Do not report success when the result shape is unknown or empty.
+  const keys = Object.keys(record).filter(
+    (key) => !["note", "untrustedData", "toolSlug", "toolkit", "truncated", "projected"].includes(key)
+  );
+  return keys.length > 0
+    ? "The action completed, but I couldn't format its result yet. Ask me for a specific field or list."
+    : "The action completed, but no readable result was returned.";
 }
 
 /** Internal names, slugs and codes that must never reach a user bubble. */
