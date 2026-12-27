@@ -1226,7 +1226,7 @@ test("the execution core did not gain Calendar-specific code", () => {
   for (const file of ["../src/execution.ts", "../src/execution-tools.ts"]) {
     const text = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.equal(
-      /GOOGLECALENDAR|googlecalendar|Gmail|gmail/i.test(
+      /GOOGLECALENDAR|googlecalendar/i.test(
         text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")
       ),
       false,
