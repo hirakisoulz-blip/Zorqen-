@@ -359,6 +359,91 @@ export function failureMessage(output: unknown): string | null {
   return friendlyError(record.error);
 }
 
+/** List keys used by GitHub and other connected apps, with both word forms. */
+const LIST_WORDS: Record<string, { one: string; many: string }> = {
+  repositories: { one: "repository", many: "repositories" },
+  items: { one: "item", many: "items" },
+  branches: { one: "branch", many: "branches" },
+  commits: { one: "commit", many: "commits" },
+  pullRequests: { one: "pull request", many: "pull requests" },
+  pull_requests: { one: "pull request", many: "pull requests" },
+  issues: { one: "issue", many: "issues" },
+  entries: { one: "entry", many: "entries" }
+};
+
+/** A plain record, or null for anything else. */
+function plainRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+/** One short quoted piece of provider text, safe to place in a sentence. */
+function quotedText(value: unknown, limit = 80): string {
+  if (typeof value !== "string") return "";
+  const clean = clipPlain(value, limit);
+  return clean && clean !== "…" ? clean : "";
+}
+
+/** "issue #16"-style label, or "" when there is no usable number. */
+function numbered(kind: string, value: unknown): string {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return "";
+  }
+  return `${kind} #${Math.trunc(value)}`;
+}
+
+/**
+ * A short answer for one GitHub object (repository, issue, pull request or
+ * commit). Returns null when the record holds none of those keys.
+ */
+function singleGitHubItem(record: Record<string, unknown>): string | null {
+  if (Object.hasOwn(record, "repository")) {
+    const repository = plainRecord(record.repository);
+    if (!repository) return "I couldn't find that repository.";
+    const name =
+      quotedText(repository.fullName) ||
+      quotedText(repository.name) ||
+      quotedText(repository.full_name);
+    return name
+      ? `I found the repository “${name}”.`
+      : "I found that repository.";
+  }
+  if (Object.hasOwn(record, "issue")) {
+    const issue = plainRecord(record.issue);
+    if (!issue) return "I couldn't find that issue.";
+    const label = numbered("issue", issue.number);
+    const title = quotedText(issue.title);
+    if (label && title) return `I found ${label} “${title}”.`;
+    if (label) return `I found ${label}.`;
+    if (title) return `I found the issue “${title}”.`;
+    return "I found that issue.";
+  }
+  if (Object.hasOwn(record, "pullRequest")) {
+    const pullRequest = plainRecord(record.pullRequest);
+    if (!pullRequest) return "I couldn't find that pull request.";
+    const label = numbered("pull request", pullRequest.number);
+    const title = quotedText(pullRequest.title);
+    if (label && title) return `I found ${label} “${title}”.`;
+    if (label) return `I found ${label}.`;
+    if (title) return `I found the pull request “${title}”.`;
+    return "I found that pull request.";
+  }
+  if (Object.hasOwn(record, "commit")) {
+    const commit = plainRecord(record.commit);
+    if (!commit) return "I couldn't find that commit.";
+    const message =
+      typeof commit.message === "string"
+        ? quotedText(commit.message.split(/\r?\n/)[0])
+        : "";
+    if (message) return `I found the commit “${message}”.`;
+    const sha = typeof commit.sha === "string" ? commit.sha.trim() : "";
+    if (/^[0-9a-f]{7,64}$/i.test(sha))
+      return `I found commit ${sha.slice(0, 7)}.`;
+    return "I found that commit.";
+  }
+  return null;
+}
+
 /**
  * A truthful short answer for one finished result.
  *
@@ -377,18 +462,10 @@ export function answerFallback(output: unknown): string {
   let record = output as Record<string, unknown>;
   for (let depth = 0; depth < 4; depth++) {
     let nested: unknown = record.data;
-    if (
-      !nested ||
-      typeof nested !== "object" ||
-      Array.isArray(nested)
-    ) {
+    if (!nested || typeof nested !== "object" || Array.isArray(nested)) {
       nested = record.result;
     }
-    if (
-      !nested ||
-      typeof nested !== "object" ||
-      Array.isArray(nested)
-    ) {
+    if (!nested || typeof nested !== "object" || Array.isArray(nested)) {
       break;
     }
     const nestedRecord = nested as Record<string, unknown>;
@@ -453,26 +530,19 @@ export function answerFallback(output: unknown): string {
   if (Array.isArray(record.labels)) return "I found your labels.";
 
   // Common list response shapes used by GitHub and other connected apps.
-  for (const key of [
-    "repositories",
-    "items",
-    "branches",
-    "commits",
-    "pullRequests",
-    "pull_requests",
-    "issues"
-  ]) {
-    if (Array.isArray(record[key])) {
-      const count = record[key].length;
-      const label =
-        key === "pullRequests" || key === "pull_requests"
-          ? "pull requests"
-          : key;
-      return count === 0
-        ? `I couldn't find any ${label}.`
-        : `I found ${count} ${label}.`;
-    }
+  // One result is written in the singular ("1 item", never "1 items").
+  for (const [key, words] of Object.entries(LIST_WORDS)) {
+    const list = record[key];
+    if (!Array.isArray(list)) continue;
+    const count = list.length;
+    if (count === 0) return `I couldn't find any ${words.many}.`;
+    if (count === 1) return `I found 1 ${words.one}.`;
+    return `I found ${count} ${words.many}.`;
   }
+
+  // One GitHub item: name what was found, or say plainly it was missing.
+  const githubItem = singleGitHubItem(record);
+  if (githubItem) return githubItem;
 
   // Do not report success when the result shape is unknown or empty.
   const keys = Object.keys(record).filter(

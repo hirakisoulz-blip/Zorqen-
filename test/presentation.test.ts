@@ -20,6 +20,7 @@ import {
   slugFromInput
 } from "../src/presentation.ts";
 import { projectGmailResult } from "../src/result-projection.ts";
+import { projectGitHubResult } from "../src/github-projection.ts";
 import { classifyTool, executableToolSlugs } from "../src/tool-policy.ts";
 import { executionSystemPrompt } from "../src/execution-tools.ts";
 
@@ -130,34 +131,222 @@ test("approval cards describe the action in plain words", () => {
   );
 });
 
-test(
-  "wrapped app results are unwrapped and never fall back to a generic completion",
-  () => {
-    const wrapped = {
-      untrustedData: true,
-      note: "External result",
-      toolSlug: "GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER",
-      toolkit: "github",
-      data: {
-        repositories: [{ name: "Zorqen-" }, { name: "Zorqen-ai" }]
-      }
-    };
-    assert.equal(answerFallback(wrapped), "I found 2 repositories.");
+test("wrapped app results are unwrapped and never fall back to a generic completion", () => {
+  const wrapped = {
+    untrustedData: true,
+    note: "External result",
+    toolSlug: "GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER",
+    toolkit: "github",
+    data: {
+      repositories: [{ name: "Zorqen-" }, { name: "Zorqen-ai" }]
+    }
+  };
+  assert.equal(answerFallback(wrapped), "I found 2 repositories.");
 
+  // One result is written in the singular, never "1 items".
+  assert.equal(
+    answerFallback({ data: { items: [{ id: 1 }] } }),
+    "I found 1 item."
+  );
+  assert.equal(
+    answerFallback({ data: {} }),
+    "The action completed, but no readable result was returned."
+  );
+  assert.equal(
+    answerFallback({ unexpected: "shape" }),
+    "The action completed, but I couldn't format its result yet. Ask me for a specific field or list."
+  );
+});
+
+test("list answers use singular wording for one result and plural for more", () => {
+  const cases: [string, string, string][] = [
+    ["repositories", "repository", "repositories"],
+    ["items", "item", "items"],
+    ["branches", "branch", "branches"],
+    ["commits", "commit", "commits"],
+    ["pullRequests", "pull request", "pull requests"],
+    ["pull_requests", "pull request", "pull requests"],
+    ["issues", "issue", "issues"],
+    ["entries", "entry", "entries"]
+  ];
+  for (const [key, one, many] of cases) {
     assert.equal(
-      answerFallback({ data: { items: [{ id: 1 }] } }),
-      "I found 1 items."
+      answerFallback({ data: { [key]: [{}] } }),
+      `I found 1 ${one}.`,
+      `${key} count 1`
     );
     assert.equal(
-      answerFallback({ data: {} }),
-      "The action completed, but no readable result was returned."
+      answerFallback({ data: { [key]: [{}, {}, {}] } }),
+      `I found 3 ${many}.`,
+      `${key} count 3`
     );
     assert.equal(
-      answerFallback({ unexpected: "shape" }),
-      "The action completed, but I couldn't format its result yet. Ask me for a specific field or list."
+      answerFallback({ data: { [key]: [] } }),
+      `I couldn't find any ${many}.`,
+      `${key} count 0`
+    );
+    // A plural word after "1" never reaches the user.
+    const text = answerFallback({ data: { [key]: [{}] } });
+    assert.equal(
+      /\b1 (?:repositories|items|branches|commits|issues|entries|pull requests)\b/.test(
+        text
+      ),
+      false,
+      text
     );
   }
-);
+});
+
+test("GitHub results through the app result envelope give useful text", () => {
+  // Exactly what runAppTool returns to the chat: metadata around projected data.
+  const envelope = (toolSlug: string, raw: unknown) => ({
+    toolSlug,
+    toolkit: "github",
+    data: projectGitHubResult(toolSlug, raw),
+    truncated: false,
+    projected: true
+  });
+  const cases: [string, unknown, string][] = [
+    [
+      "GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER",
+      {
+        repositories: [
+          { name: "Zorqen-", full_name: "hirakisoulz-blip/Zorqen-" }
+        ]
+      },
+      "I found 1 repository."
+    ],
+    [
+      "GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER",
+      { repositories: [{ name: "Zorqen-" }, { name: "Zorqen-ai" }] },
+      "I found 2 repositories."
+    ],
+    [
+      "GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER",
+      { repositories: [] },
+      "I couldn't find any repositories."
+    ],
+    [
+      "GITHUB_LIST_REPOSITORY_ISSUES",
+      {
+        issues: [
+          { number: 16, title: "Fix generic app action completion responses" }
+        ]
+      },
+      "I found 1 issue."
+    ],
+    [
+      "GITHUB_LIST_PULL_REQUESTS",
+      {
+        pull_requests: [
+          { number: 16, title: "Fix" },
+          { number: 15, title: "Other" }
+        ]
+      },
+      "I found 2 pull requests."
+    ],
+    [
+      "GITHUB_LIST_BRANCHES",
+      { branches: [{ name: "main", commit: { sha: "4b9b8ae" } }] },
+      "I found 1 branch."
+    ],
+    [
+      "GITHUB_LIST_COMMITS",
+      { commits: [{ sha: "bd6c24a", commit: { message: "Fix" } }] },
+      "I found 1 commit."
+    ],
+    [
+      "GITHUB_GET_A_REPOSITORY",
+      {
+        repository: {
+          full_name: "hirakisoulz-blip/Zorqen-",
+          name: "Zorqen-"
+        }
+      },
+      "I found the repository “hirakisoulz-blip/Zorqen-”."
+    ],
+    ["GITHUB_GET_A_REPOSITORY", {}, "I couldn't find that repository."],
+    [
+      "GITHUB_GET_AN_ISSUE",
+      { issue: { number: 16, title: "Fix generic app action responses" } },
+      "I found issue #16 “Fix generic app action responses”."
+    ],
+    ["GITHUB_GET_AN_ISSUE", {}, "I couldn't find that issue."],
+    [
+      "GITHUB_GET_A_PULL_REQUEST",
+      {
+        pull_request: {
+          number: 16,
+          title: "Fix generic app action responses",
+          base: { ref: "main" },
+          head: { ref: "fix/action-result-responses" }
+        }
+      },
+      "I found pull request #16 “Fix generic app action responses”."
+    ],
+    ["GITHUB_GET_A_PULL_REQUEST", {}, "I couldn't find that pull request."],
+    [
+      "GITHUB_GET_A_COMMIT",
+      {
+        commit: {
+          sha: "bd6c24aedc2c42afb7095bd8caf7774eb50d9b8f",
+          commit: { message: "Fix presentation test formatting\n\nMore detail" }
+        }
+      },
+      "I found the commit “Fix presentation test formatting More detail”."
+    ],
+    ["GITHUB_GET_A_COMMIT", {}, "I couldn't find that commit."],
+    [
+      "GITHUB_GET_A_TREE",
+      { tree: [{ path: "src/app.tsx", type: "blob" }] },
+      "I found 1 entry."
+    ]
+  ];
+  for (const [slug, raw, expected] of cases) {
+    const text = answerFallback(envelope(slug, raw));
+    assert.equal(text, expected, slug);
+    for (const banned of [
+      "Action finished",
+      "That action finished",
+      "couldn't format",
+      "no readable result"
+    ]) {
+      assert.equal(text.includes(banned), false, `${slug}: ${text}`);
+    }
+    assert.equal(hasInternalDetail(text), false, text);
+  }
+
+  // An action whose result has no readable shape stays honest.
+  assert.equal(
+    answerFallback(envelope("GITHUB_UNKNOWN_ACTION", {})),
+    "The action completed, but no readable result was returned."
+  );
+});
+
+test("the chat notice path uses answerFallback, and no generic completion line remains", () => {
+  // Trace: server streams tool output -> ActivityCard checks for real answer
+  // text -> without text it shows answerFallback(latest.output) in a notice.
+  const chatParts = readFileSync("src/chat-parts.tsx", "utf8");
+  assert.ok(chatParts.includes("export function ActivityCard"));
+  assert.ok(chatParts.includes("cleanAnswer(part.text)"));
+  assert.ok(chatParts.includes("answerFallback(latest.output)"));
+  assert.ok(
+    chatParts.includes("<NoticeLine text={answerFallback(latest.output)} />")
+  );
+  // The old generic completion wording is gone from every user-facing source.
+  for (const file of [
+    "src/presentation.ts",
+    "src/chat-parts.tsx",
+    "src/app.tsx"
+  ]) {
+    const source = readFileSync(file, "utf8");
+    assert.equal(
+      /That action finished|Action finished|App action finished/.test(source),
+      false,
+      file
+    );
+  }
+});
 
 test("a successful Gmail search produces a natural-language answer", () => {
   const projected = projectGmailResult("GMAIL_FETCH_EMAILS", {
