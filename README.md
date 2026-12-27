@@ -158,18 +158,25 @@ optional projector and its tests.
 - **Gmail** (Stage 3C, the first profile): four read actions — search emails,
   read one message, read the profile and list labels. Sending, deleting,
   archiving, moving, labelling, drafts and settings changes have no path.
-- **Google Calendar** (Stage 3E, the second profile): four read actions — list
-  calendars, list events in one calendar, read one event and read the
-  connected account. Creating, editing, moving, importing, sharing, clearing
-  or deleting calendar data has no path. Other read-only Calendar actions
-  (free/busy, settings, ACLs, colors) are deliberately not listed, so they
-  stay unknown and refused until a later stage approves them. The toolkit
-  slug is `googlecalendar`, and the action names were taken from Composio's
-  published Google Calendar toolkit.
+- **Google Calendar** (Stage 3E): four read actions — list calendars, list
+  events in one calendar, read one event and read the connected account.
+  Creating, editing, moving, importing, sharing, clearing or deleting calendar
+  data has no path. Other Calendar actions stay unknown and refused.
+- **GitHub** (Stage 3F): ten read actions covering repositories, issues, pull
+  requests, commits, branches and repository trees. Writes and destructive
+  actions remain disabled.
+- **Slack** (Stage 3H): three read actions — find public channels, read channel
+  history and read message threads. Private channels, DMs, posting, editing,
+  uploading and channel management are not enabled. The projector drops
+  private-channel results, clips message text and removes links and email
+  addresses.
 
-To use Google Calendar, add `googlecalendar` to `COMPOSIO_TOOLKITS` on the
-Worker (for example `gmail,googlecalendar`), then connect Google Calendar
-from the Apps tab.
+To use an app, add its toolkit slug to `COMPOSIO_TOOLKITS` on the Worker, then
+connect it from the Apps tab. For Slack, do not add `slack` until the Composio
+OAuth configuration has been narrowed to the required user scopes only
+(`channels:read` and `channels:history`). The default Slack OAuth configuration
+can request substantially broader access; the code allowlist does not narrow
+the OAuth consent screen. Review the scopes shown by Slack before authorizing.
 
 Each call is checked before it runs:
 
@@ -186,10 +193,9 @@ Each call is checked before it runs:
 
 `src/tool-policy.ts` classifies every listed action as `read`, `write` or
 `destructive`. Only `read` actions can run. `write` and `destructive` actions
-need a separate approval design before they can be enabled. To add GitHub,
-Slack or another app, add a policy profile, an optional result projector and
-its tests; the execution core does not change. Stage 3E proved this path by
-adding Google Calendar without editing `src/execution.ts`.
+need a separate approval design before they can be enabled. To add another app, add a policy profile, an optional result projector and
+its tests; the execution core does not change. Stages 3E–3H use this path
+without editing `src/execution.ts`.
 
 **Result projection.** Provider output is untrusted and often carries more
 than a chat needs. Before any data reaches the model, the toolkit's projector
