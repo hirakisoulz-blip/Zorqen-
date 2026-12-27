@@ -167,6 +167,10 @@ optional projector and its tests.
   slug is `googlecalendar`, and the action names were taken from Composio's
   published Google Calendar toolkit.
 
+- **GitHub** (Stage 3F, read-only): list repositories, read repository
+  metadata, list/read issues, pull requests and commits, list branches and read
+  a repository tree. Creating, editing, commenting, reviewing, merging or
+  deleting remains disabled.
 - **Google Drive** (Stage 3G, metadata-only): three read actions — find files,
   find folders and read file metadata. Document contents, downloads, exports,
   permissions, sharing and all file/folder changes remain disabled. Other
@@ -180,11 +184,14 @@ Google Drive from the Apps tab. The approved actions in this stage only read
 metadata. Composio's published toolkit documents a narrower
 `drive.metadata.readonly` scope for metadata listing; it cannot download file
 contents. Google marks that scope as restricted, so review OAuth verification
-requirements before using a public OAuth app.
+requirements before using a public OAuth app. The Composio auth
+configuration must actually request the metadata-only scope; enabling the
+toolkit allowlist alone does not narrow OAuth permissions. Do not connect Drive
+until that scope has been reviewed.
 
-To use Google Calendar, add `googlecalendar` to `COMPOSIO_TOOLKITS` on the
-Worker (for example `gmail,googlecalendar`), then connect Google Calendar
-from the Apps tab.
+To use Google Calendar, include `googlecalendar` in
+`COMPOSIO_TOOLKITS` (for example `gmail,googlecalendar,github,googledrive`),
+then connect Google Calendar from the Apps tab.
 
 Each call is checked before it runs:
 
