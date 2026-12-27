@@ -1,4 +1,4 @@
-// Server-controlled tool policy for Zorqen execution (Stage 3C, Stage 3E).
+// Server-controlled tool policy for Zorqen execution (Stages 3C, 3E, 3F and 3G).
 //
 // One policy profile per app toolkit. The profile says which actions exist and
 // how risky each one is. It is the only place that grants execution permission:
