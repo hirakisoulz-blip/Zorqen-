@@ -277,17 +277,23 @@ export function projectGmailResult(toolSlug: string, data: unknown): unknown {
       const response =
         asRecord(pick(nested, ["response_data", "responseData"])) ?? nested;
       const draftId = pick(response, ["id", "draftId", "draft_id"]);
-      const topLevelError = pick(record, ["error"]);
-      const nestedError = pick(nested, ["error"]);
-      const hasError =
-        (topLevelError !== undefined && topLevelError !== null) ||
-        (nestedError !== undefined && nestedError !== null);
-      const explicitFailure =
-        pick(record, ["successful", "success", "successfull"]) === false ||
-        pick(nested, ["successful", "success", "successfull"]) === false;
-      const successful =
-        pick(record, ["successful", "success", "successfull"]) === true ||
-        pick(nested, ["successful", "success", "successfull"]) === true;
+      // Composio may put status and error fields inside response_data.
+      // Inspect every known wrapper before trusting a returned draft ID.
+      const responseLayers = [record, nested, response].filter(
+        (layer): layer is UnknownRecord => layer !== null
+      );
+      const hasError = responseLayers.some((layer) => {
+        const error = pick(layer, ["error"]);
+        return error !== undefined && error !== null;
+      });
+      const explicitFailure = responseLayers.some(
+        (layer) =>
+          pick(layer, ["successful", "success", "successfull"]) === false
+      );
+      const successful = responseLayers.some(
+        (layer) =>
+          pick(layer, ["successful", "success", "successfull"]) === true
+      );
       return {
         draftCreated:
           !hasError &&
