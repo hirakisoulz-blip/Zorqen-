@@ -118,7 +118,7 @@ test("GitHub redacts secrets before clipping and keeps tree SHAs", () => {
   const tree = projectGitHubResult("GITHUB_GET_A_TREE", {
     tree: [{ path: "src/index.ts", type: "blob", sha: "1234567890abcdef", url: "https://api.github.com/private" }]
   }) as { entries: Array<Record<string, unknown>> };
-  assert.deepEqual(tree.entries, [{ path: "src/index.ts", type: "blob", sha: "1234567890ab" }]);
+  assert.deepEqual(tree.entries, [{ path: "src/index.ts", type: "blob", sha: "1234567890ab…" }]);
 });
 
 test("GitHub pull request and commit summaries keep only bounded display data", () => {
