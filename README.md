@@ -148,6 +148,29 @@ link passed to another person could attach that person's account to the sender.
 With the verifier, Composio holds the connection until this Worker confirms the
 signed-in user, and only that user's own account activates.
 
+### Read-only Gmail actions
+
+When `COMPOSIO_TOOLKITS` includes `gmail`, the chat can run four read-only Gmail
+actions for the signed-in user: search emails, read one message, read the
+profile and list labels. The list is fixed in `src/execution.ts`. Sending,
+deleting, archiving, moving, labelling, drafts and settings changes have no
+path in this stage.
+
+Each action is checked before it runs:
+
+- the tool must be one of those four names;
+- `gmail` must still be on `COMPOSIO_TOOLKITS`;
+- the tool must be one this user already found with `searchAppTools`;
+- the arguments must fit the discovered schema, with hard size limits;
+- the Composio session is narrowed to the `gmail` toolkit and to those four
+  tool names;
+- the user must have an active Gmail connection.
+
+The user is always the verified Clerk user behind the chat. The model cannot
+name a user, account, session, toolkit or scope. Results are cut to a safe size
+and marked truncated when cut. Private mail text is not logged. The per-minute
+limit on actions is a best-effort safeguard, not a security boundary.
+
 **Previews.** A preview build is a separate Worker version. Give it its own
 values, or leave it unconfigured and test with `npm run dev` and `.dev.vars`.
 Do not copy production secrets into a preview build, and do not commit any
