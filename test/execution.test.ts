@@ -131,9 +131,9 @@ const WRITE_TOOL: FakeSearchTool = {
 };
 
 const SLACK_TOOL: FakeSearchTool = {
-  slug: "SLACK_FETCH_MESSAGES",
-  toolkit: "slack",
-  description: "Read messages from a Slack channel.",
+  slug: "NOTION_SEARCH_PAGES",
+  toolkit: "notion",
+  description: "Search Notion pages.",
   inputSchema: {
     type: "object",
     properties: { channel: { type: "string" } }
@@ -270,24 +270,24 @@ test("the Gmail profile lists every action with a valid risk", () => {
 });
 
 test("a new app needs only a policy profile and its tests", () => {
-  const slackProfile: ToolkitPolicy = {
-    toolkit: "slack",
+  const notionProfile: ToolkitPolicy = {
+    toolkit: "notion",
     executionEnabled: true,
     tools: {
-      SLACK_FETCH_MESSAGES: "read",
-      SLACK_SEND_MESSAGE: "write",
-      SLACK_DELETE_MESSAGE: "destructive"
+      NOTION_SEARCH_PAGES: "read",
+      NOTION_CREATE_PAGE: "write",
+      NOTION_DELETE_PAGE: "destructive"
     }
   };
-  const policies = [...TOOL_POLICIES, slackProfile];
+  const policies = [...TOOL_POLICIES, notionProfile];
 
-  assert.equal(classifyTool("slack", "SLACK_FETCH_MESSAGES", policies), "read");
-  assert.equal(classifyTool("slack", "SLACK_SEND_MESSAGE", policies), "write");
-  assert.deepEqual(executableToolSlugs("slack", policies), [
-    "SLACK_FETCH_MESSAGES"
+  assert.equal(classifyTool("notion", "NOTION_SEARCH_PAGES", policies), "read");
+  assert.equal(classifyTool("notion", "NOTION_CREATE_PAGE", policies), "write");
+  assert.deepEqual(executableToolSlugs("notion", policies), [
+    "NOTION_SEARCH_PAGES"
   ]);
   assert.equal(
-    isExecutableTool("slack", "SLACK_DELETE_MESSAGE", policies),
+    isExecutableTool("notion", "NOTION_DELETE_PAGE", policies),
     false
   );
   assert.deepEqual(executableToolkits(policies), [
@@ -298,7 +298,7 @@ test("a new app needs only a policy profile and its tests", () => {
   ]);
 
   // The live path still uses only the built-in table.
-  assert.equal(classifyTool("slack", "SLACK_FETCH_MESSAGES"), null);
+  assert.equal(classifyTool("notion", "NOTION_SEARCH_PAGES"), null);
 });
 
 // ── Successful read-only execution ────────────────────────────────────
@@ -494,7 +494,7 @@ test("an app without a policy profile does not run", async () => {
     accounts: [ACCOUNT]
   });
   const registry = new DiscoveryRegistry("user_one");
-  registry.remember([discovered("SLACK_FETCH_MESSAGES", "slack")]);
+  registry.remember([discovered("NOTION_SEARCH_PAGES", "notion")]);
 
   assert.equal(
     await asyncCodeOf(() =>
@@ -505,12 +505,12 @@ test("an app without a policy profile does not run", async () => {
           new ExecutionLimiter(),
           "gmail,googlecalendar,slack"
         ),
-        "SLACK_FETCH_MESSAGES",
-        { channel: "general" }
+        "NOTION_SEARCH_PAGES",
+        { query: "project" }
       )
     ),
     "not_allowed_action",
-    "slack"
+    "notion"
   );
   assert.equal(calls.execute.length, 0);
 });
