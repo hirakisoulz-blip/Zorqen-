@@ -227,7 +227,8 @@ export function projectGitHubResult(toolSlug: string, data: unknown): unknown {
       return { commits: kept.map(commit), count: kept.length, hasMore: found.length > kept.length };
     }
     if (toolSlug === "GITHUB_GET_A_COMMIT") {
-      const row = one(data, [], ["sha"]);
+      const wrapped = one(data, ["commit"], ["sha"]);
+      const row = get(wrapped, "sha") !== undefined ? wrapped : one(data, [], ["sha"]);
       return { commit: row ? commit(row) : null };
     }
     if (toolSlug === "GITHUB_LIST_BRANCHES") {
