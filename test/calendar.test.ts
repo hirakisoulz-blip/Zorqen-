@@ -270,7 +270,7 @@ test("app profiles never lend each other's policy", () => {
   assert.equal(classifyTool("gmail", "GOOGLECALENDAR_EVENTS_LIST"), null);
   assert.equal(classifyTool("gmail", "GOOGLECALENDAR_DELETE_EVENT"), null);
   assert.equal(classifyTool("slack", "GOOGLECALENDAR_EVENTS_LIST"), null);
-  assert.deepEqual(executableToolkits(), ["gmail", "googlecalendar", "github"]);
+  assert.deepEqual(executableToolkits(), ["gmail", "googlecalendar", "github", "googledrive"]);
 });
 
 test("only read actions are recovery candidates for Calendar too", () => {
