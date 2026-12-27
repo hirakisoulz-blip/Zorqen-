@@ -563,7 +563,12 @@ export async function runAppTool(
   composioUserId(deps.clerkUserId);
 
   // 2. The name must look like a tool slug before it reaches a lookup.
-  if (!isSafeToolSlug(toolSlug)) throw notAllowed();
+  if (!isSafeToolSlug(toolSlug)) {
+    throw new ComposioSetupError(
+      "invalid_tool",
+      "I couldn't identify the exact app action. Search for the action again, then use its exact name."
+    );
+  }
 
   // 3. The toolkit comes from the trusted registry entry for this exact slug.
   //    The model never names an app.
