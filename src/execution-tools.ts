@@ -17,7 +17,11 @@ import {
 } from "./composio";
 import { type DiscoveryRegistry } from "./discovery";
 import { type ExecutionLimiter, runAppTool } from "./execution";
-import { executableToolkits, executableToolSlugs } from "./tool-policy";
+import {
+  executableToolkits,
+  executableToolSlugs,
+  isApprovalGatedTool
+} from "./tool-policy";
 
 export interface ExecutionToolDeps {
   env: Env;
@@ -55,20 +59,37 @@ function approvedActionLines(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
 function executionToolDescription(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
   const lines = approvedActionLines(env);
   if (!lines) return "No app action is approved to run right now.";
-  return `Run one app action that the server policy approves for the signed-in user. Approved read actions right now:\n${lines}\nIt cannot send, delete or change anything. Use searchAppTools and getAppToolSchemas first, and pass only the fields the schema lists.`;
+  const draftEnabled = (() => {
+    try {
+      return allowlistFromEnv(env).includes("gmail");
+    } catch {
+      return false;
+    }
+  })();
+  return `Run one app action that the server policy approves for the signed-in user. Approved read actions right now:\n${lines}\n${draftEnabled ? "The only approved write is creating a Gmail draft, and it always requires explicit user approval before execution." : "No write action is approved."} Sending, replying, forwarding and deleting are not available. Use searchAppTools and getAppToolSchemas first, and pass only the fields the schema lists.`;
 }
 
 /** Appended to the chat system prompt only when execution is enabled. */
 export function executionSystemPrompt(
   env: Pick<Env, "COMPOSIO_TOOLKITS">
 ): string {
+  const draftEnabled = (() => {
+    try {
+      return allowlistFromEnv(env).includes("gmail");
+    } catch {
+      return false;
+    }
+  })();
   return `## App actions
 
 You can run app actions that the server policy approves, with runAppTool. The approved read actions right now are:
 ${approvedActionLines(env)}
+${draftEnabled ? "- The only approved write is GMAIL_CREATE_EMAIL_DRAFT, and it always requires explicit user approval." : ""}
 
 Rules:
-- Only approved read actions can run. Any action that sends, changes or deletes data is not available. Never say such an action is done.
+- Approved read actions can run normally. GMAIL_CREATE_EMAIL_DRAFT is the only write exception and must wait for the explicit approval request in the chat. Never execute it before approval.
+- Before requesting approval, prepare the complete recipient, subject and plain-text body. The approval screen must show all three so the user can review them. If any are missing or unclear, ask the user first.
+- Never call GMAIL_SEND_EMAIL, reply, forward, or any other write or destructive action. Never send an email.
 - Search first with searchAppTools and read the schema with getAppToolSchemas. Then call runAppTool with the exact tool name and only the fields the schema lists. Extra fields are refused.
 - Never pass or invent a user ID, account ID, session ID, toolkit name or scope. The server picks the app and the signed-in user.
 - If the result says the app is not connected, tell the user to connect it in the Apps tab.
@@ -143,6 +164,8 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
             "Arguments for the tool. Use only the fields in its input schema."
           )
       }),
+      needsApproval: async ({ toolSlug }) =>
+        isApprovalGatedTool("gmail", toolSlug),
       execute: async ({ toolSlug, arguments: toolArguments }) => {
         try {
           const result = await runAppTool(
