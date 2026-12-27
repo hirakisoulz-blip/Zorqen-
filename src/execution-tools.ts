@@ -121,14 +121,16 @@ export function isExecutionConfigured(env: Env): boolean {
 }
 
 /** A short, safe next step for the model, keyed by error code. */
-function hintFor(code: string): string | undefined {
+function hintFor(code: string, toolSlug?: string): string | undefined {
   switch (code) {
     case "invalid_tool":
       return "Search again with searchAppTools, then run the exact tool name it returned.";
     case "invalid_arguments":
       return "Read the schema with getAppToolSchemas and pass only the fields it lists.";
     case "schema_unavailable":
-      return "Do not retry this app action in the same request. Explain that its inputs could not be checked.";
+      return toolSlug === "GMAIL_CREATE_EMAIL_DRAFT"
+        ? "Do not retry this draft action in the same request. Explain that its inputs could not be checked."
+        : "Read the schema again with getAppToolSchemas, then retry once.";
     case "connection_check_failed":
       return "No app action was run because the connection could not be verified. Do not retry automatically.";
     case "action_failed":
@@ -199,7 +201,7 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
           };
         } catch (error) {
           const { code, message } = describeComposioError(error);
-          const hint = hintFor(code);
+          const hint = hintFor(code, toolSlug);
           return { error: code, message, ...(hint ? { hint } : {}) };
         }
       }
