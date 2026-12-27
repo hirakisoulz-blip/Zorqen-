@@ -38,12 +38,18 @@ export const MAX_SCHEMA_REQUESTS = 10;
 /** How many tools the per-user registry keeps. */
 export const MAX_REGISTRY_ENTRIES = 200;
 
+/**
+ * How many recovery searches one schema request may make when the registry
+ * no longer holds a tool (for example after the agent hibernated).
+ */
+export const MAX_RECOVERY_SEARCHES = 3;
+
 const MAX_DESCRIPTION_LENGTH = 300;
 const MAX_GUIDANCE_LENGTH = 500;
 const MAX_PITFALL_LENGTH = 200;
 const MAX_PITFALLS = 4;
 const MAX_GUIDANCE_STEPS = 5;
-const MAX_SCHEMA_CHARACTERS = 4000;
+const MAX_SCHEMA_CHARACTERS = 12000;
 
 /** Tool slugs look like `GMAIL_SEND_EMAIL`. Nothing else is accepted. */
 const TOOL_SLUG_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;
@@ -84,6 +90,8 @@ export interface DiscoverySchemaResult {
   schemas: DiscoveredTool[];
   /** Slugs that were never discovered for this user. */
   unknownSlugs: string[];
+  /** Slugs whose full schema could not be read from the provider now. */
+  failedSlugs: string[];
 }
 
 // ── Input validation ──────────────────────────────────────────────────
@@ -362,33 +370,159 @@ export async function searchAppTools(
 }
 
 /**
+ * Read the full schema of a discovered tool from the provider catalogue.
+ *
+ * This uses the public read-only SDK method `tools.getRawComposioToolBySlug`.
+ * It returns tool metadata only: no user session, no connection, no execution.
+ * The slug must already be in this user's registry, and the tool the provider
+ * returns must have the same slug and the same allowlisted toolkit. Anything
+ * else is refused.
+ */
+async function readFullToolSchema(
+  client: ComposioClient,
+  entry: DiscoveredTool,
+  toolkits: string[]
+): Promise<DiscoveredTool | null> {
+  if (!isSafeToolSlug(entry.slug) || !toolkits.includes(entry.toolkit)) {
+    return null;
+  }
+
+  let raw: unknown;
+  try {
+    raw = await client.tools.getRawComposioToolBySlug(entry.slug);
+  } catch {
+    // A provider error is a safe failure: the caller reports a retry.
+    return null;
+  }
+
+  const tool = raw as
+    | {
+        slug?: unknown;
+        toolkit?: { slug?: unknown };
+        description?: unknown;
+        inputParameters?: unknown;
+      }
+    | null
+    | undefined;
+  if (!tool || typeof tool !== "object") return null;
+
+  const toolkit = String(tool.toolkit?.slug ?? "")
+    .trim()
+    .toLowerCase();
+  // The provider must confirm the same tool and the same allowlisted app.
+  if (tool.slug !== entry.slug) return null;
+  if (toolkit !== entry.toolkit || !toolkits.includes(toolkit)) return null;
+
+  const inputSchema = boundedSchema(tool.inputParameters);
+  if (!inputSchema) return null;
+
+  return {
+    ...entry,
+    description:
+      entry.description || shortText(tool.description, MAX_DESCRIPTION_LENGTH),
+    inputSchema,
+    schemaAvailable: true
+  };
+}
+
+/**
+ * Search again for one tool whose registry entry is gone.
+ *
+ * The agent's memory can disappear after hibernation or recreation. In that
+ * case the tool must be found by a fresh, user-scoped search before it can be
+ * read. The model-supplied name is used only as a search query; the provider
+ * decides what exists. Nothing is fetched by name alone. Failures are silent
+ * and best effort: the caller reports the slug as unknown.
+ */
+async function recoverDiscoveredTool(
+  client: ComposioClient,
+  clerkUserId: string,
+  slug: string,
+  env: Pick<Env, "COMPOSIO_TOOLKITS">,
+  toolkits: string[],
+  registry: DiscoveryRegistry
+): Promise<void> {
+  const query = slug
+    .replace(/[_-]+/g, " ")
+    .toLowerCase()
+    .slice(0, MAX_QUERY_LENGTH);
+  if (!query) return;
+  try {
+    const { session } = await createUserSession(client, clerkUserId, env);
+    const response = await session.search({ query, toolkits });
+    registry.remember(mapSearchResponse(response, toolkits).tools);
+  } catch {
+    // Best effort. The user can search again from chat.
+  }
+}
+
+/**
  * Read the schema of tools that this user discovered earlier.
  *
- * This is a pure registry read: no provider call, no execution and no
- * connection change. A slug from another user, another session or a toolkit
- * that the owner removed is reported as unknown, never returned.
+ * The lookup is scoped to this user's registry and the server allowlist. It
+ * uses only two read-only provider operations: `session.search` to recover a
+ * tool that is no longer in memory, and `tools.getRawComposioToolBySlug` to
+ * read the full schema when search returned only a reference. No execution,
+ * no meta-tool call, no connection change.
  */
-export function getAppToolSchemas(
+export async function getAppToolSchemas(
+  client: ComposioClient,
   clerkUserId: string,
   slugs: unknown,
   env: Pick<Env, "COMPOSIO_TOOLKITS">,
   registry: DiscoveryRegistry
-): DiscoverySchemaResult {
+): Promise<DiscoverySchemaResult> {
   registry.claim(clerkUserId);
   const toolkits = allowlistFromEnv(env);
+  // Validate the identity before any request, so a bad ID fails closed.
+  composioUserId(clerkUserId);
   const requested = sanitizeToolSlugs(slugs);
 
   const schemas: DiscoveredTool[] = [];
   const unknownSlugs: string[] = [];
+  const failedSlugs: string[] = [];
+  const recovered = new Set<string>();
+
   for (const slug of requested) {
-    const entry = registry.get(slug);
-    if (!entry || !toolkits.includes(entry.toolkit)) {
+    let entry = registry.get(slug);
+    if (entry && !toolkits.includes(entry.toolkit)) entry = undefined;
+
+    // The registry may be empty after hibernation. Search again, at most
+    // MAX_RECOVERY_SEARCHES times, and only accept what the provider returns.
+    if (!entry && recovered.size < MAX_RECOVERY_SEARCHES) {
+      recovered.add(slug);
+      await recoverDiscoveredTool(
+        client,
+        clerkUserId,
+        slug,
+        env,
+        toolkits,
+        registry
+      );
+      entry = registry.get(slug);
+      if (entry && !toolkits.includes(entry.toolkit)) entry = undefined;
+    }
+
+    if (!entry) {
       unknownSlugs.push(slug);
       continue;
     }
+
+    // Search returned only a schema reference (or a schema too large to keep).
+    if (!entry.inputSchema) {
+      const repaired = await readFullToolSchema(client, entry, toolkits);
+      if (repaired) {
+        registry.remember([repaired]);
+        entry = repaired;
+      } else {
+        failedSlugs.push(slug);
+      }
+    }
+
     schemas.push(publicTool(entry));
   }
-  return { schemas, unknownSlugs };
+
+  return { schemas, unknownSlugs, failedSlugs };
 }
 
 /** The exact fields that may reach the model. No provider IDs or secrets. */

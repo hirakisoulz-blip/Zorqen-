@@ -313,8 +313,9 @@ test("a registry for another user refuses the call", async () => {
   assert.equal(calls.search.length, 0);
 
   assert.equal(
-    codeOf(() =>
+    await asyncCodeOf(() =>
       getAppToolSchemas(
+        client,
         "user_two",
         ["GMAIL_SEND_EMAIL"],
         env(),
@@ -328,14 +329,24 @@ test("a registry for another user refuses the call", async () => {
 // ── Cross-user isolation ──────────────────────────────────────────────
 
 test("one user's discovery results never reach another user", async () => {
-  const { client } = createFakeClient({ searchTools: APP_TOOLS });
+  const firstClient = createFakeClient({ searchTools: APP_TOOLS });
   const first = new DiscoveryRegistry("user_one");
-  await searchAppTools(client, "user_one", "send an email", env(), first);
+  await searchAppTools(
+    firstClient.client,
+    "user_one",
+    "send an email",
+    env(),
+    first
+  );
+  assert.equal(first.get("GMAIL_SEND_EMAIL") !== undefined, true);
 
+  // The second user has no discovery results of their own.
+  const secondClient = createFakeClient({ searchTools: [] });
   const second = new DiscoveryRegistry("user_two");
   assert.equal(second.get("GMAIL_SEND_EMAIL"), undefined);
 
-  const result = getAppToolSchemas(
+  const result = await getAppToolSchemas(
+    secondClient.client,
     "user_two",
     ["GMAIL_SEND_EMAIL"],
     env(),
@@ -343,6 +354,10 @@ test("one user's discovery results never reach another user", async () => {
   );
   assert.deepEqual(result.schemas, []);
   assert.deepEqual(result.unknownSlugs, ["GMAIL_SEND_EMAIL"]);
+  assert.equal(secondClient.calls.create.at(-1)?.userId, "zorqen_user_two");
+  // The first user's memory is untouched by the second user's request.
+  assert.equal(first.get("GMAIL_SEND_EMAIL")?.toolkit, "gmail");
+  assert.equal(second.size, 0);
 });
 
 // ── Schema retrieval ──────────────────────────────────────────────────
@@ -352,7 +367,8 @@ test("reads the schema and guidance of a discovered tool", async () => {
   const registry = new DiscoveryRegistry("user_one");
   await searchAppTools(client, "user_one", "send an email", env(), registry);
 
-  const result = getAppToolSchemas(
+  const result = await getAppToolSchemas(
+    client,
     "user_one",
     ["GMAIL_SEND_EMAIL"],
     env(),
@@ -365,19 +381,62 @@ test("reads the schema and guidance of a discovered tool", async () => {
   assert.equal(schema.schemaAvailable, true);
   assert.deepEqual(schema.inputSchema, GMAIL_TOOL.inputSchema);
   assert.ok(schema.executionGuidance?.includes("send an email"));
-  // Schema lookup is a registry read: no new provider call at all.
+  // A registry hit needs no extra provider call at all.
   assert.equal(calls.search.length, 1);
   assert.equal(calls.create.length, 1);
+  assert.equal(calls.retrieveTool.length, 0);
 });
 
-test("a schema reference only marks the tool as not fully available", async () => {
-  const { client } = createFakeClient({
-    searchTools: [{ ...GMAIL_TOOL, schemaRefOnly: true }]
+test("a schema reference is filled from the read-only catalogue", async () => {
+  const full = {
+    type: "object",
+    properties: { to: { type: "string" }, body: { type: "string" } },
+    required: ["to", "body"]
+  };
+  const { client, calls } = createFakeClient({
+    searchTools: [{ ...GMAIL_TOOL, schemaRefOnly: true, fullSchema: full }]
   });
   const registry = new DiscoveryRegistry("user_one");
   await searchAppTools(client, "user_one", "send an email", env(), registry);
 
-  const result = getAppToolSchemas(
+  const result = await getAppToolSchemas(
+    client,
+    "user_one",
+    ["GMAIL_SEND_EMAIL"],
+    env(),
+    registry
+  );
+  assert.deepEqual(result.failedSlugs, []);
+  assert.equal(result.schemas[0]?.schemaAvailable, true);
+  assert.deepEqual(result.schemas[0]?.inputSchema, full);
+  assert.deepEqual(calls.retrieveTool, ["GMAIL_SEND_EMAIL"]);
+  assert.equal(
+    JSON.stringify(result).includes("COMPOSIO_GET_TOOL_SCHEMAS"),
+    false
+  );
+
+  // The repaired entry is cached, so a second read needs no provider call.
+  await getAppToolSchemas(
+    client,
+    "user_one",
+    ["GMAIL_SEND_EMAIL"],
+    env(),
+    registry
+  );
+  assert.equal(calls.retrieveTool.length, 1);
+});
+
+test("a missing full schema is reported safely", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [
+      { ...GMAIL_TOOL, inputSchema: undefined, schemaRefOnly: true }
+    ]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await searchAppTools(client, "user_one", "send an email", env(), registry);
+
+  const result = await getAppToolSchemas(
+    client,
     "user_one",
     ["GMAIL_SEND_EMAIL"],
     env(),
@@ -385,10 +444,54 @@ test("a schema reference only marks the tool as not fully available", async () =
   );
   assert.equal(result.schemas[0]?.schemaAvailable, false);
   assert.equal(result.schemas[0]?.inputSchema, undefined);
-  assert.equal(
-    JSON.stringify(result).includes("COMPOSIO_GET_TOOL_SCHEMAS"),
-    false
+  assert.deepEqual(result.failedSlugs, ["GMAIL_SEND_EMAIL"]);
+  assert.equal(calls.retrieveTool.length, 1);
+  assert.equal(JSON.stringify(result).includes("404"), false);
+});
+
+test("a catalogue toolkit mismatch is refused", async () => {
+  const { client } = createFakeClient({
+    searchTools: [
+      {
+        ...GMAIL_TOOL,
+        schemaRefOnly: true,
+        fullSchema: { type: "object" },
+        catalogueToolkit: "slack"
+      }
+    ]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await searchAppTools(client, "user_one", "send an email", env(), registry);
+
+  const result = await getAppToolSchemas(
+    client,
+    "user_one",
+    ["GMAIL_SEND_EMAIL"],
+    env(),
+    registry
   );
+  assert.equal(result.schemas[0]?.schemaAvailable, false);
+  assert.deepEqual(result.failedSlugs, ["GMAIL_SEND_EMAIL"]);
+});
+
+test("a catalogue read failure is safe and typed", async () => {
+  const { client } = createFakeClient({
+    searchTools: [{ ...GMAIL_TOOL, schemaRefOnly: true }],
+    fail: { retrieveTool: "upstream 500 token=ak_live_secret" }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await searchAppTools(client, "user_one", "send an email", env(), registry);
+
+  const result = await getAppToolSchemas(
+    client,
+    "user_one",
+    ["GMAIL_SEND_EMAIL"],
+    env(),
+    registry
+  );
+  assert.deepEqual(result.failedSlugs, ["GMAIL_SEND_EMAIL"]);
+  assert.equal(JSON.stringify(result).includes("upstream"), false);
+  assert.equal(JSON.stringify(result).includes("ak_live_secret"), false);
 });
 
 test("a toolkit removed by the owner is no longer readable", async () => {
@@ -396,7 +499,8 @@ test("a toolkit removed by the owner is no longer readable", async () => {
   const registry = new DiscoveryRegistry("user_one");
   await searchAppTools(client, "user_one", "send an email", env(), registry);
 
-  const result = getAppToolSchemas(
+  const result = await getAppToolSchemas(
+    client,
     "user_one",
     ["GMAIL_SEND_EMAIL"],
     env("github"),
@@ -407,8 +511,10 @@ test("a toolkit removed by the owner is no longer readable", async () => {
 });
 
 test("unknown tool names are reported, not invented", async () => {
+  const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
   const registry = new DiscoveryRegistry("user_one");
-  const result = getAppToolSchemas(
+  const result = await getAppToolSchemas(
+    client,
     "user_one",
     ["GMAIL_FAKE_TOOL"],
     env(),
@@ -416,6 +522,58 @@ test("unknown tool names are reported, not invented", async () => {
   );
   assert.deepEqual(result.schemas, []);
   assert.deepEqual(result.unknownSlugs, ["GMAIL_FAKE_TOOL"]);
+  // A name is never fetched from the catalogue on its own.
+  assert.equal(calls.retrieveTool.length, 0);
+});
+
+// ── Registry recovery ────────────────────────────────────────────────
+
+test("a tool is recovered by search after the registry is lost", async () => {
+  const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
+  // The old registry is gone, as after hibernation or recreation.
+  await searchAppTools(
+    client,
+    "user_one",
+    "open a GitHub issue",
+    env(),
+    new DiscoveryRegistry("user_one")
+  );
+
+  const fresh = new DiscoveryRegistry("user_one");
+  const result = await getAppToolSchemas(
+    client,
+    "user_one",
+    ["GITHUB_CREATE_ISSUE"],
+    env(),
+    fresh
+  );
+  assert.deepEqual(result.unknownSlugs, []);
+  assert.equal(result.schemas[0]?.slug, "GITHUB_CREATE_ISSUE");
+  assert.equal(result.schemas[0]?.schemaAvailable, true);
+  assert.ok(calls.search.length >= 2, "a recovery search happened");
+  assert.equal(calls.create.at(-1)?.userId, "zorqen_user_one");
+});
+
+test("recovery is capped and stays inside the allowlist", async () => {
+  const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
+  const registry = new DiscoveryRegistry("user_one");
+  const result = await getAppToolSchemas(
+    client,
+    "user_one",
+    ["GMAIL_FAKE_A", "GMAIL_FAKE_B", "GMAIL_FAKE_C", "GMAIL_FAKE_D"],
+    env("gmail"),
+    registry
+  );
+  assert.deepEqual(result.schemas, []);
+  assert.equal(result.unknownSlugs.length, 4);
+  assert.equal(calls.search.length, 3);
+  assert.equal(
+    calls.search.every(
+      (call) => JSON.stringify(call.toolkits) === JSON.stringify(["gmail"])
+    ),
+    true
+  );
+  assert.equal(calls.retrieveTool.length, 0);
 });
 
 // ── Input limits ──────────────────────────────────────────────────────
@@ -505,7 +663,7 @@ test("an oversized schema or description is cut safely", async () => {
     inputSchema: {
       type: "object",
       properties: Object.fromEntries(
-        Array.from({ length: 400 }, (_, index) => [
+        Array.from({ length: 2000 }, (_, index) => [
           `p${index}`,
           { type: "string" }
         ])
@@ -524,13 +682,15 @@ test("an oversized schema or description is cut safely", async () => {
 
   assert.equal(result.tools[0]?.schemaAvailable, false);
   assert.equal(result.tools[0]?.description.length <= 301, true);
-  const schemas = getAppToolSchemas(
+  const schemas = await getAppToolSchemas(
+    client,
     "user_one",
     ["GMAIL_HUGE_SCHEMA"],
     env(),
     registry
   );
   assert.equal(schemas.schemas[0]?.inputSchema, undefined);
+  assert.deepEqual(schemas.failedSlugs, ["GMAIL_HUGE_SCHEMA"]);
 });
 
 // ── Provider errors ───────────────────────────────────────────────────

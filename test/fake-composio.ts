@@ -18,6 +18,10 @@ export interface FakeSearchTool {
   outputSchema?: Record<string, unknown>;
   /** Return only a schema reference, like the real API does for big tools. */
   schemaRefOnly?: boolean;
+  /** The full schema that the catalogue returns for this tool. */
+  fullSchema?: Record<string, unknown>;
+  /** Override the toolkit the catalogue reports, to test a mismatch. */
+  catalogueToolkit?: string;
 }
 
 export interface FakeOptions {
@@ -50,7 +54,8 @@ export interface FakeOptions {
       | "list"
       | "delete"
       | "completeAuth"
-      | "search",
+      | "search"
+      | "retrieveTool",
       string
     >
   >;
@@ -81,7 +86,8 @@ export function createFakeClient(options: FakeOptions = {}) {
     list: [] as Array<{ userIds?: string[]; toolkitSlugs?: string[] }>,
     deleted: [] as string[],
     completed: [] as Array<{ userId: string; sessionUri: string }>,
-    search: [] as Array<{ query: string; toolkits?: string[] }>
+    search: [] as Array<{ query: string; toolkits?: string[] }>,
+    retrieveTool: [] as string[]
   };
 
   function mustFail(method: keyof NonNullable<FakeOptions["fail"]>) {
@@ -246,6 +252,31 @@ export function createFakeClient(options: FakeOptions = {}) {
       calls.create.push({ userId, config });
       mustFail("create");
       return session;
+    },
+    tools: {
+      // Read-only catalogue lookup. It returns metadata and the input schema,
+      // and it never needs a user session or a connection.
+      getRawComposioToolBySlug: async (slug: string) => {
+        calls.retrieveTool.push(slug);
+        mustFail("retrieveTool");
+        const tool = (options.searchTools ?? []).find(
+          (entry) => entry.slug === slug
+        );
+        const inputParameters = tool?.fullSchema ?? tool?.inputSchema;
+        if (!tool || !inputParameters) {
+          throw new Error("404 tool or schema not found");
+        }
+        return {
+          slug,
+          name: slug,
+          description: tool.description,
+          toolkit: {
+            slug: tool.catalogueToolkit ?? tool.toolkit,
+            name: tool.catalogueToolkit ?? tool.toolkit
+          },
+          inputParameters
+        };
+      }
     },
     toolkits: {
       getMany: async (slugs: string[]) => {
