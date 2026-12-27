@@ -16,6 +16,13 @@ import {
 } from "ai";
 import { z } from "zod";
 import { routeRequest, type RouteDeps } from "./routes";
+import { clerkUserIdFromAgentName } from "./auth";
+import { DiscoveryRegistry } from "./discovery";
+import {
+  DISCOVERY_SYSTEM_PROMPT,
+  createDiscoveryTools,
+  isDiscoveryConfigured
+} from "./discovery-tools";
 
 export class ChatAgent extends AIChatAgent<Env> {
   maxPersistedMessages = 100;
@@ -23,6 +30,11 @@ export class ChatAgent extends AIChatAgent<Env> {
   // Wait for MCP connections to be re-established after hibernation before
   // processing a message, so MCP tools aren't intermittently missing.
   waitForMcpConnections = true;
+
+  // Read-only discovery memory for this agent's own user. One agent instance
+  // belongs to one verified Clerk user, so entries never cross users.
+  #discovery: DiscoveryRegistry | null = null;
+  #discoveryUserId: string | null = null;
 
   onStart() {
     // Configure OAuth popup behavior for MCP servers that require authentication
@@ -52,9 +64,34 @@ export class ChatAgent extends AIChatAgent<Env> {
     await this.removeMcpServer(serverId);
   }
 
+  /**
+   * The discovery tools for this agent's user, or an empty set.
+   *
+   * The user ID comes from this agent's own verified name. It is never read
+   * from the browser, the message or a model argument. Any misconfiguration
+   * or invalid name fails closed: chat keeps working without discovery.
+   */
+  #discoveryTools() {
+    const userId = clerkUserIdFromAgentName(this.name);
+    if (!userId || !isDiscoveryConfigured(this.env)) return {};
+
+    if (!this.#discovery || this.#discoveryUserId !== userId) {
+      this.#discovery = new DiscoveryRegistry(userId);
+      this.#discoveryUserId = userId;
+    }
+
+    return createDiscoveryTools({
+      env: this.env,
+      clerkUserId: userId,
+      registry: this.#discovery
+    });
+  }
+
   async onChatMessage(_onFinish: unknown, options?: OnChatMessageOptions) {
     const mcpTools = this.mcp.getAITools();
     const workersai = createWorkersAI({ binding: this.env.AI });
+    const discoveryTools = this.#discoveryTools();
+    const hasDiscovery = Object.keys(discoveryTools).length > 0;
 
     const result = streamText({
       model: workersai("@cf/google/gemma-4-26b-a4b-it", {
@@ -64,7 +101,7 @@ export class ChatAgent extends AIChatAgent<Env> {
 
 ${getSchedulePrompt({ date: new Date() })}
 
-If the user asks to schedule a task, use the schedule tool to schedule the task.`,
+If the user asks to schedule a task, use the schedule tool to schedule the task.${hasDiscovery ? `\n\n${DISCOVERY_SYSTEM_PROMPT}` : ""}`,
       // Prune old tool calls and reasoning to save tokens on long conversations
       messages: pruneMessages({
         messages: await convertToModelMessages(this.messages),
@@ -74,6 +111,9 @@ If the user asks to schedule a task, use the schedule tool to schedule the task.
       tools: {
         // MCP tools from connected servers
         ...mcpTools,
+
+        // Read-only app discovery. Two narrow wrappers, never a raw meta-tool.
+        ...discoveryTools,
 
         // Server-side tool: runs automatically on the server
         getWeather: tool({
