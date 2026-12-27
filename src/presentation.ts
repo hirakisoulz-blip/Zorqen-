@@ -116,6 +116,46 @@ const ACTION_PROGRESS: {
   }
 ];
 
+/**
+ * What one Google Calendar action is doing, by its exact action part.
+ *
+ * Calendar wording is separate from the Gmail wording: an event is not an
+ * email, and "opening an event" is not "opening your email".
+ */
+const CALENDAR_PROGRESS: {
+  match: RegExp;
+  running: string;
+  done: string;
+  failed: string;
+}[] = [
+  {
+    match: /^GOOGLECALENDAR_EVENTS_GET$/i,
+    running: "Opening that event…",
+    done: "Opened that event",
+    failed: "Could not open that event"
+  },
+  {
+    match:
+      /^GOOGLECALENDAR_(EVENTS_LIST|FIND_EVENT|EVENTS_LIST_ALL_CALENDARS|SYNC_EVENTS|FREE_BUSY_QUERY|FIND_FREE_SLOTS|EVENTS_INSTANCES)$/i,
+    running: "Checking your calendar…",
+    done: "Checked your calendar",
+    failed: "Could not check your calendar"
+  },
+  {
+    match:
+      /^GOOGLECALENDAR_(LIST_CALENDARS|GET_CALENDAR|CALENDAR_LIST_GET|CALENDAR_LIST_LIST)$/i,
+    running: "Looking at your calendars…",
+    done: "Looked at your calendars",
+    failed: "Could not read your calendars"
+  },
+  {
+    match: /^GOOGLECALENDAR_(GET_CURRENT_USER|GET_CALENDAR_PROFILE)$/i,
+    running: "Checking your account…",
+    done: "Checked your account",
+    failed: "Could not check your account"
+  }
+];
+
 /** Built-in tools, which have no app slug. */
 const LOCAL_PROGRESS: Record<string, Record<ActivityPhase, string>> = {
   getWeather: {
@@ -172,6 +212,12 @@ export function progressMessage(
 
   const name = appName(slug);
   const cleanSlug = typeof slug === "string" ? slug : "";
+  if (name === "Google Calendar") {
+    const calendar = CALENDAR_PROGRESS.find((entry) =>
+      entry.match.test(cleanSlug)
+    );
+    if (calendar) return calendar[phase];
+  }
   const action = ACTION_PROGRESS.find((entry) =>
     entry.match.test(cleanSlug.replace(/^[A-Za-z0-9]+_/, ""))
   );
@@ -297,6 +343,37 @@ export function answerFallback(output: unknown): string {
     if (count === 0) return "I couldn't find any emails that match.";
     if (count === 1) return "I found one matching email.";
     return `I found ${count} matching emails.`;
+  }
+  if (Array.isArray(record.events)) {
+    const count = record.events.length;
+    if (count === 0) return "I couldn't find any events that match.";
+    if (count === 1) return "I found one matching event.";
+    return `I found ${count} matching events.`;
+  }
+  if (Object.hasOwn(record, "event")) {
+    const event = record.event;
+    if (event === null || event === undefined) {
+      return "I couldn't find that event.";
+    }
+    if (typeof event === "object" && !Array.isArray(event)) {
+      const title = (event as Record<string, unknown>).title;
+      if (typeof title === "string" && title) {
+        return `I found the event “${title}”.`;
+      }
+    }
+    return "I found that event.";
+  }
+  if (Array.isArray(record.calendars)) {
+    const count = record.calendars.length;
+    if (count === 0) return "I couldn't find any calendars.";
+    if (count === 1) return "I found one calendar.";
+    return `I found ${count} calendars.`;
+  }
+  if (
+    typeof record.displayName === "string" &&
+    typeof record.timeZone === "string"
+  ) {
+    return "I checked your calendar account.";
   }
   const single =
     record.message && typeof record.message === "object"

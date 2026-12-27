@@ -17,7 +17,7 @@ COMPOSIO_API_KEY=ak_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 # Owner-controlled app allowlist: comma-separated Composio toolkit slugs.
 # The server rejects the whole list if one entry is malformed.
-COMPOSIO_TOOLKITS=gmail,slack,github
+COMPOSIO_TOOLKITS=gmail,googlecalendar,slack,github
 
 # The OAuth callback verifier URL, exactly as set in the Composio project
 # (Settings -> General). It must be this Worker's own callback path, for

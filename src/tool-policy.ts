@@ -1,4 +1,4 @@
-// Server-controlled tool policy for Zorqen execution (Stage 3C).
+// Server-controlled tool policy for Zorqen execution (Stage 3C, Stage 3E).
 //
 // One policy profile per app toolkit. The profile says which actions exist and
 // how risky each one is. It is the only place that grants execution permission:
@@ -20,7 +20,10 @@
 // - The pure lookup functions accept a policy table, so tests can prove that a
 //   new profile works without touching the engine. The live execution path
 //   always uses the built-in table.
-import { projectGmailResult } from "./result-projection";
+import {
+  projectGmailResult,
+  projectGoogleCalendarResult
+} from "./result-projection";
 
 /** How risky one app action is. */
 export type ToolKind = "read" | "write" | "destructive";
@@ -85,8 +88,66 @@ const GMAIL_POLICY: ToolkitPolicy = {
   }
 };
 
+/**
+ * Google Calendar: the second approved profile (Stage 3E).
+ *
+ * Four read actions can run: list calendars, list events in one calendar, read
+ * one event and read the connected account. Creating, editing, moving,
+ * importing, sharing, clearing or deleting anything on a calendar stays off.
+ * Other read-only Calendar actions (free/busy, settings, ACLs, colors) are
+ * deliberately not listed, so they stay unknown and refused until a later
+ * stage approves them with their own projector.
+ */
+const GOOGLECALENDAR_POLICY: ToolkitPolicy = {
+  toolkit: "googlecalendar",
+  executionEnabled: true,
+  projectResult: projectGoogleCalendarResult,
+  tools: {
+    // Read-only. Approved for Stage 3E.
+    GOOGLECALENDAR_LIST_CALENDARS: "read",
+    GOOGLECALENDAR_EVENTS_LIST: "read",
+    GOOGLECALENDAR_EVENTS_GET: "read",
+    GOOGLECALENDAR_GET_CURRENT_USER: "read",
+
+    // Write-capable. Not enabled.
+    GOOGLECALENDAR_ACL_INSERT: "write",
+    GOOGLECALENDAR_ACL_PATCH: "write",
+    GOOGLECALENDAR_ACL_UPDATE: "write",
+    GOOGLECALENDAR_ACL_WATCH: "write",
+    GOOGLECALENDAR_BATCH_EVENTS: "write",
+    GOOGLECALENDAR_CALENDARS_UPDATE: "write",
+    GOOGLECALENDAR_CALENDAR_LIST_INSERT: "write",
+    GOOGLECALENDAR_CALENDAR_LIST_PATCH: "write",
+    GOOGLECALENDAR_CALENDAR_LIST_UPDATE: "write",
+    GOOGLECALENDAR_CALENDAR_LIST_WATCH: "write",
+    GOOGLECALENDAR_CREATE_CALENDAR: "write",
+    GOOGLECALENDAR_CREATE_EVENT: "write",
+    GOOGLECALENDAR_DUPLICATE_CALENDAR: "write",
+    GOOGLECALENDAR_EVENTS_IMPORT: "write",
+    GOOGLECALENDAR_EVENTS_MOVE: "write",
+    GOOGLECALENDAR_EVENTS_WATCH: "write",
+    GOOGLECALENDAR_PATCH_CALENDAR: "write",
+    GOOGLECALENDAR_PATCH_EVENT: "write",
+    GOOGLECALENDAR_QUICK_ADD: "write",
+    GOOGLECALENDAR_SETTINGS_WATCH: "write",
+    GOOGLECALENDAR_UPDATE_EVENT: "write",
+
+    // Destructive. Not enabled.
+    GOOGLECALENDAR_ACL_DELETE: "destructive",
+    GOOGLECALENDAR_CALENDARS_DELETE: "destructive",
+    GOOGLECALENDAR_CALENDAR_LIST_DELETE: "destructive",
+    GOOGLECALENDAR_CHANNELS_STOP: "destructive",
+    GOOGLECALENDAR_CLEAR_CALENDAR: "destructive",
+    GOOGLECALENDAR_DELETE_EVENT: "destructive",
+    GOOGLECALENDAR_REMOVE_ATTENDEE: "destructive"
+  }
+};
+
 /** Every profile the server knows. Add new apps here. */
-export const TOOL_POLICIES: readonly ToolkitPolicy[] = [GMAIL_POLICY];
+export const TOOL_POLICIES: readonly ToolkitPolicy[] = [
+  GMAIL_POLICY,
+  GOOGLECALENDAR_POLICY
+];
 
 /** Find one toolkit's profile, or null. */
 export function policyForToolkit(

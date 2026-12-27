@@ -246,8 +246,8 @@ test("a tool cannot borrow another app's policy", () => {
 });
 
 test("only toolkits with an enabled profile can run", () => {
-  assert.deepEqual(executableToolkits(), ["gmail"]);
-  for (const toolkit of ["googlecalendar", "github", "slack"]) {
+  assert.deepEqual(executableToolkits(), ["gmail", "googlecalendar"]);
+  for (const toolkit of ["github", "slack", "notion"]) {
     assert.deepEqual(executableToolSlugs(toolkit), [], toolkit);
   }
 });
@@ -269,39 +269,34 @@ test("the Gmail profile lists every action with a valid risk", () => {
 });
 
 test("a new app needs only a policy profile and its tests", () => {
-  const calendarProfile: ToolkitPolicy = {
-    toolkit: "googlecalendar",
+  const slackProfile: ToolkitPolicy = {
+    toolkit: "slack",
     executionEnabled: true,
     tools: {
-      GOOGLECALENDAR_EVENTS_LIST: "read",
-      GOOGLECALENDAR_CREATE_EVENT: "write",
-      GOOGLECALENDAR_DELETE_EVENT: "destructive"
+      SLACK_FETCH_MESSAGES: "read",
+      SLACK_SEND_MESSAGE: "write",
+      SLACK_DELETE_MESSAGE: "destructive"
     }
   };
-  const policies = [...TOOL_POLICIES, calendarProfile];
+  const policies = [...TOOL_POLICIES, slackProfile];
 
-  assert.equal(
-    classifyTool("googlecalendar", "GOOGLECALENDAR_EVENTS_LIST", policies),
-    "read"
-  );
-  assert.equal(
-    classifyTool("googlecalendar", "GOOGLECALENDAR_CREATE_EVENT", policies),
-    "write"
-  );
-  assert.deepEqual(executableToolSlugs("googlecalendar", policies), [
-    "GOOGLECALENDAR_EVENTS_LIST"
+  assert.equal(classifyTool("slack", "SLACK_FETCH_MESSAGES", policies), "read");
+  assert.equal(classifyTool("slack", "SLACK_SEND_MESSAGE", policies), "write");
+  assert.deepEqual(executableToolSlugs("slack", policies), [
+    "SLACK_FETCH_MESSAGES"
   ]);
   assert.equal(
-    isExecutableTool("googlecalendar", "GOOGLECALENDAR_DELETE_EVENT", policies),
+    isExecutableTool("slack", "SLACK_DELETE_MESSAGE", policies),
     false
   );
-  assert.deepEqual(executableToolkits(policies), ["gmail", "googlecalendar"]);
+  assert.deepEqual(executableToolkits(policies), [
+    "gmail",
+    "googlecalendar",
+    "slack"
+  ]);
 
   // The live path still uses only the built-in table.
-  assert.equal(
-    classifyTool("googlecalendar", "GOOGLECALENDAR_EVENTS_LIST"),
-    null
-  );
+  assert.equal(classifyTool("slack", "SLACK_FETCH_MESSAGES"), null);
 });
 
 // ── Successful read-only execution ────────────────────────────────────
@@ -478,44 +473,28 @@ test("meta-tools and local tools never reach the provider", async () => {
 
 test("an app without a policy profile does not run", async () => {
   const { client, calls } = createFakeClient({
-    searchTools: [CALENDAR_TOOL, SLACK_TOOL],
-    accounts: [
-      ACCOUNT,
-      {
-        id: "ca_calendar",
-        userId: "zorqen_user_one",
-        toolkit: "googlecalendar",
-        status: "ACTIVE"
-      }
-    ]
+    searchTools: [SLACK_TOOL],
+    accounts: [ACCOUNT]
   });
   const registry = new DiscoveryRegistry("user_one");
-  registry.remember([
-    discovered("GOOGLECALENDAR_EVENTS_LIST", "googlecalendar")
-  ]);
   registry.remember([discovered("SLACK_FETCH_MESSAGES", "slack")]);
 
-  for (const [slug, toolkit] of [
-    ["GOOGLECALENDAR_EVENTS_LIST", "googlecalendar"],
-    ["SLACK_FETCH_MESSAGES", "slack"]
-  ] as const) {
-    assert.equal(
-      await asyncCodeOf(() =>
-        runAppTool(
-          depsFor(
-            client,
-            registry,
-            new ExecutionLimiter(),
-            "gmail,googlecalendar,slack"
-          ),
-          slug,
-          { calendar_id: "primary", channel: "general" }
-        )
-      ),
-      "not_allowed_action",
-      toolkit
-    );
-  }
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(
+        depsFor(
+          client,
+          registry,
+          new ExecutionLimiter(),
+          "gmail,googlecalendar,slack"
+        ),
+        "SLACK_FETCH_MESSAGES",
+        { channel: "general" }
+      )
+    ),
+    "not_allowed_action",
+    "slack"
+  );
   assert.equal(calls.execute.length, 0);
 });
 
@@ -1640,7 +1619,8 @@ test("execution is configured only with a key, allowlist and profile", () => {
   assert.equal(isExecutionConfigured(fullEnv()), true);
   assert.equal(isExecutionConfigured(fullEnv("gmail,slack")), true);
   assert.equal(isExecutionConfigured(fullEnv("slack")), false);
-  assert.equal(isExecutionConfigured(fullEnv("googlecalendar")), false);
+  assert.equal(isExecutionConfigured(fullEnv("googlecalendar")), true);
+  assert.equal(isExecutionConfigured(fullEnv("gmail,googlecalendar")), true);
   assert.equal(
     isExecutionConfigured({
       ...fullEnv(),
