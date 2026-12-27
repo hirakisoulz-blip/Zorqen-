@@ -45,6 +45,12 @@ export interface FakeOptions {
   searchTools?: FakeSearchTool[];
   /** Replace the whole search response with this value. */
   searchResponse?: Record<string, unknown>;
+  /** What one session.execute call returns. */
+  executeResult?: {
+    data?: unknown;
+    error?: string | null;
+    resultType?: "completed" | "failed" | "blocked";
+  };
   /** One message for each method that must fail. */
   fail?: Partial<
     Record<
@@ -55,7 +61,8 @@ export interface FakeOptions {
       | "delete"
       | "completeAuth"
       | "search"
-      | "retrieveTool",
+      | "retrieveTool"
+      | "execute",
       string
     >
   >;
@@ -87,7 +94,13 @@ export function createFakeClient(options: FakeOptions = {}) {
     deleted: [] as string[],
     completed: [] as Array<{ userId: string; sessionUri: string }>,
     search: [] as Array<{ query: string; toolkits?: string[] }>,
-    retrieveTool: [] as string[]
+    retrieveTool: [] as string[],
+    execute: [] as Array<{
+      toolSlug: string;
+      arguments: Record<string, unknown>;
+      toolkits?: string[];
+      tools?: Record<string, unknown>;
+    }>
   };
 
   function mustFail(method: keyof NonNullable<FakeOptions["fail"]>) {
@@ -209,6 +222,51 @@ export function createFakeClient(options: FakeOptions = {}) {
         }
       };
     },
+    // Execute one tool inside the session. Like the real API, the session
+    // toolkit list and the per-toolkit enable list both apply, so a missing
+    // server check still fails a test.
+    execute: async (toolSlug: string, args?: Record<string, unknown>) => {
+      const config = (calls.create.at(-1)?.config ?? {}) as {
+        toolkits?: string[];
+        tools?: Record<string, { enable?: string[] } | string[]>;
+      };
+      calls.execute.push({
+        toolSlug,
+        arguments: args ?? {},
+        toolkits: config.toolkits,
+        tools: config.tools as Record<string, unknown> | undefined
+      });
+      mustFail("execute");
+
+      const tool = (options.searchTools ?? []).find(
+        (entry) => entry.slug === toolSlug
+      );
+      const toolkit = tool?.toolkit ?? toolSlug.split("_")[0]?.toLowerCase();
+      const allowedToolkits = config.toolkits ?? [];
+      if (!toolkit || !allowedToolkits.includes(toolkit)) {
+        throw new Error(
+          `[Session Restriction] Toolkit '${toolkit}' is not allowed for this session.`
+        );
+      }
+      const filter = toolkit ? config.tools?.[toolkit] : undefined;
+      const enabled = Array.isArray(filter) ? filter : filter?.enable;
+      if (!enabled || !enabled.includes(toolSlug)) {
+        throw new Error(
+          `[Session Restriction] Tool '${toolSlug}' is not enabled for this session.`
+        );
+      }
+
+      const resultType = options.executeResult?.resultType ?? "completed";
+      return {
+        data: options.executeResult?.data ?? {
+          messages: [{ id: "msg_one", subject: "Test message" }]
+        },
+        error: options.executeResult?.error ?? null,
+        logId: "log_test",
+        resultType
+      };
+    },
+
     // The real session only reports ACTIVE connections for its own user.
     toolkits: async (opts?: { toolkits?: string[] }) => {
       const requested = opts?.toolkits ?? [];

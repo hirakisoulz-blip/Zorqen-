@@ -74,7 +74,12 @@ export type ComposioErrorCode =
   | "callback_failed"
   | "invalid_query"
   | "invalid_tool"
-  | "discovery_failed";
+  | "discovery_failed"
+  | "not_allowed_action"
+  | "invalid_arguments"
+  | "schema_unavailable"
+  | "rate_limited"
+  | "execution_failed";
 
 /**
  * A safe, typed error. The message is written for users and never contains
@@ -274,6 +279,22 @@ export function createComposioClient(
 }
 
 /**
+ * Optional narrowing for one session. Only server code builds these values.
+ *
+ * - `toolkits`: a subset of the server allowlist. An empty result means no app
+ *   toolkit is available in the session (fail closed).
+ * - `tools`: per-toolkit `enable` lists. The provider enforces these on every
+ *   session execution path, so one of these lists is a second gate beside our
+ *   own slug check.
+ * - `blockWriteHints`: also disable tools tagged create, update or destructive.
+ */
+export interface SessionAccessOptions {
+  toolkits?: string[];
+  tools?: Record<string, string[] | { enable: string[] }>;
+  blockWriteHints?: boolean;
+}
+
+/**
  * Session settings for the default router mode.
  *
  * - `toolkits`: the allowlist is a server-side session policy, so tools from
@@ -283,10 +304,24 @@ export function createComposioClient(
  * - `manageConnections`: connection tools stay on, but only for allowlisted
  *   toolkits and without blocking waits.
  * - No `preload`: preloading costs about 15 seconds and 3 MiB (Stage 0).
+ * - No `proxyExecute`: the option is never set, so proxy calls stay off.
  */
-export function sessionConfig(toolkits: string[]): SessionConfig {
+export function sessionConfig(
+  toolkits: string[],
+  access: SessionAccessOptions = {}
+): SessionConfig {
+  // A narrower list can only remove toolkits. A name outside the server
+  // allowlist is dropped, so a caller cannot widen the session.
+  const narrowed = access.toolkits
+    ? toolkits.filter((slug) => access.toolkits?.includes(slug))
+    : toolkits;
+
   return {
-    toolkits,
+    toolkits: narrowed,
+    ...(access.tools ? { tools: access.tools } : {}),
+    ...(access.blockWriteHints
+      ? { tags: { disable: ["createHint", "updateHint", "destructiveHint"] } }
+      : {}),
     sandbox: { enable: false },
     manageConnections: { enable: true, waitForConnections: false }
   };
@@ -304,12 +339,16 @@ export type ComposioSession = Awaited<ReturnType<ComposioClient["create"]>>;
 export async function createUserSession(
   client: ComposioClient,
   clerkUserId: string,
-  env: Pick<Env, "COMPOSIO_TOOLKITS">
+  env: Pick<Env, "COMPOSIO_TOOLKITS">,
+  access: SessionAccessOptions = {}
 ): Promise<{ userId: string; session: ComposioSession }> {
   const toolkits = allowlistFromEnv(env);
   const userId = composioUserId(clerkUserId);
   try {
-    const session = await client.create(userId, sessionConfig(toolkits));
+    const session = await client.create(
+      userId,
+      sessionConfig(toolkits, access)
+    );
     return { userId, session };
   } catch (error) {
     if (error instanceof ComposioSetupError) throw error;

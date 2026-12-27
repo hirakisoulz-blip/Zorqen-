@@ -378,7 +378,7 @@ export async function searchAppTools(
  * returns must have the same slug and the same allowlisted toolkit. Anything
  * else is refused.
  */
-async function readFullToolSchema(
+export async function getFullToolSchema(
   client: ComposioClient,
   entry: DiscoveredTool,
   toolkits: string[]
@@ -510,7 +510,7 @@ export async function getAppToolSchemas(
 
     // Search returned only a schema reference (or a schema too large to keep).
     if (!entry.inputSchema) {
-      const repaired = await readFullToolSchema(client, entry, toolkits);
+      const repaired = await getFullToolSchema(client, entry, toolkits);
       if (repaired) {
         registry.remember([repaired]);
         entry = repaired;

@@ -23,6 +23,12 @@ import {
   createDiscoveryTools,
   isDiscoveryConfigured
 } from "./discovery-tools";
+import { ExecutionLimiter } from "./execution";
+import {
+  EXECUTION_SYSTEM_PROMPT,
+  createExecutionTools,
+  isExecutionConfigured
+} from "./execution-tools";
 
 export class ChatAgent extends AIChatAgent<Env> {
   maxPersistedMessages = 100;
@@ -35,6 +41,10 @@ export class ChatAgent extends AIChatAgent<Env> {
   // belongs to one verified Clerk user, so entries never cross users.
   #discovery: DiscoveryRegistry | null = null;
   #discoveryUserId: string | null = null;
+
+  // Best-effort limit on read-only Gmail actions. It lives in memory with this
+  // agent and resets after hibernation, so it is not a security boundary.
+  #executionLimiter = new ExecutionLimiter();
 
   onStart() {
     // Configure OAuth popup behavior for MCP servers that require authentication
@@ -65,25 +75,53 @@ export class ChatAgent extends AIChatAgent<Env> {
   }
 
   /**
-   * The discovery tools for this agent's user, or an empty set.
+   * The verified user and this agent's discovery memory, or null.
    *
    * The user ID comes from this agent's own verified name. It is never read
-   * from the browser, the message or a model argument. Any misconfiguration
-   * or invalid name fails closed: chat keeps working without discovery.
+   * from the browser, the message or a model argument. An invalid name fails
+   * closed, and chat keeps working without app tools.
    */
-  #discoveryTools() {
+  #appUser(): { userId: string; registry: DiscoveryRegistry } | null {
     const userId = clerkUserIdFromAgentName(this.name);
-    if (!userId || !isDiscoveryConfigured(this.env)) return {};
+    if (!userId) return null;
 
     if (!this.#discovery || this.#discoveryUserId !== userId) {
       this.#discovery = new DiscoveryRegistry(userId);
       this.#discoveryUserId = userId;
     }
+    return { userId, registry: this.#discovery };
+  }
+
+  /** The discovery tools for this agent's user, or an empty set. */
+  #discoveryTools() {
+    if (!isDiscoveryConfigured(this.env)) return {};
+    const user = this.#appUser();
+    if (!user) return {};
 
     return createDiscoveryTools({
       env: this.env,
-      clerkUserId: userId,
-      registry: this.#discovery
+      clerkUserId: user.userId,
+      registry: user.registry
+    });
+  }
+
+  /**
+   * The one policy-approved app execution tool, or an empty set.
+   *
+   * It shares the discovery registry, so only a tool this user already found
+   * can run. The identity is the same server-derived value as discovery. The
+   * server policy table decides which apps and actions can run.
+   */
+  #executionTools() {
+    if (!isExecutionConfigured(this.env)) return {};
+    const user = this.#appUser();
+    if (!user) return {};
+
+    return createExecutionTools({
+      env: this.env,
+      clerkUserId: user.userId,
+      registry: user.registry,
+      limiter: this.#executionLimiter
     });
   }
 
@@ -91,7 +129,9 @@ export class ChatAgent extends AIChatAgent<Env> {
     const mcpTools = this.mcp.getAITools();
     const workersai = createWorkersAI({ binding: this.env.AI });
     const discoveryTools = this.#discoveryTools();
+    const executionTools = this.#executionTools();
     const hasDiscovery = Object.keys(discoveryTools).length > 0;
+    const hasExecution = Object.keys(executionTools).length > 0;
 
     const result = streamText({
       model: workersai("@cf/google/gemma-4-26b-a4b-it", {
@@ -101,7 +141,7 @@ export class ChatAgent extends AIChatAgent<Env> {
 
 ${getSchedulePrompt({ date: new Date() })}
 
-If the user asks to schedule a task, use the schedule tool to schedule the task.${hasDiscovery ? `\n\n${DISCOVERY_SYSTEM_PROMPT}` : ""}`,
+If the user asks to schedule a task, use the schedule tool to schedule the task.${hasDiscovery ? `\n\n${DISCOVERY_SYSTEM_PROMPT}` : ""}${hasExecution ? `\n\n${EXECUTION_SYSTEM_PROMPT}` : ""}`,
       // Prune old tool calls and reasoning to save tokens on long conversations
       messages: pruneMessages({
         messages: await convertToModelMessages(this.messages),
@@ -114,6 +154,9 @@ If the user asks to schedule a task, use the schedule tool to schedule the task.
 
         // Read-only app discovery. Two narrow wrappers, never a raw meta-tool.
         ...discoveryTools,
+
+        // Policy-approved app execution. One narrow wrapper, no app in it.
+        ...executionTools,
 
         // Server-side tool: runs automatically on the server
         getWeather: tool({
