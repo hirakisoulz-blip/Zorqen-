@@ -25,6 +25,7 @@ import {
   projectGoogleCalendarResult
 } from "./result-projection";
 import { projectGitHubResult } from "./github-projection";
+import { projectSlackResult } from "./slack-projection";
 
 /** How risky one app action is. */
 export type ToolKind = "read" | "write" | "destructive";
@@ -186,11 +187,40 @@ const GITHUB_POLICY: ToolkitPolicy = {
   }
 };
 
+/**
+ * Slack: Stage 3H public-channel read-only profile.
+ *
+ * Private channels, DMs, posting, edits, uploads and channel management are
+ * not enabled. OAuth scopes must separately be configured narrowly; this
+ * action allowlist does not narrow the provider consent screen.
+ */
+const SLACK_POLICY: ToolkitPolicy = {
+  toolkit: "slack",
+  executionEnabled: true,
+  projectResult: projectSlackResult,
+  tools: {
+    SLACK_FIND_CHANNELS: "read",
+    SLACK_FETCH_CONVERSATION_HISTORY: "read",
+    SLACK_FETCH_MESSAGE_THREAD_FROM_A_CONVERSATION: "read",
+
+    // Writes remain disabled.
+    SLACK_CHAT_POST_MESSAGE: "write",
+    SLACK_SEND_MESSAGE: "write",
+    SLACK_UPDATES_A_SLACK_MESSAGE: "write",
+    SLACK_CREATE_CHANNEL: "write",
+    SLACK_UPLOAD_OR_CREATE_A_FILE_IN_SLACK: "write",
+
+    // Destructive actions remain disabled.
+    SLACK_ARCHIVE_CONVERSATION: "destructive"
+  }
+};
+
 /** Every profile the server knows. Add new apps here. */
 export const TOOL_POLICIES: readonly ToolkitPolicy[] = [
   GMAIL_POLICY,
   GOOGLECALENDAR_POLICY,
-  GITHUB_POLICY
+  GITHUB_POLICY,
+  SLACK_POLICY
 ];
 
 /** Find one toolkit's profile, or null. */
