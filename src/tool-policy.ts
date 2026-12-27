@@ -66,10 +66,11 @@ const GMAIL_POLICY: ToolkitPolicy = {
     GMAIL_GET_PROFILE: "read",
     GMAIL_LIST_LABELS: "read",
 
-    // Write-capable. Not enabled.
+    // Other write-capable actions remain disabled.
     GMAIL_SEND_EMAIL: "write",
     GMAIL_REPLY_TO_THREAD: "write",
     GMAIL_FORWARD_EMAIL: "write",
+    // Sole Stage 3I write exception; the chat approval gate is mandatory.
     GMAIL_CREATE_EMAIL_DRAFT: "write",
     GMAIL_SEND_DRAFT: "write",
     GMAIL_ADD_LABEL_TO_EMAIL: "write",
