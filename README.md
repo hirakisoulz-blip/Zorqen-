@@ -198,13 +198,23 @@ schema and argument check. An unapproved or unknown action never causes a
 search, and a recovery search uses the same per-minute budget as an action.
 Recovery is discovery, not permission.
 
-**Chat presentation.** Tool calls show a short progress line such as "Working
-with your apps…", never the tool name, JSON input or raw output. Technical
-details are folded away under "Technical details". The model writes the
-answer from the projected result and must not paste raw data. Private content
-is summarized, and verification codes or sign-in links are not repeated
-unless the user asks for that item. The per-minute limit on actions is a
-best-effort safeguard, not a security boundary.
+**Chat presentation.** Tool calls stay behind the scenes. The chat shows one
+short progress line per turn, such as "Checking your inbox…" or "Finding the
+right way to help…", then the model's answer. Completed steps, tool names,
+tool slugs, argument JSON, provider errors and technical details are not
+shown. All wording comes from `src/presentation.ts`.
+
+`cleanAnswer` is the output boundary. It removes tool payloads and replaces
+any internal tool name, slug or error code that the model still writes with a
+neutral phrase. If the model writes no answer, `answerFallback` gives a short
+truthful line from the result, such as "I couldn't find any emails that
+match." Error codes map to plain sentences through `friendlyError` and keep
+their meaning: not connected, not allowed, rate limited, or temporarily
+unavailable. Approval cards stay explicit and show a plain action title
+instead of JSON. Private content is summarized, and verification codes or
+sign-in links are not repeated unless the user asks for that item. The
+per-minute limit on actions is a best-effort safeguard, not a security
+boundary.
 
 **Previews.** A preview build is a separate Worker version. Give it its own
 values, or leave it unconfigured and test with `npm run dev` and `.dev.vars`.

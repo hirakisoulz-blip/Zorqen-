@@ -1,0 +1,355 @@
+/**
+ * Chat presentation helpers.
+ *
+ * The chat shows answers, not machinery. These pure functions turn internal
+ * tool names, slugs, raw results and error codes into short, natural text.
+ * They are the output boundary: nothing internal should reach a user bubble.
+ */
+
+/** Friendly display names. Keyed by the lower-case slug prefix. */
+const APP_NAMES: Record<string, string> = {
+  gmail: "Gmail",
+  slack: "Slack",
+  notion: "Notion",
+  github: "GitHub",
+  calendar: "Google Calendar",
+  googledrive: "Google Drive",
+  googlecalendar: "Google Calendar",
+  google_drive: "Google Drive",
+  linear: "Linear",
+  jira: "Jira",
+  hubspot: "HubSpot",
+  salesforce: "Salesforce",
+  dropbox: "Dropbox",
+  outlook: "Outlook",
+  discord: "Discord",
+  twitter: "X",
+  linkedin: "LinkedIn",
+  sheets: "Google Sheets",
+  excel: "Excel"
+};
+
+/** The app part of a tool slug, such as GMAIL in GMAIL_FETCH_EMAILS. */
+export function appOfSlug(slug: unknown): string | null {
+  if (typeof slug !== "string") return null;
+  const match = /^([A-Za-z][A-Za-z0-9]*)_[A-Za-z0-9_]+$/.exec(slug.trim());
+  if (!match) return null;
+  return (match[1] ?? "").toLowerCase() || null;
+}
+
+/** A friendly app name, or null when the app is not known. */
+export function appName(slug: unknown): string | null {
+  const app = appOfSlug(slug);
+  if (!app) return null;
+  const known = APP_NAMES[app];
+  if (known) return known;
+  return app.charAt(0).toUpperCase() + app.slice(1);
+}
+
+/** Read the tool slug from a tool input, when the model sent one. */
+export function slugFromInput(input: unknown): string | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const value = (input as Record<string, unknown>).toolSlug;
+  return typeof value === "string" ? value : null;
+}
+
+export type ActivityPhase = "running" | "done" | "failed";
+
+/** What one action is doing, by the action part of its slug. */
+const ACTION_PROGRESS: {
+  match: RegExp;
+  running: string;
+  done: string;
+  failed: string;
+}[] = [
+  {
+    match: /(FETCH|SEARCH|LIST|GET|FIND|QUERY)[A-Z_]*(EMAILS|INBOX|MAILS)/i,
+    running: "Checking your inbox…",
+    done: "Checked your inbox",
+    failed: "Could not check your inbox"
+  },
+  {
+    match: /MESSAGE|THREAD|CONVERSATION|EMAIL/i,
+    running: "Opening your email…",
+    done: "Opened your email",
+    failed: "Could not open your email"
+  },
+  {
+    match: /LABEL|FOLDER/i,
+    running: "Looking at your labels…",
+    done: "Looked at your labels",
+    failed: "Could not read your labels"
+  },
+  {
+    match: /PROFILE|ACCOUNT|ME$/i,
+    running: "Checking your account…",
+    done: "Checked your account",
+    failed: "Could not check your account"
+  },
+  {
+    match: /CONTACT/i,
+    running: "Looking through your contacts…",
+    done: "Looked through your contacts",
+    failed: "Could not read your contacts"
+  },
+  {
+    match: /EVENT|CALENDAR|MEETING/i,
+    running: "Checking your calendar…",
+    done: "Checked your calendar",
+    failed: "Could not check your calendar"
+  },
+  {
+    match: /FILE|DRIVE|DOC|SHEET|ATTACHMENT/i,
+    running: "Looking through your files…",
+    done: "Looked through your files",
+    failed: "Could not read your files"
+  }
+];
+
+/** Built-in tools, which have no app slug. */
+const LOCAL_PROGRESS: Record<string, Record<ActivityPhase, string>> = {
+  getWeather: {
+    running: "Checking the weather…",
+    done: "Checked the weather",
+    failed: "Could not check the weather"
+  },
+  calculate: {
+    running: "Working that out…",
+    done: "Finished the calculation",
+    failed: "Could not finish the calculation"
+  },
+  scheduleTask: {
+    running: "Setting that up…",
+    done: "Set that up",
+    failed: "Could not set that up"
+  },
+  getScheduledTasks: {
+    running: "Checking your reminders…",
+    done: "Checked your reminders",
+    failed: "Could not read your reminders"
+  },
+  cancelScheduledTask: {
+    running: "Cancelling that reminder…",
+    done: "Cancelled that reminder",
+    failed: "Could not cancel that reminder"
+  },
+  getUserTimezone: {
+    running: "Checking your local time…",
+    done: "Checked your local time",
+    failed: "Could not check your local time"
+  }
+};
+
+/**
+ * A short, natural progress line for one step.
+ *
+ * Discovery and schema lookup get the same neutral wording, so a user never
+ * sees how many internal calls a task needs.
+ */
+export function progressMessage(
+  tool: string,
+  slug: unknown,
+  phase: ActivityPhase
+): string {
+  if (tool === "searchAppTools" || tool === "getAppToolSchemas") {
+    if (phase === "running") return "Finding the right way to help…";
+    if (phase === "done") return "Found what I need";
+    return "Could not look that up";
+  }
+
+  const local = LOCAL_PROGRESS[tool];
+  if (local) return local[phase];
+
+  const name = appName(slug);
+  const cleanSlug = typeof slug === "string" ? slug : "";
+  const action = ACTION_PROGRESS.find((entry) =>
+    entry.match.test(cleanSlug.replace(/^[A-Za-z0-9]+_/, ""))
+  );
+
+  if (action) {
+    if (name === "Gmail") return action[phase];
+    if (phase === "running") return `Working in ${name ?? "your app"}…`;
+    if (phase === "done") return `Finished in ${name ?? "your app"}`;
+    return `Could not finish in ${name ?? "your app"}`;
+  }
+
+  if (phase === "running") {
+    if (name) return `Working in ${name}…`;
+    return "Working on that…";
+  }
+  if (phase === "done") {
+    if (name) return `Finished in ${name}`;
+    return "Finished that step";
+  }
+  return "That step did not finish";
+}
+
+/** A plain title for an approval or cancellation card. */
+export function actionTitle(tool: string, slug: unknown): string {
+  const name = appName(slug);
+  const cleanSlug = typeof slug === "string" ? slug : "";
+  const verb =
+    /(SEND|CREATE|UPDATE|DELETE|REMOVE|ARCHIVE|MOVE|WRITE|REPLY|FORWARD|TRASH)/i.test(
+      cleanSlug
+    )
+      ? "Change something"
+      : "Read information";
+  if (name) return `${verb} in ${name}`;
+  if (tool === "runAppTool") return "Review this action";
+  return "Review this request";
+}
+
+/** Friendly, truthful wording for one error code. Never echoes the code. */
+export function friendlyError(code: unknown): string {
+  switch (code) {
+    case "invalid_arguments":
+    case "invalid_query":
+      return "I couldn't use that request. Please ask again in a different way.";
+    case "invalid_tool":
+    case "schema_unavailable":
+      return "I couldn't open that action right now. Please try again in a moment.";
+    case "not_connected":
+      return "That app is not connected to your account. Connect it in the Apps tab, then ask me again.";
+    case "not_allowed_action":
+      return "I'm not able to do that. I can only read information for you.";
+    case "rate_limited":
+      return "That was a lot of requests at once. Please wait a minute, then ask me again.";
+    case "discovery_failed":
+      return "I couldn't search your connected apps right now. Please try again later.";
+    case "not_configured":
+    case "invalid_allowlist":
+    case "unsupported_toolkit":
+      return "Connected apps are not ready on this server yet.";
+    case "invalid_identity":
+      return "I could not confirm your account. Please sign in again.";
+    default:
+      return "That action did not finish. Please try again in a moment.";
+  }
+}
+
+/** Read a safe failure from one tool result, or null when it succeeded. */
+export function failureMessage(output: unknown): string | null {
+  if (!output || typeof output !== "object" || Array.isArray(output))
+    return null;
+  const record = output as Record<string, unknown>;
+  if (typeof record.error !== "string" || !record.error) return null;
+  const message = record.message;
+  if (typeof message === "string" && message.trim()) return message.trim();
+  return friendlyError(record.error);
+}
+
+/**
+ * A truthful short answer for one finished result.
+ *
+ * Used only when the model wrote no text of its own. It never invents data
+ * that the result does not hold.
+ */
+export function answerFallback(output: unknown): string {
+  const failure = failureMessage(output);
+  if (failure) return failure;
+  if (!output || typeof output !== "object") return "That action finished.";
+  const record = output as Record<string, unknown>;
+
+  if (Array.isArray(record.messages)) {
+    const count = record.messages.length;
+    if (count === 0) return "I couldn't find any emails that match.";
+    if (count === 1) return "I found one matching email.";
+    return `I found ${count} matching emails.`;
+  }
+  const single =
+    record.message && typeof record.message === "object"
+      ? (record.message as Record<string, unknown>)
+      : record;
+  const subject = single.subject;
+  if (typeof subject === "string" && subject) {
+    return `I found the email “${subject}”.`;
+  }
+  if (record.message && typeof record.message === "object") {
+    return "I found that email.";
+  }
+  if (typeof record.body === "string" && record.body)
+    return "I read that email.";
+  if (typeof record.emailAddress === "string" && record.emailAddress) {
+    return "I checked your account.";
+  }
+  if (Array.isArray(record.labels)) return "I found your labels.";
+  return "That action finished.";
+}
+
+/** Internal names, slugs and codes that must never reach a user bubble. */
+const INTERNAL_TOOL_NAMES =
+  /\b(?:runAppTool|searchAppTools|getAppToolSchemas)\b/gi;
+const TOOL_SLUG = /\b[A-Z][A-Z0-9]{1,24}(?:_[A-Z0-9]{1,24}){1,5}\b/g;
+const ERROR_CODES =
+  /\b(?:invalid_arguments|invalid_tool|schema_unavailable|not_connected|not_allowed_action|rate_limited|discovery_failed|execution_failed|unsupported_toolkit|invalid_allowlist|invalid_identity|not_configured|untrustedData|schemaAvailable|toolSlug|toolkit|inputSchema)\b/g;
+
+const INTERNAL_MARKERS =
+  /toolSlug|inputSchema|schemaAvailable|untrustedData|"toolkit"|"arguments"|"hint"|"error":/;
+
+/** True when a string still holds internal execution detail. */
+export function hasInternalDetail(text: string): boolean {
+  const copy = text;
+  return (
+    INTERNAL_TOOL_NAMES.test(copy) ||
+    TOOL_SLUG.test(copy) ||
+    ERROR_CODES.test(copy) ||
+    /```json[\s\S]*?\b(toolSlug|toolkit|inputSchema)\b[\s\S]*?```/.test(copy)
+  );
+}
+
+/**
+ * Clean one assistant answer.
+ *
+ * Fenced payloads are dropped, never shown. Internal names in prose become
+ * "that action" so the sentence stays readable. Ordinary text, code the user
+ * asked for, and quoted email content are kept unchanged.
+ */
+export function cleanAnswer(text: string): string {
+  if (!text) return "";
+  let out = text;
+
+  // 1. Remove fenced blocks that hold a tool payload. A block that is still
+  //    streaming has no closing fence yet, so its tail is removed as well.
+  out = out.replace(/```[a-zA-Z]*\n?([\s\S]*?)```/g, (block, body: string) =>
+    INTERNAL_MARKERS.test(body) ? "" : block
+  );
+  const openFence = out.indexOf("```");
+  if (openFence !== -1 && out.indexOf("```", openFence + 3) === -1) {
+    const tail = out.slice(openFence);
+    if (INTERNAL_MARKERS.test(tail) || /```[a-zA-Z]*\s*[{[]/.test(tail)) {
+      out = out.slice(0, openFence);
+    }
+  }
+
+  // 2. Remove whole paragraphs that are only a tool payload.
+  out = out
+    .split(/\n{2,}/)
+    .filter(
+      (part) => !(INTERNAL_MARKERS.test(part) && part.trim().startsWith("{"))
+    )
+    .join("\n\n");
+
+  // 3. Remove a bare one-line payload.
+  out = out
+    .split("\n")
+    .filter(
+      (line) =>
+        !(line.trim().startsWith("{") && INTERNAL_MARKERS.test(line.trim()))
+    )
+    .join("\n");
+
+  // 4. Replace internal names with a neutral phrase.
+  out = out
+    .replace(INTERNAL_TOOL_NAMES, "that action")
+    .replace(TOOL_SLUG, "that action")
+    .replace(ERROR_CODES, "an error");
+
+  // 5. Tidy the result.
+  out = out
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\b(that action){2,}/gi, "that action")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  return out;
+}
