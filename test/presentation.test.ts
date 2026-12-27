@@ -133,35 +133,31 @@ test("approval cards describe the action in plain words", () => {
 test(
   "wrapped app results are unwrapped and never fall back to a generic completion",
   () => {
-  const wrapped = {
-    untrustedData: true,
-    note: "External result",
-    toolSlug: "GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER",
-    toolkit: "github",
-    data: {
-      repositories: [
-        { name: "Zorqen-" },
-        { name: "Zorqen-ai" }
-      ]
-    }
-  };
-  assert.equal(answerFallback(wrapped), "I found 2 repositories.");
+    const wrapped = {
+      untrustedData: true,
+      note: "External result",
+      toolSlug: "GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER",
+      toolkit: "github",
+      data: {
+        repositories: [{ name: "Zorqen-" }, { name: "Zorqen-ai" }]
+      }
+    };
+    assert.equal(answerFallback(wrapped), "I found 2 repositories.");
 
-  assert.equal(
-    answerFallback({ data: { items: [{ id: 1 }] } }),
-    "I found 1 items."
-  );
-  assert.equal(
-    answerFallback({ data: {} }),
-    "The action completed, but no readable result was returned."
-  );
-  assert.equal(
-    answerFallback({ unexpected: "shape" }),
-    "The action completed, but I couldn't format its result yet. Ask me for a specific field or list."
+    assert.equal(
+      answerFallback({ data: { items: [{ id: 1 }] } }),
+      "I found 1 items."
+    );
+    assert.equal(
+      answerFallback({ data: {} }),
+      "The action completed, but no readable result was returned."
+    );
+    assert.equal(
+      answerFallback({ unexpected: "shape" }),
+      "The action completed, but I couldn't format its result yet. Ask me for a specific field or list."
     );
   }
 );
-
 test("a successful Gmail search produces a natural-language answer", () => {
   const projected = projectGmailResult("GMAIL_FETCH_EMAILS", {
     messages: [
