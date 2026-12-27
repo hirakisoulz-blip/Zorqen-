@@ -36,38 +36,60 @@ test("Slack writes and channel-management actions remain blocked", () => {
     assert.equal(isExecutableTool("slack", slug), false, slug);
   }
   assert.equal(classifyTool("slack", "SLACK_SEND_MESSAGE"), "write");
-  assert.equal(classifyTool("slack", "SLACK_ARCHIVE_CONVERSATION"), "destructive");
+  assert.equal(
+    classifyTool("slack", "SLACK_ARCHIVE_CONVERSATION"),
+    "destructive"
+  );
 });
 
 test("Slack channel projection keeps public channels only", () => {
   const result = projectSlackResult("SLACK_FIND_CHANNELS", {
     channels: [
-      { id: "C1", name: "general", is_private: false, purpose: { value: "Team updates" } },
+      {
+        id: "C1",
+        name: "general",
+        is_private: false,
+        purpose: { value: "Team updates" }
+      },
       { id: "G1", name: "private", is_private: true },
-      { id: "C2", name: "random", is_private: false, creator: "hidden", token: "secret" }
+      {
+        id: "C2",
+        name: "random",
+        is_private: false,
+        creator: "hidden",
+        token: "secret"
+      }
     ]
   }) as { channels: Array<Record<string, unknown>>; count: number };
   assert.equal(result.count, 2);
-  assert.deepEqual(result.channels.map((item) => item.name), ["general", "random"]);
+  assert.deepEqual(
+    result.channels.map((item) => item.name),
+    ["general", "random"]
+  );
   assert.equal("creator" in result.channels[1]!, false);
   assert.equal("token" in result.channels[1]!, false);
 });
 
 test("Slack message projection clips text and removes links and email addresses", () => {
   const result = projectSlackResult("SLACK_FETCH_CONVERSATION_HISTORY", {
-    messages: [{
-      ts: "123.456",
-      thread_ts: "123.000",
-      channel: "C1",
-      user_name: "Alex",
-      text: "Contact alex@example.com or visit https://example.com/private",
-      files: [{ private_url: "https://example.com/file" }],
-      blocks: [{ type: "secret" }]
-    }]
+    messages: [
+      {
+        ts: "123.456",
+        thread_ts: "123.000",
+        channel: "C1",
+        user_name: "Alex",
+        text: "Contact alex@example.com or visit https://example.com/private",
+        files: [{ private_url: "https://example.com/file" }],
+        blocks: [{ type: "secret" }]
+      }
+    ]
   }) as { messages: Array<Record<string, unknown>> };
   assert.equal(result.messages[0]?.timestamp, "123.456");
   assert.equal(result.messages[0]?.user, "Alex");
-  assert.equal(String(result.messages[0]?.text).includes("@example.com"), false);
+  assert.equal(
+    String(result.messages[0]?.text).includes("@example.com"),
+    false
+  );
   assert.equal(String(result.messages[0]?.text).includes("https://"), false);
   assert.equal("files" in result.messages[0]!, false);
   assert.equal("blocks" in result.messages[0]!, false);
