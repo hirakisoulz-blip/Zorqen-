@@ -662,7 +662,7 @@ function AutomationsPanel({ onOpenChat }: { onOpenChat: () => void }) {
       <div className="max-w-3xl mx-auto px-5 py-6 space-y-5">
         <SectionHeader
           title="Automations"
-          description="Tasks that Zorqen runs for you on a schedule."
+          description="Scheduled tasks are not listed in this tab yet."
           action={
             <Button
               variant="primary"
@@ -675,12 +675,13 @@ function AutomationsPanel({ onOpenChat }: { onOpenChat: () => void }) {
         />
         <EmptyCard
           icon={<LightningIcon size={30} />}
-          title="No automations yet"
+          title="Automations aren't listed here yet"
         >
           <div className="space-y-3">
             <Text size="sm" variant="secondary">
-              Ask Zorqen in chat to schedule a task. New automations will show
-              here.
+              Tasks you schedule in chat still run as planned, but they are not
+              shown or managed in this tab yet. Use chat to create, check or
+              cancel a scheduled task.
             </Text>
             <Button variant="outline" size="sm" onClick={onOpenChat}>
               Go to chat
