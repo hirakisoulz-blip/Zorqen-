@@ -205,7 +205,7 @@ test("list answers use singular wording for one result and plural for more", () 
   }
 });
 
-test("Gmail draft results expose success without provider identifiers", () => {
+test("Gmail draft results hide provider identifiers", () => {
   const raw = {
     response_data: {
       id: "private_draft_id",
