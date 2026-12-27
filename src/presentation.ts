@@ -379,7 +379,9 @@ export function answerFallback(output: unknown): string {
     const nested =
       record.data && typeof record.data === "object" && !Array.isArray(record.data)
         ? record.data
-        : record.result && typeof record.result === "object" && !Array.isArray(record.result)
+        : record.result &&
+            typeof record.result === "object" &&
+            !Array.isArray(record.result)
           ? record.result
           : null;
     if (!nested) break;
@@ -445,12 +447,21 @@ export function answerFallback(output: unknown): string {
   if (Array.isArray(record.labels)) return "I found your labels.";
 
   // Common list response shapes used by GitHub and other connected apps.
-  for (const key of ["repositories", "items", "branches", "commits", "pullRequests", "pull_requests", "issues"]) {
+  for (const key of [
+    "repositories",
+    "items",
+    "branches",
+    "commits",
+    "pullRequests",
+    "pull_requests",
+    "issues"
+  ]) {
     if (Array.isArray(record[key])) {
       const count = record[key].length;
-      const label = key === "pullRequests" || key === "pull_requests"
-        ? "pull requests"
-        : key;
+      const label =
+        key === "pullRequests" || key === "pull_requests"
+          ? "pull requests"
+          : key;
       return count === 0
         ? `I couldn't find any ${label}.`
         : `I found ${count} ${label}.`;
@@ -459,7 +470,15 @@ export function answerFallback(output: unknown): string {
 
   // Do not report success when the result shape is unknown or empty.
   const keys = Object.keys(record).filter(
-    (key) => !["note", "untrustedData", "toolSlug", "toolkit", "truncated", "projected"].includes(key)
+    (key) =>
+      ![
+        "note",
+        "untrustedData",
+        "toolSlug",
+        "toolkit",
+        "truncated",
+        "projected"
+      ].includes(key)
   );
   return keys.length > 0
     ? "The action completed, but I couldn't format its result yet. Ask me for a specific field or list."
