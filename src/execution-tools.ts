@@ -164,8 +164,16 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
             "Arguments for the tool. Use only the fields in its input schema."
           )
       }),
-      needsApproval: async ({ toolSlug }) =>
-        isApprovalGatedTool("gmail", toolSlug),
+      needsApproval: async ({ toolSlug }) => {
+        try {
+          return (
+            allowlistFromEnv(deps.env).includes("gmail") &&
+            isApprovalGatedTool("gmail", toolSlug)
+          );
+        } catch {
+          return false;
+        }
+      },
       execute: async ({ toolSlug, arguments: toolArguments }) => {
         try {
           const result = await runAppTool(
