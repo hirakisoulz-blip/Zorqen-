@@ -22,7 +22,10 @@ function clean(value: unknown, limit = 240): string {
   if (typeof value !== "string" && typeof value !== "number") return "";
   const valueText = String(value)
     .replace(/<[^>]*>/g, " ")
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email removed]")
+    .replace(
+      /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+      "[email removed]"
+    )
     .replace(/https?:\/\/[^\s)]+/gi, "[link removed]")
     .replace(/\s+/g, " ")
     .trim();
@@ -44,9 +47,16 @@ function rows(data: unknown, keys: string[]): unknown[] {
       const item = record(node);
       if (!item) continue;
       for (const key of keys) {
-        if (Array.isArray(item[key])) return (item[key] as unknown[]).filter((entry) => record(entry));
+        if (Array.isArray(item[key]))
+          return (item[key] as unknown[]).filter((entry) => record(entry));
       }
-      for (const key of ["data", "result", "response_data", "response", "payload"]) {
+      for (const key of [
+        "data",
+        "result",
+        "response_data",
+        "response",
+        "payload"
+      ]) {
         if (item[key] !== undefined) next.push(item[key]);
       }
     }
@@ -61,7 +71,10 @@ function channel(row: unknown): RecordValue {
     name: clean(get(row, "name", "channel_name"), 100),
     isPrivate: get(row, "is_private", "isPrivate") === true,
     isMember: get(row, "is_member", "isMember") === true,
-    purpose: clean(get(get(row, "purpose"), "value") ?? get(row, "purpose"), 160)
+    purpose: clean(
+      get(get(row, "purpose"), "value") ?? get(row, "purpose"),
+      160
+    )
   };
 }
 
@@ -70,11 +83,16 @@ function message(row: unknown): RecordValue {
     timestamp: clean(get(row, "ts", "timestamp"), 40),
     threadTimestamp: clean(get(row, "thread_ts", "threadTs"), 40),
     channelId: clean(get(row, "channel", "channel_id", "channelId"), 120),
-    user: clean(get(get(row, "user_profile"), "display_name", "real_name") ?? get(row, "username", "user_name"), 80),
+    user: clean(
+      get(get(row, "user_profile"), "display_name", "real_name") ??
+        get(row, "username", "user_name"),
+      80
+    ),
     text: clean(get(row, "text", "message", "content"), 1200),
-    replyCount: typeof get(row, "reply_count", "replyCount") === "number"
-      ? get(row, "reply_count", "replyCount")
-      : null
+    replyCount:
+      typeof get(row, "reply_count", "replyCount") === "number"
+        ? get(row, "reply_count", "replyCount")
+        : null
   };
 }
 
@@ -85,8 +103,8 @@ export function projectSlackResult(toolSlug: string, data: unknown): unknown {
       const found = rows(data, ["channels", "conversations", "items"]);
       // This stage is deliberately public-channel-only. Private-channel rows
       // are excluded even if a provider response unexpectedly includes them.
-      const publicRows = found.filter((item) =>
-        get(item, "is_private", "isPrivate") === false
+      const publicRows = found.filter(
+        (item) => get(item, "is_private", "isPrivate") === false
       );
       const kept = publicRows.slice(0, 20);
       return {
