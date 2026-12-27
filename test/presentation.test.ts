@@ -158,6 +158,7 @@ test(
     );
   }
 );
+
 test("a successful Gmail search produces a natural-language answer", () => {
   const projected = projectGmailResult("GMAIL_FETCH_EMAILS", {
     messages: [
