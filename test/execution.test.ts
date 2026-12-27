@@ -237,7 +237,7 @@ function depsFor(
 
 // ── Policy registry ───────────────────────────────────────────────────
 
-test("the Gmail profile approves four read actions and marks the rest", () => {
+test("the Gmail profile approves four read actions and marks the draft write separately", () => {
   assert.deepEqual(executableToolSlugs("gmail").sort(), [
     "GMAIL_FETCH_EMAILS",
     "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
@@ -433,15 +433,15 @@ test("the profile and label reads also run", async () => {
 
 // ── No write path ─────────────────────────────────────────────────────
 
-test("write and destructive actions never reach the provider", async () => {
+test("unapproved writes and destructive actions never reach the provider", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [FETCH_EMAILS, WRITE_TOOL],
     accounts: [ACCOUNT]
   });
   const registry = new DiscoveryRegistry("user_one");
   await seedRegistry(client, registry);
-  // Remember write and destructive actions too, so policy is the only thing
-  // that can stop them. Discovery must never grant permission.
+  // Remember unapproved write and destructive actions too, so policy is the
+  // only thing that can stop them. Discovery must never grant permission.
   const forbidden = [
     ["GMAIL_SEND_EMAIL", "write"],
     ["GMAIL_DELETE_MESSAGE", "destructive"],
