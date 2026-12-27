@@ -1,0 +1,25 @@
+name: Temporary Stage 3I formatter probe
+
+on:
+  push:
+    branches:
+      - phase-3i-gmail-draft-execution
+    paths:
+      - .github/workflows/format-probe.yml
+
+permissions:
+  contents: read
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - name: Print exact formatter diff
+        run: |
+          npx oxfmt --write test/execution.test.ts
+          git diff -- test/execution.test.ts
