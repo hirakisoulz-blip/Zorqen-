@@ -216,10 +216,9 @@ test("Gmail draft results hide provider identifiers", () => {
   assert.deepEqual(projected, { draftCreated: true });
   assert.equal(JSON.stringify(projected).includes("private_draft_id"), false);
   assert.equal(JSON.stringify(projected).includes("private_message_id"), false);
-  assert.deepEqual(
-    projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", {}),
-    { draftCreated: false }
-  );
+  assert.deepEqual(projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", {}), {
+    draftCreated: false
+  });
 });
 
 test("GitHub results through the app result envelope give useful text", () => {
