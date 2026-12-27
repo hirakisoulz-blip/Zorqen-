@@ -484,19 +484,19 @@ test("Gmail draft creation runs only as the single approved write", async () => 
   });
   const registry = new DiscoveryRegistry("user_one");
   registry.remember([
-    discovered(
-      "GMAIL_CREATE_EMAIL_DRAFT",
-      "gmail",
-      DRAFT_TOOL.inputSchema!
-    )
+    discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!)
   ]);
 
-  const result = await runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
-    recipient_email: "person@example.com",
-    subject: "A reviewed draft",
-    body: "This is a plain-text draft.",
-    is_html: false
-  });
+  const result = await runAppTool(
+    depsFor(client, registry),
+    "GMAIL_CREATE_EMAIL_DRAFT",
+    {
+      recipient_email: "person@example.com",
+      subject: "A reviewed draft",
+      body: "This is a plain-text draft.",
+      is_html: false
+    }
+  );
 
   assert.deepEqual(result.data, { draftCreated: true });
   assert.equal(JSON.stringify(result).includes("private_draft_id"), false);
