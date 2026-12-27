@@ -271,6 +271,21 @@ export function projectGmailResult(toolSlug: string, data: unknown): unknown {
       return { ...messageSummary(row), body: bodyOf(row) };
     }
 
+    if (toolSlug === "GMAIL_CREATE_EMAIL_DRAFT") {
+      const record = asRecord(data);
+      const nested = asRecord(record?.data) ?? record;
+      const response =
+        asRecord(pick(nested, ["response_data", "responseData"])) ?? nested;
+      const draftId = pick(response, ["id", "draftId", "draft_id"]);
+      const successful =
+        pick(record, ["successful", "success"]) === true ||
+        pick(nested, ["successful", "success"]) === true;
+      return {
+        draftCreated:
+          successful || (typeof draftId === "string" && draftId.length > 0)
+      };
+    }
+
     if (toolSlug === "GMAIL_GET_PROFILE") {
       const record = asRecord(data);
       const nested = asRecord(record?.data) ?? record;
