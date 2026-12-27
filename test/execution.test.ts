@@ -447,6 +447,21 @@ test("write and destructive actions never reach the provider", async () => {
   assert.equal(calls.execute.length, 0);
 });
 
+test("a natural-language placeholder is reported as an invalid tool name", async () => {
+  const { client, calls } = createFakeClient({ accounts: [ACCOUNT] });
+  const registry = new DiscoveryRegistry("user_one");
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "that action", {})
+    ),
+    "invalid_tool"
+  );
+  assert.equal(calls.search.length, 0);
+  assert.equal(calls.create.length, 0);
+  assert.equal(calls.execute.length, 0);
+});
+
 test("meta-tools and local tools never reach the provider", async () => {
   const { client, calls } = createFakeClient({ accounts: [ACCOUNT] });
   const registry = new DiscoveryRegistry("user_one");
