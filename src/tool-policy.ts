@@ -25,6 +25,7 @@ import {
   projectGoogleCalendarResult
 } from "./result-projection";
 import { projectGitHubResult } from "./github-projection";
+import { projectGoogleDriveResult } from "./drive-projection";
 
 /** How risky one app action is. */
 export type ToolKind = "read" | "write" | "destructive";
@@ -186,11 +187,92 @@ const GITHUB_POLICY: ToolkitPolicy = {
   }
 };
 
+/**
+ * Google Drive: Stage 3G metadata-only reads.
+ *
+ * File and folder discovery plus file metadata are the only approved actions.
+ * Document contents, downloads, exports, permissions, sharing and all writes
+ * remain unavailable until a separate privacy and scope review.
+ */
+const GOOGLEDRIVE_POLICY: ToolkitPolicy = {
+  toolkit: "googledrive",
+  executionEnabled: true,
+  projectResult: projectGoogleDriveResult,
+  tools: {
+    // Exact metadata reads approved for Stage 3G.
+    GOOGLEDRIVE_FIND_FILE: "read",
+    GOOGLEDRIVE_FIND_FOLDER: "read",
+    GOOGLEDRIVE_GET_FILE_METADATA: "read",
+
+    // Known write-capable actions remain disabled.
+    GOOGLEDRIVE_ADD_FILE_SHARING_PREFERENCE: "write",
+    GOOGLEDRIVE_ADD_PARENT: "write",
+    GOOGLEDRIVE_ADD_PROPERTY: "write",
+    GOOGLEDRIVE_BATCH_UPDATE_SPREADSHEET_VALUES: "write",
+    GOOGLEDRIVE_CLEAR_SPREADSHEET_VALUES: "write",
+    GOOGLEDRIVE_COPY_FILE: "write",
+    GOOGLEDRIVE_COPY_FILE_ADVANCED: "write",
+    GOOGLEDRIVE_CREATE_COMMENT: "write",
+    GOOGLEDRIVE_CREATE_DRIVE: "write",
+    GOOGLEDRIVE_CREATE_FILE: "write",
+    GOOGLEDRIVE_CREATE_FILE_FROM_TEXT: "write",
+    GOOGLEDRIVE_CREATE_FOLDER: "write",
+    GOOGLEDRIVE_CREATE_PERMISSION: "write",
+    GOOGLEDRIVE_CREATE_PERMISSIONS_BATCH: "write",
+    GOOGLEDRIVE_CREATE_REPLY: "write",
+    GOOGLEDRIVE_CREATE_SHORTCUT_TO_FILE: "write",
+    GOOGLEDRIVE_CREATE_TEAM_DRIVE: "write",
+    GOOGLEDRIVE_EDIT_FILE: "write",
+    GOOGLEDRIVE_HIDE_DRIVE: "write",
+    GOOGLEDRIVE_INSERT_CHILD: "write",
+    GOOGLEDRIVE_MODIFY_FILE_LABELS: "write",
+    GOOGLEDRIVE_MOVE_FILE: "write",
+    GOOGLEDRIVE_PATCH_PERMISSION: "write",
+    GOOGLEDRIVE_PATCH_PROPERTY: "write",
+    GOOGLEDRIVE_RESUMABLE_UPLOAD: "write",
+    GOOGLEDRIVE_UNHIDE_DRIVE: "write",
+    GOOGLEDRIVE_UNTRASH_FILE: "write",
+    GOOGLEDRIVE_UPDATE_COMMENT: "write",
+    GOOGLEDRIVE_UPDATE_DRIVE: "write",
+    GOOGLEDRIVE_UPDATE_FILE_METADATA_PATCH: "write",
+    GOOGLEDRIVE_UPDATE_FILE_PROPERTY: "write",
+    GOOGLEDRIVE_UPDATE_FILE_PUT: "write",
+    GOOGLEDRIVE_UPDATE_FILE_REVISION_METADATA: "write",
+    GOOGLEDRIVE_UPDATE_PERMISSION: "write",
+    GOOGLEDRIVE_UPDATE_REPLY: "write",
+    GOOGLEDRIVE_UPDATE_SPREADSHEET_VALUES: "write",
+    GOOGLEDRIVE_UPDATE_TEAM_DRIVE: "write",
+    GOOGLEDRIVE_UPLOAD_FILE: "write",
+    GOOGLEDRIVE_UPLOAD_FROM_URL: "write",
+    GOOGLEDRIVE_UPLOAD_UPDATE_FILE: "write",
+    GOOGLEDRIVE_WATCH_CHANGES: "write",
+    GOOGLEDRIVE_WATCH_FILE: "write",
+    GOOGLEDRIVE_WRITE_SPREADSHEET_VALUES: "write",
+
+    // Destructive actions remain disabled.
+    GOOGLEDRIVE_DELETE_CHILD: "destructive",
+    GOOGLEDRIVE_DELETE_COMMENT: "destructive",
+    GOOGLEDRIVE_DELETE_DRIVE: "destructive",
+    GOOGLEDRIVE_DELETE_FILE: "destructive",
+    GOOGLEDRIVE_DELETE_FOLDER_OR_FILE_ACTION: "destructive",
+    GOOGLEDRIVE_DELETE_PARENT: "destructive",
+    GOOGLEDRIVE_DELETE_PERMISSION: "destructive",
+    GOOGLEDRIVE_DELETE_PROPERTY: "destructive",
+    GOOGLEDRIVE_DELETE_REPLY: "destructive",
+    GOOGLEDRIVE_DELETE_REVISION: "destructive",
+    GOOGLEDRIVE_DELETE_TEAM_DRIVE: "destructive",
+    GOOGLEDRIVE_EMPTY_TRASH: "destructive",
+    GOOGLEDRIVE_STOP_WATCH_CHANNEL: "destructive",
+    GOOGLEDRIVE_TRASH_FILE: "destructive"
+  }
+};
+
 /** Every profile the server knows. Add new apps here. */
 export const TOOL_POLICIES: readonly ToolkitPolicy[] = [
   GMAIL_POLICY,
   GOOGLECALENDAR_POLICY,
-  GITHUB_POLICY
+  GITHUB_POLICY,
+  GOOGLEDRIVE_POLICY
 ];
 
 /** Find one toolkit's profile, or null. */
