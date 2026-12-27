@@ -42,6 +42,7 @@ import {
   executableToolSlugs,
   isExecutableTool,
   isReadActionAnywhere,
+  isApprovalGatedTool,
   policyForToolkit,
   projectToolResult
 } from "../src/tool-policy.ts";
@@ -127,6 +128,23 @@ const WRITE_TOOL: FakeSearchTool = {
       body: { type: "string" }
     },
     required: ["recipient_email", "body"]
+  }
+};
+
+const DRAFT_TOOL: FakeSearchTool = {
+  slug: "GMAIL_CREATE_EMAIL_DRAFT",
+  toolkit: "gmail",
+  description: "Create a Gmail draft.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      recipient_email: { type: "string" },
+      subject: { type: "string" },
+      body: { type: "string" },
+      is_html: { type: "boolean" }
+    },
+    required: ["recipient_email", "subject", "body"],
+    additionalProperties: false
   }
 };
 
@@ -228,7 +246,11 @@ test("the Gmail profile approves four read actions and marks the rest", () => {
   ]);
   assert.equal(classifyTool("gmail", "GMAIL_FETCH_EMAILS"), "read");
   assert.equal(classifyTool("gmail", "GMAIL_SEND_EMAIL"), "write");
+  assert.equal(classifyTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), "write");
   assert.equal(classifyTool("gmail", "GMAIL_CREATE_LABEL"), "write");
+  assert.equal(isApprovalGatedTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), true);
+  assert.equal(isApprovalGatedTool("gmail", "GMAIL_SEND_EMAIL"), false);
+  assert.equal(isApprovalGatedTool("slack", "GMAIL_CREATE_EMAIL_DRAFT"), false);
   assert.equal(classifyTool("gmail", "GMAIL_DELETE_MESSAGE"), "destructive");
   assert.equal(
     classifyTool("gmail", "GMAIL_BATCH_DELETE_MESSAGES"),
@@ -445,6 +467,97 @@ test("write and destructive actions never reach the provider", async () => {
     );
   }
   assert.equal(calls.execute.length, 0);
+});
+
+test("Gmail draft creation runs only as the single approved write", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [DRAFT_TOOL],
+    accounts: [ACCOUNT],
+    executeResult: {
+      data: {
+        response_data: {
+          id: "private_draft_id",
+          message: { id: "private_message_id" }
+        }
+      }
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([discovered(
+    "GMAIL_CREATE_EMAIL_DRAFT",
+    "gmail",
+    DRAFT_TOOL.inputSchema!
+  )]);
+
+  const result = await runAppTool(
+    depsFor(client, registry),
+    "GMAIL_CREATE_EMAIL_DRAFT",
+    {
+      recipient_email: "person@example.com",
+      subject: "A reviewed draft",
+      body: "This is a plain-text draft.",
+      is_html: false
+    }
+  );
+
+  assert.deepEqual(result.data, { draftCreated: true });
+  assert.equal(JSON.stringify(result).includes("private_draft_id"), false);
+  assert.equal(JSON.stringify(result).includes("private_message_id"), false);
+  assert.equal(calls.execute.length, 1);
+  assert.equal(calls.execute[0]?.toolSlug, "GMAIL_CREATE_EMAIL_DRAFT");
+  assert.deepEqual(calls.execute[0]?.arguments, {
+    recipient_email: "person@example.com",
+    subject: "A reviewed draft",
+    body: "This is a plain-text draft.",
+    is_html: false
+  });
+
+  const config = calls.create.at(-1)?.config as {
+    toolkits?: string[];
+    tools?: Record<string, { enable?: string[] }>;
+    tags?: { disable?: string[] };
+    proxyExecute?: unknown;
+  };
+  assert.deepEqual(config.toolkits, ["gmail"]);
+  assert.deepEqual(config.tools?.gmail?.enable, ["GMAIL_CREATE_EMAIL_DRAFT"]);
+  assert.equal(config.tags, undefined);
+  assert.equal(config.proxyExecute, undefined);
+});
+
+test("Gmail drafts reject missing required fields and HTML before provider execution", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [DRAFT_TOOL],
+    accounts: [ACCOUNT]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([discovered(
+    "GMAIL_CREATE_EMAIL_DRAFT",
+    "gmail",
+    DRAFT_TOOL.inputSchema!
+  )]);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
+        recipient_email: "person@example.com",
+        subject: "Missing body"
+      })
+    ),
+    "invalid_arguments"
+  );
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
+        recipient_email: "person@example.com",
+        subject: "HTML is not enabled",
+        body: "<b>Not allowed</b>",
+        is_html: true
+      })
+    ),
+    "invalid_arguments"
+  );
+  assert.equal(calls.execute.length, 0);
+  assert.equal(calls.create.length, 0);
 });
 
 test("a natural-language placeholder is reported as an invalid tool name", async () => {
@@ -1308,7 +1421,8 @@ test("execution wording comes from policy, not from one app", async () => {
   const prompt = executionSystemPrompt(fullEnv());
   assert.ok(prompt.includes("gmail: GMAIL_FETCH_EMAILS"));
   assert.ok(prompt.includes("Never paste raw JSON"));
-  assert.equal(/forwarding|drafts|labelling/i.test(prompt), false);
+  assert.ok(prompt.includes("explicit user approval"));
+  assert.ok(prompt.includes("Never send an email."));
 
   const tools = createExecutionTools({
     env: fullEnv(),
@@ -1676,6 +1790,31 @@ test("the execution tool set is one generic tool", () => {
   ]) {
     assert.equal(text.includes(forbidden), false, forbidden);
   }
+});
+
+test("only Gmail draft creation requests an explicit tool approval", async () => {
+  const tools = createExecutionTools({
+    env: fullEnv(),
+    clerkUserId: "user_one",
+    registry: new DiscoveryRegistry("user_one"),
+    limiter: new ExecutionLimiter(),
+    createClient: () => createFakeClient().client
+  });
+  const runTool = tools.runAppTool as unknown as {
+    needsApproval: (input: { toolSlug: string }) => boolean | Promise<boolean>;
+  };
+  assert.equal(
+    await runTool.needsApproval({ toolSlug: "GMAIL_CREATE_EMAIL_DRAFT" }),
+    true
+  );
+  assert.equal(
+    await runTool.needsApproval({ toolSlug: "GMAIL_FETCH_EMAILS" }),
+    false
+  );
+  assert.equal(
+    await runTool.needsApproval({ toolSlug: "GMAIL_SEND_EMAIL" }),
+    false
+  );
 });
 
 test("the execution modules contain no meta, proxy or direct execute call", () => {
