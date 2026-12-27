@@ -301,7 +301,10 @@ export function approvalDetail(tool: string, input: unknown): string | null {
       ? `Schedule: ${clipPlain(description, 120)}`
       : "Schedule a reminder";
   }
-  if (tool === "runAppTool" && record.toolSlug === "GMAIL_CREATE_EMAIL_DRAFT") {
+  if (
+    tool === "runAppTool" &&
+    record.toolSlug === "GMAIL_CREATE_EMAIL_DRAFT"
+  ) {
     return "Create a Gmail draft";
   }
   return null;
@@ -323,7 +326,9 @@ export function actionTitle(tool: string, slug: unknown): string {
     )
       ? "Change something"
       : "Read information";
-  if (cleanSlug === "GMAIL_CREATE_EMAIL_DRAFT") return "Create a draft in Gmail";
+  if (cleanSlug === "GMAIL_CREATE_EMAIL_DRAFT") {
+    return "Create a draft in Gmail";
+  }
   if (name) return `${verb} in ${name}`;
   if (tool === "runAppTool") return "Review this action";
   return "Review this request";
