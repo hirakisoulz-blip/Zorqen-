@@ -37,9 +37,13 @@ function text(value: unknown, limit = 240): string {
 }
 
 function safeContent(value: unknown, limit = 1200): string {
-  return text(value, limit)
+  // Redact before clipping so a long credential or API URL cannot be cut into
+  // a shorter fragment that no longer matches the secret-detection pattern.
+  if (typeof value !== "string" && typeof value !== "number") return "";
+  const redacted = String(value)
     .replace(/https?:\/\/api\.github\.com\/[^\s)]+/gi, "[link removed]")
     .replace(/(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, "[credential removed]");
+  return text(redacted, limit);
 }
 
 function number(value: unknown): number | null {
@@ -239,7 +243,8 @@ export function projectGitHubResult(toolSlug: string, data: unknown): unknown {
       const found = rows(data, ["tree", "items"]);
       const kept = found.slice(0, 100).map((entry) => ({
         path: text(get(entry, "path"), 240),
-        type: text(get(entry, "type"), 20)
+        type: text(get(entry, "type"), 20),
+        sha: text(get(entry, "sha"), 12)
       }));
       return { entries: kept, count: kept.length, hasMore: found.length > kept.length };
     }
