@@ -658,7 +658,7 @@ export async function runAppTool(
       !subject.trim() ||
       typeof body !== "string" ||
       !body.trim() ||
-      args.is_html === true
+      args.is_html !== false
     ) {
       throw badArguments();
     }
