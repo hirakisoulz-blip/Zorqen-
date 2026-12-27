@@ -102,6 +102,25 @@ test("GitHub issue projection clips text and drops private provider fields", () 
   assert.equal(JSON.stringify(result).includes("api.github.com"), false);
 });
 
+test("GitHub redacts secrets before clipping and keeps tree SHAs", () => {
+  const tokenNearLimit = "x".repeat(1190) + "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890";
+  const issue = projectGitHubResult("GITHUB_GET_AN_ISSUE", {
+    issue: { number: 4, title: "Boundary test", body: tokenNearLimit }
+  }) as { issue: Record<string, unknown> };
+  assert.equal(String(issue.issue.body).includes("ghp_"), false);
+
+  const apiUrlNearLimit = "x".repeat(1190) + "https://api.github.com/repos/private/repo";
+  const issueWithUrl = projectGitHubResult("GITHUB_GET_AN_ISSUE", {
+    issue: { number: 5, title: "URL boundary test", body: apiUrlNearLimit }
+  });
+  assert.equal(JSON.stringify(issueWithUrl).includes("api.github.com"), false);
+
+  const tree = projectGitHubResult("GITHUB_GET_A_TREE", {
+    tree: [{ path: "src/index.ts", type: "blob", sha: "1234567890abcdef", url: "https://api.github.com/private" }]
+  }) as { entries: Array<Record<string, unknown>> };
+  assert.deepEqual(tree.entries, [{ path: "src/index.ts", type: "blob", sha: "1234567890ab" }]);
+});
+
 test("GitHub pull request and commit summaries keep only bounded display data", () => {
   const pr = projectGitHubResult("GITHUB_GET_A_PULL_REQUEST", {
     pull_request: {
