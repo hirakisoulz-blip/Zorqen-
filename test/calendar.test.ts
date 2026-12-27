@@ -380,6 +380,7 @@ test("a Calendar list runs through the generic core and keeps only safe fields",
     "location",
     "organizer",
     "start",
+    "timeZone",
     "title"
   ]);
   assert.equal(first.eventId, "evt_1");
@@ -388,8 +389,10 @@ test("a Calendar list runs through the generic core and keeps only safe fields",
   assert.equal(first.organizer, "Ana Organizer");
   assert.deepEqual(first.attendees, ["Ana", "Cy"]);
   assert.equal(first.attendeeCount, 3);
-  assert.equal(first.start, "2026-12-28T09:00:00.000Z");
-  assert.equal(first.end, "2026-12-28T10:00:00.000Z");
+  // Berlin in December is UTC+01:00. 10:00 local stays 10:00 at +01:00.
+  assert.equal(first.start, "2026-12-28T10:00:00+01:00");
+  assert.equal(first.end, "2026-12-28T11:00:00+01:00");
+  assert.equal(first.timeZone, "Europe/Berlin");
   assert.equal(first.allDay, false);
 
   // The session was narrowed to Calendar and to the four approved actions.
@@ -503,10 +506,213 @@ test("an all-day event keeps its plain date and a wrapped result still reads", a
   assert.equal(event.allDay, true);
   assert.equal(event.start, "2026-12-31");
   assert.equal(event.end, "2027-01-01");
+  assert.equal(event.timeZone, "");
   assert.equal(
     answerFallback(result.data),
     "I found the event “New Year's Eve”."
   );
+});
+
+// ── Event times keep their own offset and time zone ──────────────────
+
+function eventTimes(input: Record<string, unknown>) {
+  const projected = projectGoogleCalendarResult("GOOGLECALENDAR_EVENTS_GET", {
+    event: { id: "evt_time", summary: "Time check", ...input }
+  }) as { event: Record<string, unknown> };
+  return {
+    start: projected.event.start,
+    end: projected.event.end,
+    timeZone: projected.event.timeZone,
+    allDay: projected.event.allDay
+  };
+}
+
+test("the Berlin UTC+01 event keeps its local time, offset and zone", () => {
+  const times = eventTimes({
+    start: { dateTime: "2026-12-28T10:00:00+01:00", timeZone: "Europe/Berlin" },
+    end: { dateTime: "2026-12-28T11:00:00+01:00", timeZone: "Europe/Berlin" }
+  });
+  assert.equal(times.start, "2026-12-28T10:00:00+01:00");
+  assert.equal(times.end, "2026-12-28T11:00:00+01:00");
+  assert.equal(times.timeZone, "Europe/Berlin");
+  assert.equal(times.allDay, false);
+
+  // Not turned into UTC: 10:00 Berlin is not reported as 09:00Z.
+  const text = JSON.stringify(times);
+  assert.equal(text.includes("09:00"), false);
+  assert.equal(String(times.start).endsWith("Z"), false);
+  assert.equal(String(times.end).endsWith("Z"), false);
+});
+
+test("a UTC timestamp with a named zone is shown in that zone with its offset", () => {
+  // Winter in Berlin: UTC+01:00. 08:00Z is 09:00 local.
+  const winter = eventTimes({
+    start: { dateTime: "2026-12-28T08:00:00Z", timeZone: "Europe/Berlin" },
+    end: { dateTime: "2026-12-28T09:00:00Z", timeZone: "Europe/Berlin" }
+  });
+  assert.equal(winter.start, "2026-12-28T09:00:00+01:00");
+  assert.equal(winter.end, "2026-12-28T10:00:00+01:00");
+  assert.equal(winter.timeZone, "Europe/Berlin");
+
+  // Summer in Berlin: UTC+02:00. 08:00Z is 10:00 local.
+  const summer = eventTimes({
+    start: { dateTime: "2026-07-01T08:00:00Z", timeZone: "Europe/Berlin" },
+    end: { dateTime: "2026-07-01T09:30:00Z", timeZone: "Europe/Berlin" }
+  });
+  assert.equal(summer.start, "2026-07-01T10:00:00+02:00");
+  assert.equal(summer.end, "2026-07-01T11:30:00+02:00");
+
+  // A zone with a half-hour offset.
+  const india = eventTimes({
+    start: { dateTime: "2026-12-28T04:30:00Z", timeZone: "Asia/Kolkata" },
+    end: { dateTime: "2026-12-28T05:00:00Z", timeZone: "Asia/Kolkata" }
+  });
+  assert.equal(india.start, "2026-12-28T10:00:00+05:30");
+  assert.equal(india.end, "2026-12-28T10:30:00+05:30");
+  assert.equal(india.timeZone, "Asia/Kolkata");
+});
+
+test("negative offsets, milliseconds and plain UTC are kept as sent", () => {
+  const newYork = eventTimes({
+    start: {
+      dateTime: "2026-12-28T10:00:00-05:00",
+      timeZone: "America/New_York"
+    },
+    end: { dateTime: "2026-12-28T11:30:00-05:00", timeZone: "America/New_York" }
+  });
+  assert.equal(newYork.start, "2026-12-28T10:00:00-05:00");
+  assert.equal(newYork.end, "2026-12-28T11:30:00-05:00");
+  assert.equal(newYork.timeZone, "America/New_York");
+
+  // An offset written without a colon is normalised, not converted.
+  const compact = eventTimes({
+    start: { dateTime: "2026-12-28T10:00:00+0100", timeZone: "Europe/Berlin" }
+  });
+  assert.equal(compact.start, "2026-12-28T10:00:00+01:00");
+
+  // Milliseconds survive.
+  const precise = eventTimes({
+    start: {
+      dateTime: "2026-12-28T10:00:00.250+01:00",
+      timeZone: "Europe/Berlin"
+    }
+  });
+  assert.equal(precise.start, "2026-12-28T10:00:00.250+01:00");
+
+  // A UTC zone stays UTC.
+  const utc = eventTimes({
+    start: { dateTime: "2026-12-28T10:00:00Z", timeZone: "UTC" },
+    end: { dateTime: "2026-12-28T11:00:00Z", timeZone: "Etc/UTC" }
+  });
+  assert.equal(utc.start, "2026-12-28T10:00:00Z");
+  assert.equal(utc.end, "2026-12-28T11:00:00Z");
+  assert.equal(utc.timeZone, "UTC");
+
+  // No named zone: the Z instant is kept as is.
+  const bare = eventTimes({ start: { dateTime: "2026-12-28T10:00:00Z" } });
+  assert.equal(bare.start, "2026-12-28T10:00:00Z");
+  assert.equal(bare.timeZone, "");
+});
+
+test("all-day dates are never shifted by a zone or an offset", () => {
+  const withZone = (start: unknown, end: unknown) => eventTimes({ start, end });
+
+  // A date with a named zone stays the same calendar date.
+  const zoned = withZone(
+    { date: "2026-12-31", timeZone: "Pacific/Kiritimati" },
+    { date: "2027-01-01", timeZone: "Pacific/Kiritimati" }
+  );
+  assert.equal(zoned.start, "2026-12-31");
+  assert.equal(zoned.end, "2027-01-01");
+  assert.equal(zoned.allDay, true);
+  assert.equal(zoned.timeZone, "");
+
+  // A plain date string in a string field stays a plain date.
+  const stringDate = withZone("2026-12-31", "2027-01-01");
+  assert.equal(stringDate.start, "2026-12-31");
+  assert.equal(stringDate.end, "2027-01-01");
+  assert.equal(stringDate.allDay, true);
+  assert.equal(stringDate.timeZone, "");
+
+  // A late-evening all-day date in a far-ahead zone is not moved back a day.
+  const tokyo = withZone(
+    { date: "2026-02-28", timeZone: "Asia/Tokyo" },
+    { date: "2026-03-01", timeZone: "Asia/Tokyo" }
+  );
+  assert.equal(tokyo.start, "2026-02-28");
+  assert.equal(tokyo.end, "2026-03-01");
+  assert.equal(tokyo.allDay, true);
+  assert.equal(tokyo.timeZone, "");
+});
+
+test("a hostile or unknown time zone is dropped and never leaks", () => {
+  // A zone name that is not a plain IANA name is removed. The timestamp
+  // keeps its own offset, and the instant is not converted.
+  for (const zone of [
+    "Europe/Berlin<script>alert(1)</script>",
+    "ana@example.com",
+    "Europe/Berlin; drop table",
+    "x".repeat(200),
+    { secret: "nested" },
+    ["Europe/Berlin"]
+  ]) {
+    const times = eventTimes({
+      start: { dateTime: "2026-12-28T10:00:00+01:00", timeZone: zone }
+    });
+    assert.equal(times.start, "2026-12-28T10:00:00+01:00");
+    assert.equal(times.timeZone, "", `zone ${JSON.stringify(zone)}`);
+    const text = JSON.stringify(times);
+    for (const leaked of ["script", "example.com", "drop table", "secret"]) {
+      assert.equal(text.includes(leaked), false, `${leaked} in ${text}`);
+    }
+  }
+
+  // An unknown IANA name cannot be resolved, so the UTC instant is kept
+  // instead of guessing an offset.
+  const unknown = eventTimes({
+    start: { dateTime: "2026-12-28T08:00:00Z", timeZone: "Mars/Olympus" }
+  });
+  assert.equal(unknown.start, "2026-12-28T08:00:00Z");
+  assert.equal(unknown.timeZone, "Mars/Olympus");
+
+  // When the start has no zone, a safe zone on the end is still reported.
+  const endZone = eventTimes({
+    start: { dateTime: "2026-12-28T10:00:00+01:00" },
+    end: { dateTime: "2026-12-28T11:00:00+01:00", timeZone: "Europe/Berlin" }
+  });
+  assert.equal(endZone.timeZone, "Europe/Berlin");
+});
+
+test("malformed clock values never throw and garbage is not converted", () => {
+  // 31 February is not a date: it is not treated as a real timestamp.
+  const impossible = eventTimes({
+    start: { dateTime: "2026-02-31T10:00:00+01:00", timeZone: "Europe/Berlin" }
+  });
+  assert.equal(impossible.allDay, false);
+
+  // Not a timestamp at all: kept as short plain text, as before.
+  const junk = eventTimes({ start: { dateTime: "not a real date" } });
+  assert.equal(junk.start, "not a real date");
+
+  // A clock with impossible minutes is not accepted as an offset time.
+  const badClock = eventTimes({
+    start: { dateTime: "2026-12-28T10:99:00+01:00", timeZone: "Europe/Berlin" }
+  });
+  assert.equal(badClock.allDay, false);
+  for (const value of [impossible.start, badClock.start]) {
+    assert.equal(typeof value, "string");
+    assert.ok(String(value).length <= 60, `too long: ${value}`);
+  }
+
+  // String start/end values keep their own offset too.
+  const strings = eventTimes({
+    start: "2026-12-28T10:00:00+01:00",
+    end: "2026-12-28T11:00:00+01:00"
+  });
+  assert.equal(strings.start, "2026-12-28T10:00:00+01:00");
+  assert.equal(strings.end, "2026-12-28T11:00:00+01:00");
+  assert.equal(strings.allDay, false);
+  assert.equal(strings.timeZone, "");
 });
 
 test("a Calendar list action keeps only calendar names, IDs and time zones", async () => {

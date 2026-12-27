@@ -203,9 +203,13 @@ projector does not know returns a short safe note, never raw provider data.
 This is the privacy boundary; the system prompt is not.
 
 The Google Calendar projector returns, per event, the event ID (so a later
-read can ask for that exact event), title, start and end time, an all-day
-flag, location, organizer display name, attendee display names and an
-attendee count. One event read also gets a plain-text description of at most
+read can ask for that exact event), title, start and end time, the event's
+time zone, an all-day flag, location, organizer display name, attendee
+display names and an attendee count. Timed events keep the wall-clock time
+and UTC offset Google sent (a 10:00 Europe/Berlin event stays
+`2026-12-28T10:00:00+01:00`), and a UTC instant with a named zone is shown in
+that zone with its offset; all-day events stay plain dates such as
+`2026-12-31` with no time zone. One event read also gets a plain-text description of at most
 1,000 characters. Calendar lists return calendar ID, display name, a primary
 flag and time zone. The account read returns a display name and time zone
 only. HTML, e-mail addresses in titles, places and descriptions, raw links,

@@ -376,31 +376,229 @@ function attendeeNames(list: unknown): string[] {
   return names;
 }
 
+/** One event time: display text, all-day flag and the event's time zone. */
+export type ProjectedEventTime = {
+  text: string;
+  allDay: boolean;
+  timeZone: string;
+};
+
+/** A plain calendar date such as "2026-12-27". */
+const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** An ISO 8601 timestamp: date, time and an optional offset or "Z". */
+const TIMED_STAMP =
+  /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?\s*(Z|[+-]\d{2}:?\d{2})?$/i;
+
+/** An IANA time zone name such as "Europe/Berlin" or "UTC". */
+const ZONE_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
+
+/**
+ * An IANA time zone name when it looks like one, otherwise "".
+ *
+ * Time zone names are short identifiers; anything else is dropped rather than
+ * passed to the model.
+ */
+function safeTimeZone(value: unknown): string {
+  const zone = asText(value).trim();
+  if (!zone || zone.length > MAX_PROJECTED_TIME) return "";
+  return ZONE_NAME.test(zone) ? zone : "";
+}
+
+/** True when the zone is absent or means plain UTC. */
+function isUtcZone(zone: string): boolean {
+  return !zone || /^(?:UTC|GMT|Zulu|Etc\/UTC|Etc\/GMT)$/i.test(zone);
+}
+
+/** True when the date and clock parts are a real calendar moment. */
+function validWallTime(
+  date: string,
+  hour: string,
+  minute: string,
+  second: string
+): boolean {
+  if (!PLAIN_DATE.test(date)) return false;
+  const [year, month, day] = date.split("-").map(Number);
+  const h = Number(hour);
+  const m = Number(minute);
+  const s = Number(second);
+  if (
+    year === undefined ||
+    month === undefined ||
+    day === undefined ||
+    !Number.isFinite(h) ||
+    !Number.isFinite(m) ||
+    !Number.isFinite(s) ||
+    h > 23 ||
+    m > 59 ||
+    s > 59
+  ) {
+    return false;
+  }
+  const check = new Date(Date.UTC(year, month - 1, day));
+  return (
+    check.getUTCFullYear() === year &&
+    check.getUTCMonth() === month - 1 &&
+    check.getUTCDate() === day
+  );
+}
+
+/** Normalise "Z", "+0100" or "+01:00" to "Z" or "+01:00"; "" when unusable. */
+function normalizedOffset(raw: string | undefined): string {
+  if (!raw) return "";
+  if (raw === "Z" || raw === "z") return "Z";
+  const match = /^([+-])(\d{2}):?(\d{2})$/.exec(raw);
+  if (!match) return "";
+  const hours = Number(match[2]);
+  const minutes = Number(match[3]);
+  if (hours > 23 || minutes > 59) return "";
+  return `${match[1]}${match[2]}:${match[3]}`;
+}
+
+/**
+ * The wall-clock time and UTC offset of one instant in an IANA time zone.
+ *
+ * Used when Google sends a UTC timestamp ("…Z") and names the zone separately
+ * (for example "Europe/Berlin"). Returns null when the zone is unknown to the
+ * runtime, so the caller can keep the original instant.
+ */
+function localTimeInZone(
+  millis: number,
+  zone: string
+): { date: string; time: string; offset: string } | null {
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23"
+    }).formatToParts(new Date(millis));
+    const part = (type: Intl.DateTimeFormatPartTypes) =>
+      parts.find((entry) => entry.type === type)?.value ?? "";
+    const year = part("year");
+    const month = part("month");
+    const day = part("day");
+    const hour = part("hour") === "24" ? "00" : part("hour");
+    const minute = part("minute");
+    const second = part("second");
+    if (
+      !/^\d{4}$/.test(year) ||
+      !/^\d{2}$/.test(month) ||
+      !/^\d{2}$/.test(day) ||
+      !/^\d{2}$/.test(hour) ||
+      !/^\d{2}$/.test(minute) ||
+      !/^\d{2}$/.test(second)
+    ) {
+      return null;
+    }
+    const date = `${year}-${month}-${day}`;
+    if (!validWallTime(date, hour, minute, second)) return null;
+    const wallAsUtc = Date.UTC(
+      Number(year),
+      Number(month) - 1,
+      Number(day),
+      Number(hour),
+      Number(minute),
+      Number(second)
+    );
+    const wholeSeconds = Math.floor(millis / 1000) * 1000;
+    const diffMinutes = Math.round((wallAsUtc - wholeSeconds) / 60000);
+    // Real zones range from -12:00 to +14:00.
+    if (Math.abs(diffMinutes) > 18 * 60) return null;
+    const sign = diffMinutes < 0 ? "-" : "+";
+    const abs = Math.abs(diffMinutes);
+    const offset = `${sign}${String(Math.floor(abs / 60)).padStart(2, "0")}:${String(abs % 60).padStart(2, "0")}`;
+    return { date, time: `${hour}:${minute}:${second}`, offset };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Format one timed event value.
+ *
+ * The event's own wall-clock time and UTC offset are kept exactly as Google
+ * sent them ("2026-12-28T10:00:00+01:00" stays 10:00 at +01:00, not 09:00Z).
+ * When Google sends a UTC instant ("…Z") and names the zone separately, the
+ * instant is shown in that zone with its offset. Anything that is not a plain
+ * ISO 8601 timestamp falls back to a validated UTC instant.
+ */
+function timedText(raw: string, zone: string): string {
+  const match = TIMED_STAMP.exec(raw);
+  if (match) {
+    const date = match[1] ?? "";
+    const hour = match[2] ?? "";
+    const minute = match[3] ?? "";
+    const second = match[4] ?? "00";
+    const millis = (match[5] ?? "").slice(0, 3);
+    const fraction = millis ? `.${millis}` : "";
+    const offset = normalizedOffset(match[6]);
+    if (validWallTime(date, hour, minute, second)) {
+      const wall = `${date}T${hour}:${minute}:${second}${fraction}`;
+      if (!offset) return clipText(wall, MAX_PROJECTED_TIME);
+      if (offset === "Z" && !isUtcZone(zone)) {
+        const parsed = Date.parse(`${wall}Z`);
+        if (!Number.isNaN(parsed)) {
+          const local = localTimeInZone(parsed, zone);
+          if (local) {
+            return clipText(
+              `${local.date}T${local.time}${fraction}${local.offset}`,
+              MAX_PROJECTED_TIME
+            );
+          }
+        }
+      }
+      return clipText(`${wall}${offset}`, MAX_PROJECTED_TIME);
+    }
+  }
+  const parsed = new Date(raw);
+  if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
+  return clipText(raw, MAX_PROJECTED_TIME);
+}
+
 /**
  * Read one event time.
  *
  * An all-day event carries a plain date such as "2026-12-27"; it is kept as
- * that date. A timed event carries a timestamp and becomes a short ISO string.
+ * that date, with no time zone. A timed event keeps its own wall-clock time
+ * and UTC offset (or the offset of its named IANA time zone), and the zone
+ * name is returned separately so the answer can name it.
  */
-function eventTime(value: unknown): { text: string; allDay: boolean } {
+function eventTime(value: unknown): ProjectedEventTime {
   if (typeof value === "string") {
     const raw = value.trim();
-    if (!raw) return { text: "", allDay: false };
-    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-      return { text: clipText(raw, MAX_PROJECTED_TIME), allDay: true };
+    if (!raw) return { text: "", allDay: false, timeZone: "" };
+    if (PLAIN_DATE.test(raw)) {
+      return {
+        text: clipText(raw, MAX_PROJECTED_TIME),
+        allDay: true,
+        timeZone: ""
+      };
     }
-    return { text: shortDate(raw), allDay: false };
+    return { text: timedText(raw, ""), allDay: false, timeZone: "" };
   }
   const record = asRecord(value);
-  if (!record) return { text: "", allDay: false };
+  if (!record) return { text: "", allDay: false, timeZone: "" };
+  const zone = safeTimeZone(pick(record, ["timeZone", "time_zone"]));
   const dateTime = asText(pick(record, ["dateTime", "date_time"])).trim();
-  if (dateTime) return { text: shortDate(dateTime), allDay: false };
-  const date = asText(pick(record, ["date"])).trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    return { text: date, allDay: true };
+  if (dateTime) {
+    return { text: timedText(dateTime, zone), allDay: false, timeZone: zone };
   }
-  if (date) return { text: clipText(date, MAX_PROJECTED_TIME), allDay: false };
-  return { text: "", allDay: false };
+  const date = asText(pick(record, ["date"])).trim();
+  if (PLAIN_DATE.test(date)) {
+    return { text: date, allDay: true, timeZone: "" };
+  }
+  if (date)
+    return {
+      text: clipText(date, MAX_PROJECTED_TIME),
+      allDay: false,
+      timeZone: ""
+    };
+  return { text: "", allDay: false, timeZone: "" };
 }
 
 /** True when a record looks like one Calendar event. */
@@ -505,7 +703,9 @@ function calendarProfile(data: unknown): UnknownRecord | null {
  * message ID in Gmail. Recurrence rules, recurringEventId, etags, iCalUID,
  * htmlLink, hangoutLink, conference data, reminders, attachments, color IDs,
  * visibility, creator and attendee addresses never pass. Attendees become a
- * count plus display names (never addresses or response status).
+ * count plus display names (never addresses or response status). Times keep
+ * the event's own UTC offset and a safe time zone name so the answer can give
+ * the right local time.
  */
 function eventSummary(row: unknown, withDescription: boolean): UnknownRecord {
   const record = asRecord(row) ?? {};
@@ -523,6 +723,7 @@ function eventSummary(row: unknown, withDescription: boolean): UnknownRecord {
     ),
     start: start.text,
     end: end.text,
+    timeZone: start.timeZone || end.timeZone,
     allDay: start.allDay,
     location: calendarClip(
       pick(record, ["location"]),
