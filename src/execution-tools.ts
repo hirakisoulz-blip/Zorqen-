@@ -128,7 +128,11 @@ function hintFor(code: string): string | undefined {
     case "invalid_arguments":
       return "Read the schema with getAppToolSchemas and pass only the fields it lists.";
     case "schema_unavailable":
-      return "Read the schema again with getAppToolSchemas, then retry once.";
+      return "Do not retry this app action in the same request. Explain that its inputs could not be checked.";
+    case "connection_check_failed":
+      return "No app action was run because the connection could not be verified. Do not retry automatically.";
+    case "action_failed":
+      return "The action outcome could not be confirmed. Tell the user to check the app before attempting it again.";
     case "not_connected":
       return "Tell the user to connect the app in the Apps tab. Do not retry.";
     case "rate_limited":
