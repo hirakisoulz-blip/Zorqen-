@@ -738,6 +738,60 @@ test("a tool missing from memory is recovered by one search, then runs", async (
   assert.ok(registry.get("GMAIL_FETCH_EMAILS"));
 });
 
+test("an approved Gmail draft action is recovered after the registry is empty", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [DRAFT_TOOL],
+    accounts: [ACCOUNT],
+    executeResult: {
+      data: {
+        response_data: {
+          id: "private_recovered_draft_id",
+          message: { id: "private_recovered_message_id" }
+        }
+      }
+    }
+  });
+  // A new or hibernated Durable Object can resume approval with an empty
+  // in-memory discovery registry. Recovery must still be limited to the
+  // exact draft action; the normal policy and argument checks run afterwards.
+  const registry = new DiscoveryRegistry("user_one");
+  assert.equal(registry.size, 0);
+
+  const result = await runAppTool(
+    depsFor(client, registry),
+    "GMAIL_CREATE_EMAIL_DRAFT",
+    {
+      recipient_email: "person@example.com",
+      subject: "Recovered approved draft",
+      body: "This is a plain-text draft.",
+      is_html: false
+    }
+  );
+
+  assert.deepEqual(result.data, { draftCreated: true });
+  assert.equal(calls.search.length, 1);
+  assert.equal(calls.execute.length, 1);
+  assert.equal(calls.execute[0]?.toolSlug, "GMAIL_CREATE_EMAIL_DRAFT");
+  const executionConfig = calls.create.at(-1)?.config as {
+    toolkits?: string[];
+    tools?: Record<string, { enable?: string[] }>;
+    sandbox?: { enable?: boolean };
+    manageConnections?: { enable?: boolean; waitForConnections?: boolean };
+    tags?: { disable?: string[] };
+  };
+  assert.deepEqual(executionConfig.toolkits, ["gmail"]);
+  assert.deepEqual(executionConfig.tools?.gmail?.enable, [
+    "GMAIL_CREATE_EMAIL_DRAFT"
+  ]);
+  assert.deepEqual(executionConfig.sandbox, { enable: false });
+  assert.deepEqual(executionConfig.manageConnections, {
+    enable: true,
+    waitForConnections: false
+  });
+  assert.equal(executionConfig.tags, undefined);
+  assert.ok(registry.get("GMAIL_CREATE_EMAIL_DRAFT"));
+});
+
 test("recovery also repairs a schema that search only referenced", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [

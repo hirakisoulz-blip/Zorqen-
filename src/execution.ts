@@ -579,9 +579,12 @@ export async function runAppTool(
   let entry: DiscoveredTool | undefined = deps.registry.get(toolSlug);
   if (!entry) {
     // The agent's memory is empty after hibernation or on a new instance.
-    // One bounded, user-scoped search may find the tool again. A write or
-    // unknown slug is refused here, before any provider request or budget.
-    if (!isReadActionAnywhere(toolSlug)) throw notAllowed();
+    // One bounded, user-scoped search may recover a read action or the one
+    // exact approval-gated Gmail draft action. Other writes and unknown slugs
+    // are refused before any provider request or budget.
+    const mayRecoverRead = isReadActionAnywhere(toolSlug);
+    const mayRecoverDraft = isApprovalGatedTool("gmail", toolSlug);
+    if (!mayRecoverRead && !mayRecoverDraft) throw notAllowed();
     budgetTaken = true;
     if (!deps.limiter.tryTake()) throw rateLimited();
     let searches = 0;
