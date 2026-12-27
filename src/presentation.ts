@@ -241,6 +241,11 @@ export function progressMessage(
 
   const name = appName(slug);
   const cleanSlug = typeof slug === "string" ? slug : "";
+  if (cleanSlug === "GMAIL_CREATE_EMAIL_DRAFT") {
+    if (phase === "running") return "Saving your email draft…";
+    if (phase === "done") return "Saved your email draft";
+    return "Could not save your email draft";
+  }
   if (name === "GitHub") {
     const github = GITHUB_PROGRESS.find((entry) => entry.match.test(cleanSlug));
     if (github) return github[phase];
@@ -296,6 +301,9 @@ export function approvalDetail(tool: string, input: unknown): string | null {
       ? `Schedule: ${clipPlain(description, 120)}`
       : "Schedule a reminder";
   }
+  if (tool === "runAppTool" && record.toolSlug === "GMAIL_CREATE_EMAIL_DRAFT") {
+    return "Create a Gmail draft";
+  }
   return null;
 }
 
@@ -315,6 +323,9 @@ export function actionTitle(tool: string, slug: unknown): string {
     )
       ? "Change something"
       : "Read information";
+  if (cleanSlug === "GMAIL_CREATE_EMAIL_DRAFT") {
+    return "Create a draft in Gmail";
+  }
   if (name) return `${verb} in ${name}`;
   if (tool === "runAppTool") return "Review this action";
   return "Review this request";
@@ -332,7 +343,7 @@ export function friendlyError(code: unknown): string {
     case "not_connected":
       return "That app is not connected to your account. Connect it in the Apps tab, then ask me again.";
     case "not_allowed_action":
-      return "I'm not able to do that. I can only read information for you.";
+      return "I'm not able to make that change. Only specifically approved actions are available.";
     case "rate_limited":
       return "That was a lot of requests at once. Please wait a minute, then ask me again.";
     case "discovery_failed":
@@ -474,6 +485,12 @@ export function answerFallback(output: unknown): string {
     record = nestedRecord;
   }
 
+  if (record.draftCreated === true) {
+    return "Your email draft was saved in Gmail.";
+  }
+  if (record.draftCreated === false) {
+    return "I couldn't confirm that your email draft was saved.";
+  }
   if (Array.isArray(record.messages)) {
     const count = record.messages.length;
     if (count === 0) return "I couldn't find any emails that match.";

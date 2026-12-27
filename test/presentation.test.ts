@@ -129,6 +129,14 @@ test("approval cards describe the action in plain words", () => {
     approvalDetail("runAppTool", { toolSlug: "GMAIL_FETCH_EMAILS" }),
     null
   );
+  assert.equal(
+    approvalDetail("runAppTool", { toolSlug: "GMAIL_CREATE_EMAIL_DRAFT" }),
+    "Create a Gmail draft"
+  );
+  assert.equal(
+    actionTitle("runAppTool", "GMAIL_CREATE_EMAIL_DRAFT"),
+    "Create a draft in Gmail"
+  );
 });
 
 test("wrapped app results are unwrapped and never fall back to a generic completion", () => {
@@ -195,6 +203,65 @@ test("list answers use singular wording for one result and plural for more", () 
       text
     );
   }
+});
+
+test("Gmail draft results hide provider identifiers", () => {
+  const raw = {
+    response_data: {
+      id: "private_draft_id",
+      message: { id: "private_message_id", labelIds: ["DRAFT"] }
+    }
+  };
+  const projected = projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", raw);
+  assert.deepEqual(projected, { draftCreated: true });
+  assert.equal(JSON.stringify(projected).includes("private_draft_id"), false);
+  assert.equal(JSON.stringify(projected).includes("private_message_id"), false);
+  assert.deepEqual(projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", {}), {
+    draftCreated: false
+  });
+  assert.deepEqual(
+    projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", {
+      error: { message: "provider failure" },
+      data: { response_data: { id: "partial_draft_id" } }
+    }),
+    { draftCreated: false }
+  );
+  assert.deepEqual(
+    projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", {
+      successful: false,
+      data: { response_data: { id: "partial_draft_id" } }
+    }),
+    { draftCreated: false }
+  );
+  assert.deepEqual(
+    projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", {
+      data: {
+        response_data: {
+          id: "partial_draft_id",
+          error: { message: "nested provider failure" }
+        }
+      }
+    }),
+    { draftCreated: false }
+  );
+  assert.deepEqual(
+    projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", {
+      data: {
+        response_data: {
+          id: "partial_draft_id",
+          successful: false
+        }
+      }
+    }),
+    { draftCreated: false }
+  );
+  assert.deepEqual(
+    projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", {
+      successfull: true,
+      error: null
+    }),
+    { draftCreated: true }
+  );
 });
 
 test("GitHub results through the app result envelope give useful text", () => {
@@ -469,7 +536,9 @@ test("approval and execution policy remain intact", () => {
     assert.equal(reads.includes(write), false, write);
   }
   const prompt = executionSystemPrompt({ COMPOSIO_TOOLKITS: "gmail" });
-  assert.ok(prompt.includes("Only approved read actions can run"));
+  assert.ok(prompt.includes("Approved read actions can run normally"));
+  assert.ok(prompt.includes("GMAIL_CREATE_EMAIL_DRAFT"));
+  assert.ok(prompt.includes("Never send an email."));
   assert.ok(prompt.includes("Never paste raw JSON"));
   assert.ok(prompt.includes("count 0"));
   // Approval cards still name the action in plain words.
@@ -480,6 +549,14 @@ test("approval and execution policy remain intact", () => {
   assert.equal(
     actionTitle("runAppTool", "GMAIL_FETCH_EMAILS"),
     "Read information in Gmail"
+  );
+  assert.equal(
+    progressMessage("runAppTool", "GMAIL_CREATE_EMAIL_DRAFT", "running"),
+    "Saving your email draft…"
+  );
+  assert.equal(
+    progressMessage("runAppTool", "GMAIL_CREATE_EMAIL_DRAFT", "done"),
+    "Saved your email draft"
   );
 });
 

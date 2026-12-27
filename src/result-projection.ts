@@ -271,6 +271,37 @@ export function projectGmailResult(toolSlug: string, data: unknown): unknown {
       return { ...messageSummary(row), body: bodyOf(row) };
     }
 
+    if (toolSlug === "GMAIL_CREATE_EMAIL_DRAFT") {
+      const record = asRecord(data);
+      const nested = asRecord(record?.data) ?? record;
+      const response =
+        asRecord(pick(nested, ["response_data", "responseData"])) ?? nested;
+      const draftId = pick(response, ["id", "draftId", "draft_id"]);
+      // Composio may put status and error fields inside response_data.
+      // Inspect every known wrapper before trusting a returned draft ID.
+      const responseLayers = [record, nested, response].filter(
+        (layer): layer is UnknownRecord => layer !== null
+      );
+      const hasError = responseLayers.some((layer) => {
+        const error = pick(layer, ["error"]);
+        return error !== undefined && error !== null;
+      });
+      const explicitFailure = responseLayers.some(
+        (layer) =>
+          pick(layer, ["successful", "success", "successfull"]) === false
+      );
+      const successful = responseLayers.some(
+        (layer) =>
+          pick(layer, ["successful", "success", "successfull"]) === true
+      );
+      return {
+        draftCreated:
+          !hasError &&
+          !explicitFailure &&
+          (successful || (typeof draftId === "string" && draftId.length > 0))
+      };
+    }
+
     if (toolSlug === "GMAIL_GET_PROFILE") {
       const record = asRecord(data);
       const nested = asRecord(record?.data) ?? record;

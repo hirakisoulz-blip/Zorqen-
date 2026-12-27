@@ -13,9 +13,9 @@
 // - The toolkit is read from the discovery registry entry for the exact slug,
 //   then checked against the server allowlist and the policy table. A model
 //   value never picks an app.
-// - Discovery does not grant permission. The policy profile must list the
-//   action, and this stage runs only `read` actions. `write` and `destructive`
-//   actions have no path until a separate approval design exists.
+// - Discovery does not grant permission. Read actions run normally; the
+//   single Gmail draft write action is available only through the chat's
+//   explicit approval gate. All other writes and destructive actions are refused.
 // - The session is narrowed twice: to the one toolkit and to the exact action
 //   names that toolkit's policy allows. The provider enforces both lists.
 // - Only `session.execute()` runs a tool. There is no `executeMeta`, no
@@ -50,8 +50,8 @@ import {
 } from "./discovery";
 import {
   classifyTool,
-  executableToolSlugs,
   isReadActionAnywhere,
+  isApprovalGatedTool,
   projectToolResult
 } from "./tool-policy";
 
@@ -142,7 +142,7 @@ const FORBIDDEN_ARGUMENT_KEYS = new Set([
 function notAllowed(): ComposioSetupError {
   return new ComposioSetupError(
     "not_allowed_action",
-    "That app action is not approved to run right now. Only read actions that the server policy lists can run."
+    "That app action is not approved to run right now."
   );
 }
 
@@ -609,11 +609,15 @@ export async function runAppTool(
   // 4. The registry toolkit must be on the owner's server allowlist.
   if (!toolkits.includes(toolkit)) throw notAllowed();
 
-  // 5. Permission comes from policy, never from discovery. The profile must
-  //    list this exact action under this exact toolkit and mark it read-only.
-  if (classifyTool(toolkit, toolSlug) !== "read") throw notAllowed();
-  const allowedTools = executableToolSlugs(toolkit);
-  if (!allowedTools.includes(toolSlug)) throw notAllowed();
+  // 5. Permission comes from policy, never from discovery. Reads are allowed
+  //    normally. Only the exact Gmail draft action is an approved write; the
+  //    AI SDK requires explicit user approval before this tool's execute runs.
+  const toolKind = classifyTool(toolkit, toolSlug);
+  const approvalGatedWrite = isApprovalGatedTool(toolkit, toolSlug);
+  if (toolKind !== "read" && !approvalGatedWrite) throw notAllowed();
+  // The provider session is narrowed to this one exact action, not the full
+  // toolkit allowlist. This prevents a draft session from exposing send tools.
+  const allowedTools = [toolSlug];
 
   // 6. Best-effort limit. A refused action never uses up the user's budget.
   //    A call that already paid for a recovery search does not pay twice.
@@ -641,6 +645,24 @@ export async function runAppTool(
 
   // 8. Arguments must fit the discovered schema and the hard limits.
   const args = validateToolArguments(entry.inputSchema, toolArguments);
+  // Stage 3I creates plain-text drafts only. HTML is not needed for this
+  // workflow and would make the approval preview harder to inspect reliably.
+  if (approvalGatedWrite) {
+    const recipient = args.recipient_email;
+    const subject = args.subject;
+    const body = args.body;
+    if (
+      typeof recipient !== "string" ||
+      !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(recipient.trim()) ||
+      typeof subject !== "string" ||
+      !subject.trim() ||
+      typeof body !== "string" ||
+      !body.trim() ||
+      args.is_html !== false
+    ) {
+      throw badArguments();
+    }
+  }
 
   // 9. A user-scoped session, narrowed to one toolkit and to the exact action
   //    names that toolkit's policy allows.
@@ -653,7 +675,9 @@ export async function runAppTool(
       {
         toolkits: [toolkit],
         tools: { [toolkit]: { enable: allowedTools } },
-        blockWriteHints: true
+        // Read sessions disable all write hints. The draft session exposes
+        // only GMAIL_CREATE_EMAIL_DRAFT, so createHint may remain enabled.
+        blockWriteHints: toolKind === "read"
       }
     );
     session = created.session;

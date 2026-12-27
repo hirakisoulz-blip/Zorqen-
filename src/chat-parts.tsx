@@ -147,6 +147,26 @@ export function ApprovalCard({
   const tool = getToolName(part);
   const slug = slugFromInput(part.input);
   const detail = approvalDetail(tool, part.input);
+  const inputRecord =
+    part.input && typeof part.input === "object" && !Array.isArray(part.input)
+      ? (part.input as Record<string, unknown>)
+      : {};
+  const rawDraftArguments = inputRecord.arguments;
+  const draftArguments =
+    slug === "GMAIL_CREATE_EMAIL_DRAFT" &&
+    rawDraftArguments &&
+    typeof rawDraftArguments === "object" &&
+    !Array.isArray(rawDraftArguments)
+      ? (rawDraftArguments as Record<string, unknown>)
+      : null;
+  const draftRecipient =
+    typeof draftArguments?.recipient_email === "string"
+      ? draftArguments.recipient_email
+      : "";
+  const draftSubject =
+    typeof draftArguments?.subject === "string" ? draftArguments.subject : "";
+  const draftBody =
+    typeof draftArguments?.body === "string" ? draftArguments.body : "";
 
   return (
     <div className="flex justify-start">
@@ -157,7 +177,30 @@ export function ApprovalCard({
             Approval needed: {actionTitle(tool, slug)}
           </Text>
         </div>
-        {detail ? (
+        {draftArguments ? (
+          <div className="space-y-3 mb-3 rounded-lg bg-kumo-elevated p-3">
+            <div className="space-y-1">
+              <Text size="xs" variant="secondary">
+                To
+              </Text>
+              <Text size="sm">{draftRecipient || "Missing recipient"}</Text>
+            </div>
+            <div className="space-y-1">
+              <Text size="xs" variant="secondary">
+                Subject
+              </Text>
+              <Text size="sm">{draftSubject || "Missing subject"}</Text>
+            </div>
+            <div className="space-y-1">
+              <Text size="xs" variant="secondary">
+                Message
+              </Text>
+              <div className="max-h-52 overflow-y-auto whitespace-pre-wrap break-words text-sm text-kumo-default">
+                {draftBody || "Missing message body"}
+              </div>
+            </div>
+          </div>
+        ) : detail ? (
           <Text size="sm">
             <span className="font-mono">{detail}</span>
           </Text>

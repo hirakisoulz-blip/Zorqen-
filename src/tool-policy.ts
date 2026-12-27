@@ -9,9 +9,9 @@
 //   browser, the model or provider data.
 // - Every action is classified as `read`, `write` or `destructive`. An action
 //   that is not listed is unknown and is refused.
-// - Only `read` actions can run in this stage. `write` and `destructive`
-//   actions are listed so the policy is honest about risk, but they need a
-//   separate approval design before they can be enabled.
+// - Read actions run normally. The single Gmail draft action is the only
+//   write exception and must pass the chat's explicit approval gate.
+// - All other write and destructive actions remain blocked.
 // - Adding an app means adding a profile here and its tests. The execution
 //   core does not change.
 // - The profile may name a result projector. Projection is the privacy
@@ -51,9 +51,9 @@ export interface ToolkitPolicy {
 /**
  * Gmail: the first approved profile.
  *
- * The four read actions are the only Gmail actions that can run. Every other
- * listed action changes the mailbox, so it stays off until an approval design
- * exists.
+ * Four read actions run normally. Creating a draft is the sole write action
+ * enabled by Stage 3I and is guarded by the AI SDK approval flow. Sending,
+ * replying, forwarding and all other mailbox changes remain disabled.
  */
 const GMAIL_POLICY: ToolkitPolicy = {
   toolkit: "gmail",
@@ -66,10 +66,11 @@ const GMAIL_POLICY: ToolkitPolicy = {
     GMAIL_GET_PROFILE: "read",
     GMAIL_LIST_LABELS: "read",
 
-    // Write-capable. Not enabled.
+    // Other write-capable actions remain disabled.
     GMAIL_SEND_EMAIL: "write",
     GMAIL_REPLY_TO_THREAD: "write",
     GMAIL_FORWARD_EMAIL: "write",
+    // Sole Stage 3I write exception; the chat approval gate is mandatory.
     GMAIL_CREATE_EMAIL_DRAFT: "write",
     GMAIL_SEND_DRAFT: "write",
     GMAIL_ADD_LABEL_TO_EMAIL: "write",
@@ -235,6 +236,16 @@ export function executableToolSlugs(
   return Object.entries(policy.tools)
     .filter(([, kind]) => kind === "read")
     .map(([slug]) => slug);
+}
+
+/**
+ * True only for the one write action that requires explicit user approval.
+ *
+ * This is deliberately exact: discovery cannot add another write action,
+ * and the send/reply/forward actions remain blocked.
+ */
+export function isApprovalGatedTool(toolkit: string, slug: string): boolean {
+  return toolkit === "gmail" && slug === "GMAIL_CREATE_EMAIL_DRAFT";
 }
 
 /**
