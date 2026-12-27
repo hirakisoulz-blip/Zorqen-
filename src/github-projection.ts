@@ -31,6 +31,13 @@ function text(value: unknown, limit = 240): string {
   return `${(space > limit / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
+function safeContent(value: unknown, limit = 1200): string {
+  return text(value, limit)
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/g, "[email removed]")
+    .replace(/https?:\\/\\/api\\.github\\.com\\/[^\\s)]+/gi, "[link removed]")
+    .replace(/(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, "[credential removed]");
+}
+
 function number(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
@@ -122,7 +129,7 @@ function issue(row: unknown): RecordValue {
     number: number(get(row, "number")),
     title: text(get(row, "title"), 200),
     state: text(get(row, "state"), 30),
-    body: text(get(row, "body"), 1200),
+    body: safeContent(get(row, "body"), 1200),
     labels: labels(get(row, "labels")),
     assignees: names(get(row, "assignees")),
     author: login(get(row, "user", "author")),
@@ -143,7 +150,7 @@ function pullRequest(row: unknown): RecordValue {
     state: text(get(row, "state"), 30),
     draft: bool(get(row, "draft")),
     merged: bool(get(row, "merged")),
-    body: text(get(row, "body"), 1200),
+    body: safeContent(get(row, "body"), 1200),
     baseBranch: text(get(base, "ref") ?? get(row, "base_branch", "baseBranch"), 100),
     headBranch: text(get(head, "ref") ?? get(row, "head_branch", "headBranch"), 100),
     author: login(get(row, "user", "author")),
@@ -166,7 +173,7 @@ function commit(row: unknown): RecordValue {
   const stats = get(row, "stats");
   return {
     sha: text(get(row, "sha"), 64),
-    message: text(get(get(commitData, "message") === undefined ? commitData : { message: get(commitData, "message") }, "message"), 500),
+    message: safeContent(get(commitData, "message"), 500),
     author: text(get(author, "name") ?? login(user), 100),
     date: text(get(author, "date"), 40),
     url: text(get(row, "html_url", "htmlUrl"), 300),
