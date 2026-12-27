@@ -51,9 +51,9 @@ export interface ToolkitPolicy {
 /**
  * Gmail: the first approved profile.
  *
- * The four read actions are the only Gmail actions that can run. Every other
- * listed action changes the mailbox, so it stays off until an approval design
- * exists.
+ * Four read actions run normally. Creating a draft is the sole write action
+ * enabled by Stage 3I and is guarded by the AI SDK approval flow. Sending,
+ * replying, forwarding and all other mailbox changes remain disabled.
  */
 const GMAIL_POLICY: ToolkitPolicy = {
   toolkit: "gmail",
@@ -235,6 +235,19 @@ export function executableToolSlugs(
   return Object.entries(policy.tools)
     .filter(([, kind]) => kind === "read")
     .map(([slug]) => slug);
+}
+
+/**
+ * True only for the one write action that requires explicit user approval.
+ *
+ * This is deliberately exact: discovery cannot add another write action,
+ * and the send/reply/forward actions remain blocked.
+ */
+export function isApprovalGatedTool(
+  toolkit: string,
+  slug: string
+): boolean {
+  return toolkit === "gmail" && slug === "GMAIL_CREATE_EMAIL_DRAFT";
 }
 
 /**
