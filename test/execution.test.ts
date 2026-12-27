@@ -376,7 +376,7 @@ test("the session is narrowed by toolkit and policy, with no proxy", async () =>
     proxyExecute?: unknown;
   };
   assert.deepEqual(config.toolkits, ["gmail"]);
-  assert.deepEqual(config.tools?.gmail?.enable, executableToolSlugs("gmail"));
+  assert.deepEqual(config.tools?.gmail?.enable, ["GMAIL_FETCH_EMAILS"]);
   assert.ok(config.tags?.disable?.includes("destructiveHint"));
   assert.ok(config.tags?.disable?.includes("createHint"));
   assert.ok(config.tags?.disable?.includes("updateHint"));
