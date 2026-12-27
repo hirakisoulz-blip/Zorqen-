@@ -376,15 +376,21 @@ export function answerFallback(output: unknown): string {
   // before formatting so every connected app can reach its actual result.
   let record = output as Record<string, unknown>;
   for (let depth = 0; depth < 4; depth++) {
-    const nested =
-      record.data && typeof record.data === "object" && !Array.isArray(record.data)
-        ? record.data
-        : record.result &&
-            typeof record.result === "object" &&
-            !Array.isArray(record.result)
-          ? record.result
-          : null;
-    if (!nested) break;
+    let nested: unknown = record.data;
+    if (
+      !nested ||
+      typeof nested !== "object" ||
+      Array.isArray(nested)
+    ) {
+      nested = record.result;
+    }
+    if (
+      !nested ||
+      typeof nested !== "object" ||
+      Array.isArray(nested)
+    ) {
+      break;
+    }
     const nestedRecord = nested as Record<string, unknown>;
     const nestedFailure = failureMessage(nestedRecord);
     if (nestedFailure) return nestedFailure;
