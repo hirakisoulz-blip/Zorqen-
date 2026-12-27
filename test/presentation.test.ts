@@ -130,7 +130,9 @@ test("approval cards describe the action in plain words", () => {
   );
 });
 
-test("wrapped app results are unwrapped and never fall back to a generic completion", () => {
+test(
+  "wrapped app results are unwrapped and never fall back to a generic completion",
+  () => {
   const wrapped = {
     untrustedData: true,
     note: "External result",
@@ -156,8 +158,9 @@ test("wrapped app results are unwrapped and never fall back to a generic complet
   assert.equal(
     answerFallback({ unexpected: "shape" }),
     "The action completed, but I couldn't format its result yet. Ask me for a specific field or list."
-  );
-});
+    );
+  }
+);
 
 test("a successful Gmail search produces a natural-language answer", () => {
   const projected = projectGmailResult("GMAIL_FETCH_EMAILS", {
