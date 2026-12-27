@@ -106,10 +106,11 @@ export class ChatAgent extends AIChatAgent<Env> {
   }
 
   /**
-   * The one read-only Gmail execution tool, or an empty set.
+   * The one policy-approved app execution tool, or an empty set.
    *
    * It shares the discovery registry, so only a tool this user already found
-   * can run. The identity is the same server-derived value as discovery.
+   * can run. The identity is the same server-derived value as discovery. The
+   * server policy table decides which apps and actions can run.
    */
   #executionTools() {
     if (!isExecutionConfigured(this.env)) return {};
@@ -154,7 +155,7 @@ If the user asks to schedule a task, use the schedule tool to schedule the task.
         // Read-only app discovery. Two narrow wrappers, never a raw meta-tool.
         ...discoveryTools,
 
-        // Read-only Gmail execution. One narrow wrapper, four fixed actions.
+        // Policy-approved app execution. One narrow wrapper, no app in it.
         ...executionTools,
 
         // Server-side tool: runs automatically on the server

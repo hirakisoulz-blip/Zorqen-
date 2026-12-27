@@ -148,28 +148,36 @@ link passed to another person could attach that person's account to the sender.
 With the verifier, Composio holds the connection until this Worker confirms the
 signed-in user, and only that user's own account activates.
 
-### Read-only Gmail actions
+### App actions
 
-When `COMPOSIO_TOOLKITS` includes `gmail`, the chat can run four read-only Gmail
-actions for the signed-in user: search emails, read one message, read the
-profile and list labels. The list is fixed in `src/execution.ts`. Sending,
-deleting, archiving, moving, labelling, drafts and settings changes have no
-path in this stage.
+The chat has one generic execution tool, `runAppTool`. It runs only actions
+that a server-side policy profile approves. The first profile is Gmail, with
+four read actions: search emails, read one message, read the profile and list
+labels. Sending, deleting, archiving, moving, labelling, drafts and settings
+changes have no path in this stage.
 
-Each action is checked before it runs:
+Each call is checked before it runs:
 
-- the tool must be one of those four names;
-- `gmail` must still be on `COMPOSIO_TOOLKITS`;
+- the user is the verified Clerk user from the agent's own name;
 - the tool must be one this user already found with `searchAppTools`;
+- the app comes from that discovery entry, never from the model;
+- the app must be on `COMPOSIO_TOOLKITS`;
+- `src/tool-policy.ts` must list the action under that app and mark it
+  `read`. Discovery never grants permission to run a tool;
 - the arguments must fit the discovered schema, with hard size limits;
-- the Composio session is narrowed to the `gmail` toolkit and to those four
-  tool names;
-- the user must have an active Gmail connection.
+- the Composio session is narrowed to that one app and to the exact action
+  names its profile allows;
+- the user must have an active connection for that app.
 
-The user is always the verified Clerk user behind the chat. The model cannot
-name a user, account, session, toolkit or scope. Results are cut to a safe size
-and marked truncated when cut. Private mail text is not logged. The per-minute
-limit on actions is a best-effort safeguard, not a security boundary.
+`src/tool-policy.ts` classifies every listed action as `read`, `write` or
+`destructive`. Only `read` actions can run. `write` and `destructive` actions
+need a separate approval design before they can be enabled. To add Google
+Calendar, GitHub or Slack, add a policy profile and its tests; the execution
+core does not change.
+
+Results are cut to a safe size and marked truncated when cut. Private mail text
+is not logged. The per-minute limit on actions is a best-effort safeguard, not
+a security boundary.
 
 **Previews.** A preview build is a separate Worker version. Give it its own
 values, or leave it unconfigured and test with `npm run dev` and `.dev.vars`.

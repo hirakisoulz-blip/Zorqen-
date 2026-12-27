@@ -1,16 +1,23 @@
-// Server-only, read-only Gmail execution for Zorqen (Stage 3C).
+// Server-only, policy-driven app execution core for Zorqen (Stage 3C).
+//
+// One engine serves every supported app. The app is not named in this module;
+// the toolkit comes from the user's trusted discovery registry, and the
+// permission to run comes from the server-side policy table in
+// `./tool-policy`.
 //
 // Rules for this module:
 // - Identity comes only from the verified Clerk user ID that the chat agent
 //   derived from its own server-side name. Nothing here reads a body, a header
 //   or a model argument as identity. No user ID, account ID, session ID,
 //   toolkit list or execution scope is accepted from the model.
-// - Only four Gmail read-only tools can run. The list is a constant in this
-//   file, not an environment value and not provider data, so a write action has
-//   no path here at all.
-// - The session is built from the server allowlist and is narrowed twice: to
-//   the `gmail` toolkit and to the four read-only tool names. The provider
-//   enforces the same list on every session path.
+// - The toolkit is read from the discovery registry entry for the exact slug,
+//   then checked against the server allowlist and the policy table. A model
+//   value never picks an app.
+// - Discovery does not grant permission. The policy profile must list the
+//   action, and this stage runs only `read` actions. `write` and `destructive`
+//   actions have no path until a separate approval design exists.
+// - The session is narrowed twice: to the one toolkit and to the exact action
+//   names that toolkit's policy allows. The provider enforces both lists.
 // - Only `session.execute()` runs a tool. There is no `executeMeta`, no
 //   `proxyExecute`, no remote sandbox and no direct `tools.execute` call.
 // - Tool arguments are checked against the schema this user discovered, with
@@ -32,34 +39,7 @@ import {
   getFullToolSchema,
   isSafeToolSlug
 } from "./discovery";
-
-// ── The only actions that may run ─────────────────────────────────────
-
-/**
- * The complete set of Gmail actions this stage can run.
- * Each one reads data and changes nothing in the user's mailbox.
- */
-export const GMAIL_READ_ONLY_TOOLS = [
-  "GMAIL_FETCH_EMAILS",
-  "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
-  "GMAIL_GET_PROFILE",
-  "GMAIL_LIST_LABELS"
-] as const;
-
-export type GmailReadOnlyTool = (typeof GMAIL_READ_ONLY_TOOLS)[number];
-
-/** The toolkit that owns every allowed action. */
-export const READ_ONLY_TOOLKIT = "gmail";
-
-/** True only for one of the four fixed read-only Gmail tools. */
-export function isReadOnlyGmailTool(
-  value: unknown
-): value is GmailReadOnlyTool {
-  return (
-    typeof value === "string" &&
-    (GMAIL_READ_ONLY_TOOLS as readonly string[]).includes(value)
-  );
-}
+import { classifyTool, executableToolSlugs } from "./tool-policy";
 
 // ── Limits ────────────────────────────────────────────────────────────
 
@@ -406,15 +386,15 @@ export function boundToolOutput(data: unknown): {
 
 // ── Execution ─────────────────────────────────────────────────────────
 
-/** What one read-only action returned. Provider detail is already removed. */
-export interface ReadToolResult {
-  toolSlug: GmailReadOnlyTool;
-  toolkit: typeof READ_ONLY_TOOLKIT;
+/** What one executed action returned. Provider detail is already removed. */
+export interface AppToolResult {
+  toolSlug: string;
+  toolkit: string;
   data: unknown;
   truncated: boolean;
 }
 
-export interface ReadToolDeps {
+export interface AppToolDeps {
   client: ComposioClient;
   /** The verified Clerk user ID from this agent's own name. */
   clerkUserId: string;
@@ -426,77 +406,80 @@ export interface ReadToolDeps {
 }
 
 /**
- * Run one read-only Gmail action for the verified user.
+ * Run one policy-approved action for the verified user.
  *
- * The caller may choose only the tool name and its arguments, and only from
- * the fixed read-only list. Every other value is built here from the server
- * environment and the agent's own verified identity.
+ * The caller may choose only the tool name and its arguments. The app comes
+ * from the discovery registry entry, the allowlist and the policy table. Every
+ * other value is built here from the server environment and the agent's own
+ * verified identity.
  */
-export async function runReadOnlyTool(
-  deps: ReadToolDeps,
+export async function runAppTool(
+  deps: AppToolDeps,
   toolSlug: unknown,
   toolArguments: unknown
-): Promise<ReadToolResult> {
+): Promise<AppToolResult> {
   // 1. Identity is checked first, against this registry's own owner.
   deps.registry.claim(deps.clerkUserId);
   const toolkits = allowlistFromEnv(deps.env);
   composioUserId(deps.clerkUserId);
 
-  // 2. Gmail must still be on the owner's allowlist.
-  if (!toolkits.includes(READ_ONLY_TOOLKIT)) {
+  // 2. The name must look like a tool slug before it reaches a lookup.
+  if (!isSafeToolSlug(toolSlug)) throw notAllowed();
+
+  // 3. The toolkit comes from the trusted registry entry for this exact slug.
+  //    The model never names an app.
+  let entry: DiscoveredTool | undefined = deps.registry.get(toolSlug);
+  if (!entry) {
     throw new ComposioSetupError(
-      "not_allowed_action",
-      "Gmail is not enabled in Zorqen right now. Nothing was run."
+      "invalid_tool",
+      "That action is not in this user's discovered tools. Search for it again, then run it."
     );
   }
+  const toolkit = entry.toolkit;
 
-  // 3. The action must be one of the four fixed read-only tools.
-  if (!isSafeToolSlug(toolSlug) || !isReadOnlyGmailTool(toolSlug)) {
-    throw notAllowed();
-  }
+  // 4. The registry toolkit must be on the owner's server allowlist.
+  if (!toolkits.includes(toolkit)) throw notAllowed();
 
-  // 4. Best-effort limit. It is checked after the allowlist checks so a
-  //    refused action never uses up the user's budget.
+  // 5. Permission comes from policy, never from discovery. The profile must
+  //    list this exact action under this exact toolkit and mark it read-only.
+  if (classifyTool(toolkit, toolSlug) !== "read") throw notAllowed();
+  const allowedTools = executableToolSlugs(toolkit);
+  if (!allowedTools.includes(toolSlug)) throw notAllowed();
+
+  // 6. Best-effort limit. It is checked after the policy gate, so a refused
+  //    action never uses up the user's budget.
   if (!deps.limiter.tryTake()) {
     throw new ComposioSetupError(
       "rate_limited",
-      "Too many Gmail actions in a short time. Please wait a minute and try again."
+      "Too many app actions in a short time. Please wait a minute and try again."
     );
   }
 
-  // 5. The tool must already be discovered for this user, for this app.
-  let entry: DiscoveredTool | undefined = deps.registry.get(toolSlug);
-  if (!entry || entry.toolkit !== READ_ONLY_TOOLKIT) {
-    throw new ComposioSetupError(
-      "invalid_tool",
-      "That Gmail action is not in this user's discovered tools. Search for it again, then run it."
-    );
-  }
-
-  // 6. The schema is read from the same tool in the app catalogue when it is
+  // 7. The schema is read from the same tool in the app catalogue when it is
   //    not already in memory. A name alone never buys a call.
   if (!entry.inputSchema) {
     const repaired = await getFullToolSchema(deps.client, entry, toolkits);
     if (!repaired) {
       throw new ComposioSetupError(
         "schema_unavailable",
-        "This Gmail action could not be checked right now. Nothing was run."
+        "This action could not be checked right now. Nothing was run."
       );
     }
     deps.registry.remember([repaired]);
     entry = repaired;
   }
-  if (!entry.inputSchema) {
+  if (!entry.inputSchema || entry.toolkit !== toolkit) {
     throw new ComposioSetupError(
       "schema_unavailable",
-      "This Gmail action could not be checked right now. Nothing was run."
+      "This action could not be checked right now. Nothing was run."
     );
   }
 
-  // 7. Arguments must fit the discovered schema and the hard limits.
+  // 8. Arguments must fit the discovered schema and the hard limits.
   const args = validateToolArguments(entry.inputSchema, toolArguments);
 
-  // 8. A user-scoped session, narrowed to Gmail and to the four read tools.
+  // 9. A user-scoped session, narrowed to one toolkit and to the exact action
+  //    names that toolkit's policy allows.
   let session;
   try {
     const created = await createUserSession(
@@ -504,10 +487,8 @@ export async function runReadOnlyTool(
       deps.clerkUserId,
       deps.env,
       {
-        toolkits: [READ_ONLY_TOOLKIT],
-        tools: {
-          [READ_ONLY_TOOLKIT]: { enable: [...GMAIL_READ_ONLY_TOOLS] }
-        },
+        toolkits: [toolkit],
+        tools: { [toolkit]: { enable: allowedTools } },
         blockWriteHints: true
       }
     );
@@ -516,31 +497,29 @@ export async function runReadOnlyTool(
     if (error instanceof ComposioSetupError) throw error;
     throw new ComposioSetupError(
       "execution_failed",
-      "Could not reach Gmail right now. Please try again later."
+      "Could not reach the app right now. Please try again later."
     );
   }
 
-  // 9. Do not run anything until the app is connected for this user.
+  // 10. Do not run anything until the app is connected for this user.
   try {
-    const page = await session.toolkits({ toolkits: [READ_ONLY_TOOLKIT] });
-    const item = page.items.find(
-      (entryItem) => entryItem.slug === READ_ONLY_TOOLKIT
-    );
+    const page = await session.toolkits({ toolkits: [toolkit] });
+    const item = page.items.find((entryItem) => entryItem.slug === toolkit);
     if (!item?.connection?.isActive) {
       throw new ComposioSetupError(
         "not_connected",
-        "Gmail is not connected to this account. Ask the user to connect Gmail in the Apps tab."
+        "This app is not connected to your account. Ask the user to connect it in the Apps tab."
       );
     }
   } catch (error) {
     if (error instanceof ComposioSetupError) throw error;
     throw new ComposioSetupError(
       "execution_failed",
-      "Could not check the Gmail connection right now. Please try again later."
+      "Could not check the app connection right now. Please try again later."
     );
   }
 
-  // 10. Execute only through the session. No meta-tool, no proxy call.
+  // 11. Execute only through the session. No meta-tool, no proxy call.
   let result: Awaited<ReturnType<typeof session.execute>>;
   try {
     result = await session.execute(toolSlug, args);
@@ -548,22 +527,22 @@ export async function runReadOnlyTool(
     // The provider message can hold account detail, so it is not passed on.
     throw new ComposioSetupError(
       "execution_failed",
-      "The Gmail action did not finish. Please try again later."
+      "The app action did not finish. Please try again later."
     );
   }
 
-  // 11. Only a completed result is returned, and only in bounded form.
+  // 12. Only a completed result is returned, and only in bounded form.
   if (result?.resultType !== "completed") {
     throw new ComposioSetupError(
       "execution_failed",
-      "The Gmail action did not finish. Please try again later."
+      "The app action did not finish. Please try again later."
     );
   }
 
   const bounded = boundToolOutput(result.data);
   return {
     toolSlug,
-    toolkit: READ_ONLY_TOOLKIT,
+    toolkit,
     data: bounded.data,
     truncated: bounded.truncated
   };
