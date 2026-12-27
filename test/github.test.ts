@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { projectGitHubResult } from "../src/github-projection.ts";
+import { progressMessage } from "../src/presentation.ts";
 import {
   classifyTool,
   executableToolSlugs,
@@ -79,7 +80,7 @@ test("GitHub issue projection clips text and drops private provider fields", () 
     issue: {
       number: 12,
       title: "Bug report",
-      body,
+      body: body + " Contact dev@example.com and use token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456. API https://api.github.com/private",
       state: "open",
       labels: [{ name: "bug", id: 99 }],
       assignees: [{ login: "dev", email: "dev@example.com" }],
@@ -96,6 +97,8 @@ test("GitHub issue projection clips text and drops private provider fields", () 
   assert.equal(result.issue.author, "reporter");
   assert.equal("node_id" in result.issue, false);
   assert.equal(JSON.stringify(result).includes("@example.com"), false);
+  assert.equal(JSON.stringify(result).includes("ghp_"), false);
+  assert.equal(JSON.stringify(result).includes("api.github.com"), false);
   assert.equal(JSON.stringify(result).includes("api.github.com"), false);
 });
 
@@ -145,4 +148,15 @@ test("GitHub lists are capped and unknown projector actions never pass raw data"
     note: "This result was not shown in a safe form."
   });
   assert.equal(projectToolResult("github", "GITHUB_GET_A_REPOSITORY", { token: "secret" }).projected, true);
+});
+
+test("GitHub progress uses friendly wording", () => {
+  assert.equal(
+    progressMessage("runAppTool", "GITHUB_LIST_PULL_REQUESTS", "running"),
+    "Checking your GitHub activity…"
+  );
+  assert.equal(
+    progressMessage("runAppTool", "GITHUB_GET_A_REPOSITORY", "done"),
+    "Opened that GitHub item"
+  );
 });
