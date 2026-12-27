@@ -9,8 +9,10 @@ import {
 import { SignIn, SignUp, UserButton, useAuth, useClerk } from "@clerk/react";
 import { useAgent } from "agents/react";
 import { useAgentChat } from "@cloudflare/ai-chat/react";
-import { getToolName, isToolUIPart, type UIMessage } from "ai";
+import { isToolUIPart, type UIMessage } from "ai";
 import type { ChatAgent } from "./server";
+import { ActivityCard, ApprovalCard } from "./chat-parts";
+import { cleanAnswer, isVisibleChatPart } from "./presentation";
 import {
   Badge,
   Button,
@@ -27,15 +29,10 @@ import {
   PaperPlaneRightIcon,
   StopIcon,
   TrashIcon,
-  GearIcon,
   ChatCircleDotsIcon,
   CircleIcon,
   MoonIcon,
   SunIcon,
-  CheckCircleIcon,
-  XCircleIcon,
-  BrainIcon,
-  CaretDownIcon,
   PlusIcon,
   XIcon,
   PaperclipIcon,
@@ -149,297 +146,6 @@ function ThemeToggle() {
       aria-label="Toggle theme"
     />
   );
-}
-
-// ── Tool rendering ────────────────────────────────────────────────────
-
-function ToolIO({ label, value }: { label: string; value: unknown }) {
-  if (value === undefined || value === null) return null;
-  const text =
-    typeof value === "string" ? value : JSON.stringify(value, null, 2);
-  if (!text) return null;
-  return (
-    <div className="mt-1">
-      <Text size="xs" variant="secondary" bold>
-        {label}
-      </Text>
-      <pre className="mt-0.5 font-mono text-xs text-kumo-subtle whitespace-pre-wrap overflow-auto max-h-64">
-        {text}
-      </pre>
-    </div>
-  );
-}
-
-/** Short, plain progress text for a tool call. No tool names in chat. */
-const TOOL_PROGRESS: Record<
-  string,
-  { running: string; done: string; failed: string }
-> = {
-  runAppTool: {
-    running: "Working with your apps…",
-    done: "App action finished",
-    failed: "The app action did not finish"
-  },
-  searchAppTools: {
-    running: "Looking for app actions…",
-    done: "App search finished",
-    failed: "The app search did not finish"
-  },
-  getAppToolSchemas: {
-    running: "Checking app action details…",
-    done: "App details ready",
-    failed: "Could not read the app details"
-  },
-  getWeather: {
-    running: "Checking the weather…",
-    done: "Weather ready",
-    failed: "Could not get the weather"
-  },
-  calculate: {
-    running: "Calculating…",
-    done: "Calculation ready",
-    failed: "The calculation did not finish"
-  },
-  scheduleTask: {
-    running: "Scheduling the task…",
-    done: "Task scheduled",
-    failed: "Could not schedule the task"
-  },
-  getScheduledTasks: {
-    running: "Reading your tasks…",
-    done: "Tasks ready",
-    failed: "Could not read your tasks"
-  },
-  cancelScheduledTask: {
-    running: "Cancelling the task…",
-    done: "Task cancelled",
-    failed: "Could not cancel the task"
-  }
-};
-
-function toolProgress(
-  toolName: string,
-  phase: "running" | "done" | "failed"
-): string {
-  const entry = TOOL_PROGRESS[toolName];
-  if (entry) return entry[phase];
-  if (phase === "running") return "Working…";
-  if (phase === "done") return "Step finished";
-  return "A step did not finish";
-}
-
-/** A plain name for a tool, so raw provider names never reach the UI. */
-const TOOL_NAMES: Record<string, string> = {
-  runAppTool: "App action",
-  searchAppTools: "App search",
-  getAppToolSchemas: "App details",
-  getWeather: "Weather check",
-  calculate: "Calculation",
-  scheduleTask: "Scheduled task",
-  getScheduledTasks: "Scheduled tasks",
-  cancelScheduledTask: "Scheduled task"
-};
-
-function toolTitle(toolName: string): string {
-  return TOOL_NAMES[toolName] ?? "Action";
-}
-
-/** Read the safe error message from an app tool result, or null. */
-function appResultError(output: unknown): string | null {
-  if (!output || typeof output !== "object" || Array.isArray(output)) {
-    return null;
-  }
-  const record = output as Record<string, unknown>;
-  if (typeof record.error !== "string" || !record.error) return null;
-  const message = record.message;
-  return typeof message === "string" && message
-    ? message
-    : "The action did not finish.";
-}
-
-/** Technical input, output and error text, folded away by default. */
-function TechnicalDetails({
-  input,
-  output,
-  errorText
-}: {
-  input?: unknown;
-  output?: unknown;
-  errorText?: string;
-}) {
-  if (input === undefined && output === undefined && !errorText) return null;
-  return (
-    <details className="mt-1">
-      <summary className="cursor-pointer select-none text-xs text-kumo-subtle">
-        Technical details
-      </summary>
-      {errorText ? <ToolIO label="Error" value={errorText} /> : null}
-      <ToolIO label="Input" value={input} />
-      <ToolIO label="Output" value={output} />
-    </details>
-  );
-}
-
-function ToolPartView({
-  part,
-  addToolApprovalResponse
-}: {
-  part: UIMessage["parts"][number];
-  addToolApprovalResponse: (response: {
-    id: string;
-    approved: boolean;
-  }) => void;
-}) {
-  if (!isToolUIPart(part)) return null;
-  const toolName = getToolName(part);
-
-  // Completed. The model writes the real answer; this is a short progress line.
-  if (part.state === "output-available") {
-    const failure = appResultError(part.output);
-    return (
-      <div className="flex justify-start">
-        <Surface
-          className={`max-w-[85%] px-4 py-2.5 rounded-xl ${
-            failure ? "ring-2 ring-kumo-danger" : "ring ring-kumo-line"
-          }`}
-        >
-          <output className="flex items-center gap-2">
-            <GearIcon
-              size={14}
-              className={failure ? "text-kumo-danger" : "text-kumo-inactive"}
-            />
-            <Text size="sm" bold>
-              {toolProgress(toolName, failure ? "failed" : "done")}
-            </Text>
-            <Badge variant={failure ? "destructive" : "secondary"}>
-              {failure ? "Failed" : "Done"}
-            </Badge>
-          </output>
-          {failure ? (
-            <div className="mt-1">
-              <Text size="xs" variant="secondary">
-                {failure}
-              </Text>
-            </div>
-          ) : null}
-          <TechnicalDetails input={part.input} output={part.output} />
-        </Surface>
-      </div>
-    );
-  }
-
-  // Needs approval
-  if ("approval" in part && part.state === "approval-requested") {
-    const approvalId = (part.approval as { id?: string })?.id;
-    return (
-      <div className="flex justify-start">
-        <Surface className="max-w-[85%] px-4 py-3 rounded-xl ring-2 ring-kumo-warning">
-          <div className="flex items-center gap-2 mb-2">
-            <GearIcon size={14} className="text-kumo-warning" />
-            <Text size="sm" bold>
-              Approval needed: {toolTitle(toolName)}
-            </Text>
-          </div>
-          <div className="font-mono mb-3">
-            <Text size="xs" variant="secondary">
-              {JSON.stringify(part.input, null, 2)}
-            </Text>
-          </div>
-          <div className="flex gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              icon={<CheckCircleIcon size={14} />}
-              onClick={() => {
-                if (approvalId) {
-                  addToolApprovalResponse({ id: approvalId, approved: true });
-                }
-              }}
-            >
-              Approve
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<XCircleIcon size={14} />}
-              onClick={() => {
-                if (approvalId) {
-                  addToolApprovalResponse({ id: approvalId, approved: false });
-                }
-              }}
-            >
-              Reject
-            </Button>
-          </div>
-        </Surface>
-      </div>
-    );
-  }
-
-  // Rejected / denied
-  if (
-    part.state === "output-denied" ||
-    ("approval" in part &&
-      (part.approval as { approved?: boolean })?.approved === false)
-  ) {
-    return (
-      <div className="flex justify-start">
-        <Surface className="max-w-[85%] px-4 py-2.5 rounded-xl ring ring-kumo-line">
-          <div className="flex items-center gap-2">
-            <XCircleIcon size={14} className="text-kumo-danger" />
-            <Text size="xs" variant="secondary" bold>
-              {toolTitle(toolName)}
-            </Text>
-            <Badge variant="secondary">Rejected</Badge>
-          </div>
-        </Surface>
-      </div>
-    );
-  }
-
-  // Errored. The model explains it; raw error text stays in the details.
-  if (part.state === "output-error") {
-    return (
-      <div className="flex justify-start">
-        <Surface className="max-w-[85%] px-4 py-2.5 rounded-xl ring-2 ring-kumo-danger">
-          <output className="flex items-center gap-2">
-            <XCircleIcon size={14} className="text-kumo-danger" />
-            <Text size="sm" bold>
-              {toolProgress(toolName, "failed")}
-            </Text>
-            <Badge variant="destructive">Error</Badge>
-          </output>
-          <div className="mt-1">
-            <Text size="xs" variant="secondary">
-              Please try again.
-            </Text>
-          </div>
-          <TechnicalDetails
-            input={part.input}
-            errorText={part.errorText || "Tool call failed"}
-          />
-        </Surface>
-      </div>
-    );
-  }
-
-  // Executing. A plain progress line only; input may still be streaming.
-  if (part.state === "input-available" || part.state === "input-streaming") {
-    return (
-      <div className="flex justify-start">
-        <Surface className="max-w-[85%] px-4 py-2.5 rounded-xl ring ring-kumo-line">
-          <output className="flex items-center gap-2">
-            <GearIcon size={14} className="text-kumo-inactive animate-spin" />
-            <Text size="sm" variant="secondary">
-              {toolProgress(toolName, "running")}
-            </Text>
-          </output>
-        </Surface>
-      </div>
-    );
-  }
-
-  return null;
 }
 
 // ── Sections ──────────────────────────────────────────────────────────
@@ -1291,54 +997,32 @@ function Chat() {
 
                 return (
                   <div key={message.id} className="space-y-2">
-                    {/* Render parts in chronological (array) order */}
+                    {/* One quiet status for the turn; internal steps stay hidden */}
+                    {!isUser ? (
+                      <ActivityCard
+                        message={message}
+                        streaming={isLastAssistant && isStreaming}
+                      />
+                    ) : null}
+
+                    {/* Render parts in chronological (array) order. Model
+                        planning is kept for the model and never shown. */}
                     {message.parts.map((part, i) => {
                       const key = `${message.id}-${i}`;
 
-                      if (isToolUIPart(part)) {
-                        return (
-                          <ToolPartView
-                            key={key}
-                            part={part}
-                            addToolApprovalResponse={addToolApprovalResponse}
-                          />
-                        );
-                      }
+                      if (!isVisibleChatPart(part.type)) return null;
 
-                      if (part.type === "reasoning") {
-                        if (!part.text.trim()) return null;
-                        const isDone = part.state === "done" || !isStreaming;
-                        return (
-                          <div key={key} className="flex justify-start">
-                            <details className="max-w-[85%] w-full">
-                              <summary className="flex items-center gap-2 cursor-pointer px-3 py-2 rounded-lg bg-purple-500/10 border border-purple-500/20 text-sm select-none">
-                                <BrainIcon
-                                  size={14}
-                                  className="text-purple-400"
-                                />
-                                <span className="font-medium text-kumo-default">
-                                  Reasoning
-                                </span>
-                                {isDone ? (
-                                  <span className="text-xs text-kumo-success">
-                                    Complete
-                                  </span>
-                                ) : (
-                                  <span className="text-xs text-kumo-brand">
-                                    Thinking...
-                                  </span>
-                                )}
-                                <CaretDownIcon
-                                  size={14}
-                                  className="ml-auto text-kumo-inactive"
-                                />
-                              </summary>
-                              <pre className="mt-2 px-3 py-2 rounded-lg bg-kumo-control text-xs text-kumo-default whitespace-pre-wrap overflow-auto max-h-64">
-                                {part.text}
-                              </pre>
-                            </details>
-                          </div>
-                        );
+                      if (isToolUIPart(part)) {
+                        if (part.state === "approval-requested") {
+                          return (
+                            <ApprovalCard
+                              key={key}
+                              part={part}
+                              addToolApprovalResponse={addToolApprovalResponse}
+                            />
+                          );
+                        }
+                        return null;
                       }
 
                       if (
@@ -1360,13 +1044,16 @@ function Chat() {
                       }
 
                       if (part.type === "text") {
-                        if (!part.text) return null;
+                        const answer = isUser
+                          ? part.text
+                          : cleanAnswer(part.text);
+                        if (!answer) return null;
 
                         if (isUser) {
                           return (
                             <div key={key} className="flex justify-end">
                               <div className="max-w-[85%] px-4 py-2.5 rounded-2xl rounded-br-md bg-kumo-contrast text-kumo-inverse leading-relaxed">
-                                {part.text}
+                                {answer}
                               </div>
                             </div>
                           );
@@ -1381,7 +1068,7 @@ function Chat() {
                                 controls={false}
                                 isAnimating={isLastAssistant && isStreaming}
                               >
-                                {part.text}
+                                {answer}
                               </Streamdown>
                             </div>
                           </div>
