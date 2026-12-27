@@ -772,11 +772,23 @@ test("an approved Gmail draft action is recovered after the registry is empty", 
   assert.equal(calls.search.length, 1);
   assert.equal(calls.execute.length, 1);
   assert.equal(calls.execute[0]?.toolSlug, "GMAIL_CREATE_EMAIL_DRAFT");
-  assert.deepEqual(calls.create.at(-1)?.config, {
-    toolkits: ["gmail"],
-    tools: { gmail: { enable: ["GMAIL_CREATE_EMAIL_DRAFT"] } },
-    blockWriteHints: false
+  const executionConfig = calls.create.at(-1)?.config as {
+    toolkits?: string[];
+    tools?: Record<string, { enable?: string[] }>;
+    sandbox?: { enable?: boolean };
+    manageConnections?: { enable?: boolean; waitForConnections?: boolean };
+    tags?: { disable?: string[] };
+  };
+  assert.deepEqual(executionConfig.toolkits, ["gmail"]);
+  assert.deepEqual(executionConfig.tools?.gmail?.enable, [
+    "GMAIL_CREATE_EMAIL_DRAFT"
+  ]);
+  assert.deepEqual(executionConfig.sandbox, { enable: false });
+  assert.deepEqual(executionConfig.manageConnections, {
+    enable: true,
+    waitForConnections: false
   });
+  assert.equal(executionConfig.tags, undefined);
   assert.ok(registry.get("GMAIL_CREATE_EMAIL_DRAFT"));
 });
 
