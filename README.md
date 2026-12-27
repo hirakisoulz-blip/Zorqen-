@@ -134,7 +134,7 @@ variables.
 | Name                          | What it does                                                                                                  |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `COMPOSIO_API_KEY`            | Project API key. Server-side only, never `VITE_`.                                                             |
-| `COMPOSIO_TOOLKITS`           | Owner allowlist, for example `gmail,slack`. The whole list is rejected if one entry is malformed.             |
+| `COMPOSIO_TOOLKITS`           | Owner allowlist, for example `gmail,googlecalendar`. The whole list is rejected if one entry is malformed.    |
 | `COMPOSIO_OAUTH_VERIFIER_URL` | The URL set as the project's OAuth callback verifier, exactly `https://<your-worker-host>/api/apps/callback`. |
 | `CHAT_SESSION_SECRET`         | Already required. It signs the session cookie that names the user.                                            |
 
@@ -151,10 +151,25 @@ signed-in user, and only that user's own account activates.
 ### App actions
 
 The chat has one generic execution tool, `runAppTool`. It runs only actions
-that a server-side policy profile approves. The first profile is Gmail, with
-four read actions: search emails, read one message, read the profile and list
-labels. Sending, deleting, archiving, moving, labelling, drafts and settings
-changes have no path in this stage.
+that a server-side policy profile approves. Two profiles exist; the core, the
+tool and the wording are shared, and each app is just a policy entry, an
+optional projector and its tests.
+
+- **Gmail** (Stage 3C, the first profile): four read actions — search emails,
+  read one message, read the profile and list labels. Sending, deleting,
+  archiving, moving, labelling, drafts and settings changes have no path.
+- **Google Calendar** (Stage 3E, the second profile): four read actions — list
+  calendars, list events in one calendar, read one event and read the
+  connected account. Creating, editing, moving, importing, sharing, clearing
+  or deleting calendar data has no path. Other read-only Calendar actions
+  (free/busy, settings, ACLs, colors) are deliberately not listed, so they
+  stay unknown and refused until a later stage approves them. The toolkit
+  slug is `googlecalendar`, and the action names were taken from Composio's
+  published Google Calendar toolkit.
+
+To use Google Calendar, add `googlecalendar` to `COMPOSIO_TOOLKITS` on the
+Worker (for example `gmail,googlecalendar`), then connect Google Calendar
+from the Apps tab.
 
 Each call is checked before it runs:
 
@@ -171,9 +186,10 @@ Each call is checked before it runs:
 
 `src/tool-policy.ts` classifies every listed action as `read`, `write` or
 `destructive`. Only `read` actions can run. `write` and `destructive` actions
-need a separate approval design before they can be enabled. To add Google
-Calendar, GitHub or Slack, add a policy profile, an optional result projector
-and its tests; the execution core does not change.
+need a separate approval design before they can be enabled. To add GitHub,
+Slack or another app, add a policy profile, an optional result projector and
+its tests; the execution core does not change. Stage 3E proved this path by
+adding Google Calendar without editing `src/execution.ts`.
 
 **Result projection.** Provider output is untrusted and often carries more
 than a chat needs. Before any data reaches the model, the toolkit's projector
@@ -185,6 +201,22 @@ of at most 2,000 characters. Plain text is cleaned only where a real tag name
 appears, so text such as "price < 100 and > 50" is kept. An action the
 projector does not know returns a short safe note, never raw provider data.
 This is the privacy boundary; the system prompt is not.
+
+The Google Calendar projector returns, per event, the event ID (so a later
+read can ask for that exact event), title, start and end time, an all-day
+flag, location, organizer display name, attendee display names and an
+attendee count. One event read also gets a plain-text description of at most
+1,000 characters. Calendar lists return calendar ID, display name, a primary
+flag and time zone. The account read returns a display name and time zone
+only. HTML, e-mail addresses in titles, places and descriptions, raw links,
+conference data, recurrence rules, etags, iCalUID, reminders, attachments,
+colors, visibility and response status never reach the model. Lists are
+capped at 10 events and 25 calendars, and say when more were available. The
+projector accepts the common Composio wrappers (`items`, `events`,
+`event_data.event_data`, `data`, `response_data`), so a shape change cannot
+leak raw data. Calendar wording ("Checking your calendar…", "Opening that
+event…", "Looking at your calendars…") comes from `src/presentation.ts` and
+the fallback answers say plainly when nothing matched.
 
 **Progressive trimming.** After projection the result is bounded. If it is
 still over 20,000 characters, extra items are removed from the longest list
@@ -240,7 +272,8 @@ npm run build   # production build
 - **Scheduling** — one-time, delayed, and recurring (cron) tasks
 - **Reasoning display** — shows model thinking as it streams, collapses when done
 - **Top navigation** — Chat, Apps, Automations and History tabs
-- **Apps and Automations sections** — empty states ready for future app connections and scheduled-task lists
+- **Apps section** — real read-only app connections (Gmail, Google Calendar) through Composio
+- **Automations and History tabs** — honest placeholder lists for now: tasks scheduled in chat still run, but they are not listed or managed there yet
 - **Kumo UI** — Cloudflare's design system with dark/light mode
 - **Real-time** — WebSocket connection with automatic reconnection and message persistence
 

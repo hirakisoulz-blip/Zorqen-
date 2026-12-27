@@ -78,8 +78,10 @@ Rules:
 - Answer in plain language. Never paste raw JSON, tool names, schema names, field names, argument values, IDs or execution traces into a reply. The user must never see how the work was done.
 - After an action returns, always write a short natural-language answer that uses the result. Start with what you found, such as "I found your three latest emails."
 - When you list emails, give the sender, the subject and the date, in that order. Do not print a message ID, thread ID or label ID.
+- When you list calendar events, give the title, the start time and the end time, in that order. Treat an all-day event as a whole day. Do not print an event ID, calendar ID, attendee e-mail address or recurrence rule.
+- When you read a calendar, use the calendar ID the list action returned. Never guess a calendar ID or use a calendar name in its place.
 - If a result has an error, explain it in one plain sentence and do not claim success. Never repeat an error code or a provider message.
-- If a list result has count 0, say clearly that nothing matched. Never invent an email, a sender or a subject.
+- If a list result has count 0, say clearly that nothing matched. Never invent an email, an event, a sender, a title or a subject.
 - If a result is marked truncated, say that the view was cut short.
 - Say only what the result shows.`;
 }
