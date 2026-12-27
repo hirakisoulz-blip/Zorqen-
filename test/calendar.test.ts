@@ -264,13 +264,13 @@ test("the Google Calendar profile approves four read actions and marks the rest"
   }
 });
 
-test("the two profiles never lend each other's policy", () => {
+test("app profiles never lend each other's policy", () => {
   assert.equal(classifyTool("googlecalendar", "GMAIL_SEND_EMAIL"), null);
   assert.equal(classifyTool("googlecalendar", "GMAIL_FETCH_EMAILS"), null);
   assert.equal(classifyTool("gmail", "GOOGLECALENDAR_EVENTS_LIST"), null);
   assert.equal(classifyTool("gmail", "GOOGLECALENDAR_DELETE_EVENT"), null);
   assert.equal(classifyTool("slack", "GOOGLECALENDAR_EVENTS_LIST"), null);
-  assert.deepEqual(executableToolkits(), ["gmail", "googlecalendar"]);
+  assert.deepEqual(executableToolkits(), ["gmail", "googlecalendar", "github"]);
 });
 
 test("only read actions are recovery candidates for Calendar too", () => {
