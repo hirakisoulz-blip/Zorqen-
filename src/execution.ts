@@ -582,10 +582,9 @@ export async function runAppTool(
     // One bounded, user-scoped search may recover a read action or the one
     // exact approval-gated Gmail draft action. Other writes and unknown slugs
     // are refused before any provider request or budget.
-    const mayRecover =
-      isReadActionAnywhere(toolSlug) ||
-      isApprovalGatedTool("gmail", toolSlug);
-    if (!mayRecover) throw notAllowed();
+    const mayRecoverRead = isReadActionAnywhere(toolSlug);
+    const mayRecoverDraft = isApprovalGatedTool("gmail", toolSlug);
+    if (!mayRecoverRead && !mayRecoverDraft) throw notAllowed();
     budgetTaken = true;
     if (!deps.limiter.tryTake()) throw rateLimited();
     let searches = 0;
