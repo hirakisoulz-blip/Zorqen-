@@ -244,10 +244,7 @@ export function executableToolSlugs(
  * This is deliberately exact: discovery cannot add another write action,
  * and the send/reply/forward actions remain blocked.
  */
-export function isApprovalGatedTool(
-  toolkit: string,
-  slug: string
-): boolean {
+export function isApprovalGatedTool(toolkit: string, slug: string): boolean {
   return toolkit === "gmail" && slug === "GMAIL_CREATE_EMAIL_DRAFT";
 }
 
