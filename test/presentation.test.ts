@@ -219,6 +219,27 @@ test("Gmail draft results hide provider identifiers", () => {
   assert.deepEqual(projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", {}), {
     draftCreated: false
   });
+  assert.deepEqual(
+    projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", {
+      error: { message: "provider failure" },
+      data: { response_data: { id: "partial_draft_id" } }
+    }),
+    { draftCreated: false }
+  );
+  assert.deepEqual(
+    projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", {
+      successful: false,
+      data: { response_data: { id: "partial_draft_id" } }
+    }),
+    { draftCreated: false }
+  );
+  assert.deepEqual(
+    projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", {
+      successfull: true,
+      error: null
+    }),
+    { draftCreated: true }
+  );
 });
 
 test("GitHub results through the app result envelope give useful text", () => {
