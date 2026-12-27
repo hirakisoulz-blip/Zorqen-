@@ -434,7 +434,7 @@ export async function getFullToolSchema(
  * decides what exists. Nothing is fetched by name alone. Failures are silent
  * and best effort: the caller reports the slug as unknown.
  */
-async function recoverDiscoveredTool(
+export async function recoverDiscoveredTool(
   client: ComposioClient,
   clerkUserId: string,
   slug: string,

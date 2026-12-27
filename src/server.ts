@@ -25,8 +25,8 @@ import {
 } from "./discovery-tools";
 import { ExecutionLimiter } from "./execution";
 import {
-  EXECUTION_SYSTEM_PROMPT,
   createExecutionTools,
+  executionSystemPrompt,
   isExecutionConfigured
 } from "./execution-tools";
 
@@ -42,8 +42,8 @@ export class ChatAgent extends AIChatAgent<Env> {
   #discovery: DiscoveryRegistry | null = null;
   #discoveryUserId: string | null = null;
 
-  // Best-effort limit on read-only Gmail actions. It lives in memory with this
-  // agent and resets after hibernation, so it is not a security boundary.
+  // Best-effort limit on app actions. It lives in memory with this agent and
+  // resets after hibernation, so it is not a security boundary.
   #executionLimiter = new ExecutionLimiter();
 
   onStart() {
@@ -141,7 +141,7 @@ export class ChatAgent extends AIChatAgent<Env> {
 
 ${getSchedulePrompt({ date: new Date() })}
 
-If the user asks to schedule a task, use the schedule tool to schedule the task.${hasDiscovery ? `\n\n${DISCOVERY_SYSTEM_PROMPT}` : ""}${hasExecution ? `\n\n${EXECUTION_SYSTEM_PROMPT}` : ""}`,
+If the user asks to schedule a task, use the schedule tool to schedule the task.${hasDiscovery ? `\n\n${DISCOVERY_SYSTEM_PROMPT}` : ""}${hasExecution ? `\n\n${executionSystemPrompt(this.env)}` : ""}`,
       // Prune old tool calls and reasoning to save tokens on long conversations
       messages: pruneMessages({
         messages: await convertToModelMessages(this.messages),

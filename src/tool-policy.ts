@@ -14,12 +14,23 @@
 //   separate approval design before they can be enabled.
 // - Adding an app means adding a profile here and its tests. The execution
 //   core does not change.
+// - The profile may name a result projector. Projection is the privacy
+//   boundary for provider output, so it lives with the app policy and is
+//   chosen by the server, never by the model.
 // - The pure lookup functions accept a policy table, so tests can prove that a
 //   new profile works without touching the engine. The live execution path
 //   always uses the built-in table.
+import { projectGmailResult } from "./result-projection";
 
 /** How risky one app action is. */
 export type ToolKind = "read" | "write" | "destructive";
+
+/**
+ * Turn one provider result into a small, safe object for the model.
+ *
+ * A projector must be pure and must not throw for a result it cannot read.
+ */
+export type ResultProjector = (toolSlug: string, data: unknown) => unknown;
 
 /** One app toolkit's execution policy. */
 export interface ToolkitPolicy {
@@ -29,6 +40,8 @@ export interface ToolkitPolicy {
   executionEnabled: boolean;
   /** Every known action and its risk. An unlisted action is refused. */
   tools: Record<string, ToolKind>;
+  /** Optional server-side projection of this app's provider results. */
+  projectResult?: ResultProjector;
 }
 
 /**
@@ -41,6 +54,7 @@ export interface ToolkitPolicy {
 const GMAIL_POLICY: ToolkitPolicy = {
   toolkit: "gmail",
   executionEnabled: true,
+  projectResult: projectGmailResult,
   tools: {
     // Read-only. Approved for Stage 3C.
     GMAIL_FETCH_EMAILS: "read",
@@ -116,6 +130,41 @@ export function executableToolSlugs(
   return Object.entries(policy.tools)
     .filter(([, kind]) => kind === "read")
     .map(([slug]) => slug);
+}
+
+/**
+ * Project one provider result through its toolkit's server-side projector.
+ *
+ * A toolkit without a projector keeps the result unchanged, so the generic
+ * bounds in `./execution` still protect it. The model never selects this.
+ */
+export function projectToolResult(
+  toolkit: string,
+  slug: string,
+  data: unknown,
+  policies: readonly ToolkitPolicy[] = TOOL_POLICIES
+): { data: unknown; projected: boolean } {
+  const policy = policyForToolkit(toolkit, policies);
+  if (!policy?.projectResult) return { data, projected: false };
+  return { data: policy.projectResult(slug, data), projected: true };
+}
+
+/**
+ * True when any profile lists this exact slug as a read action.
+ *
+ * Recovery uses this before it searches, so a write or unknown slug never
+ * causes a provider search. It grants nothing: the full policy gate still
+ * runs after recovery.
+ */
+export function isReadActionAnywhere(
+  slug: unknown,
+  policies: readonly ToolkitPolicy[] = TOOL_POLICIES
+): boolean {
+  if (typeof slug !== "string") return false;
+  return policies.some(
+    (policy) =>
+      Object.hasOwn(policy.tools, slug) && policy.tools[slug] === "read"
+  );
 }
 
 /** True only for an action that the current stage may run. */
