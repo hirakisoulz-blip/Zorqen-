@@ -705,8 +705,8 @@ export async function runAppTool(
   } catch (error) {
     if (error instanceof ComposioSetupError) throw error;
     throw new ComposioSetupError(
-      "execution_failed",
-      "Could not check the app connection right now. Please try again later."
+      "connection_check_failed",
+      "Could not verify the app connection. No action was run."
     );
   }
 
@@ -717,16 +717,16 @@ export async function runAppTool(
   } catch {
     // The provider message can hold account detail, so it is not passed on.
     throw new ComposioSetupError(
-      "execution_failed",
-      "The app action did not finish. Please try again later."
+      "action_failed",
+      "The app action did not complete, and its outcome could not be confirmed. Check the app before attempting again."
     );
   }
 
   // 12. Only a completed result is returned, and only in bounded form.
   if (result?.resultType !== "completed") {
     throw new ComposioSetupError(
-      "execution_failed",
-      "The app action did not finish. Please try again later."
+      "action_failed",
+      "The app action did not complete, and its outcome could not be confirmed. Check the app before attempting again."
     );
   }
 
