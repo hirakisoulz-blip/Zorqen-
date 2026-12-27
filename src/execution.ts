@@ -22,8 +22,16 @@
 //   `proxyExecute`, no remote sandbox and no direct `tools.execute` call.
 // - Tool arguments are checked against the schema this user discovered, with
 //   strict limits. Unknown fields are refused, never forwarded.
-// - Provider output is untrusted and is bounded before it reaches the model.
-//   Provider error text, log IDs, tokens and account IDs stay on the server.
+// - Provider output is untrusted. It is first projected by the toolkit's
+//   server-side projector (see `./tool-policy` and `./result-projection`),
+//   then bounded. Projection is the privacy boundary, not a prompt.
+// - A result that is still too large is trimmed progressively: extra items
+//   go first, then long text is shortened. Useful data is kept.
+// - If the tool is missing from memory (a new agent or after hibernation),
+//   one bounded, user-scoped recovery search may find it again. Recovery is
+//   discovery, not permission: every policy, schema and argument check still
+//   runs, and an unapproved slug never causes a search.
+// - Provider error text, log IDs, tokens and account IDs stay on the server.
 // - Nothing here logs. A rate limit is a best-effort safeguard only, never a
 //   security boundary.
 import {
@@ -37,9 +45,15 @@ import {
   type DiscoveredTool,
   type DiscoveryRegistry,
   getFullToolSchema,
-  isSafeToolSlug
+  isSafeToolSlug,
+  recoverDiscoveredTool
 } from "./discovery";
-import { classifyTool, executableToolSlugs } from "./tool-policy";
+import {
+  classifyTool,
+  executableToolSlugs,
+  isReadActionAnywhere,
+  projectToolResult
+} from "./tool-policy";
 
 // ── Limits ────────────────────────────────────────────────────────────
 
@@ -75,6 +89,18 @@ export const MAX_OUTPUT_DEPTH = 6;
 
 /** Largest whole result, in characters of JSON. */
 export const MAX_RESULT_CHARACTERS = 20000;
+
+/**
+ * How many recovery searches one execution may make when the tool is gone
+ * from memory. One is enough: the registry is checked again after it.
+ */
+export const MAX_EXECUTION_RECOVERY_SEARCHES = 1;
+
+/** String limits tried, in order, when a bounded result is still too large. */
+const TRIM_STRING_LIMITS = [1000, 500, 200, 80] as const;
+
+/** Safety stop for the item-by-item trimming loop. */
+const MAX_TRIM_STEPS = 1000;
 
 /**
  * Field names that never reach the provider, at any depth.
@@ -116,14 +142,14 @@ const FORBIDDEN_ARGUMENT_KEYS = new Set([
 function notAllowed(): ComposioSetupError {
   return new ComposioSetupError(
     "not_allowed_action",
-    "Only the four read-only Gmail actions can run in Zorqen right now. Sending, deleting, archiving or changing mail is not available."
+    "That app action is not approved to run right now. Only read actions that the server policy lists can run."
   );
 }
 
 function badArguments(): ComposioSetupError {
   return new ComposioSetupError(
     "invalid_arguments",
-    "Those arguments are not valid for this Gmail action. Nothing was run."
+    "Those arguments are not valid for this app action. Nothing was run."
   );
 }
 
@@ -359,29 +385,133 @@ function boundValue(
   return null;
 }
 
-/** Bound one provider result and mark it when anything was cut. */
+/** Size of one JSON value, or a huge value when it cannot be measured. */
+function jsonSize(value: unknown): number {
+  try {
+    return JSON.stringify(value ?? null).length;
+  } catch {
+    return Number.MAX_SAFE_INTEGER;
+  }
+}
+
+/** One array in the result: where it is and how many items it holds. */
+interface ArraySpot {
+  path: Array<string | number>;
+  length: number;
+}
+
+/** Find the longest array in the result. Item trimming starts there. */
+function longestArray(
+  value: unknown,
+  path: Array<string | number> = []
+): ArraySpot | null {
+  if (Array.isArray(value)) {
+    let best: ArraySpot | null =
+      value.length > 0 ? { path, length: value.length } : null;
+    value.forEach((entry, index) => {
+      const found = longestArray(entry, [...path, index]);
+      if (found && (!best || found.length > best.length)) best = found;
+    });
+    return best;
+  }
+  if (isPlainObject(value)) {
+    let best: ArraySpot | null = null;
+    for (const [key, entry] of Object.entries(value)) {
+      const found = longestArray(entry, [...path, key]);
+      if (found && (!best || found.length > best.length)) best = found;
+    }
+    return best;
+  }
+  return null;
+}
+
+/** Copy the result with one value replaced, keeping the rest unchanged. */
+function updateAtPath(
+  value: unknown,
+  path: Array<string | number>,
+  update: (target: unknown) => unknown
+): unknown {
+  if (path.length === 0) return update(value);
+  const [head, ...rest] = path;
+  if (typeof head === "number") {
+    const list = Array.isArray(value) ? [...value] : [];
+    list[head] = updateAtPath(list[head], rest, update);
+    return list;
+  }
+  const record = isPlainObject(value) ? { ...value } : {};
+  record[head] = updateAtPath(record[head], rest, update);
+  return record;
+}
+
+/** Copy the result with every string cut to one limit. */
+function capStrings(value: unknown, limit: number): unknown {
+  if (typeof value === "string") {
+    if (value.length <= limit) return value;
+    return `${value.slice(0, limit)}…`;
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => capStrings(entry, limit));
+  }
+  if (isPlainObject(value)) {
+    const copy: UnknownRecord = {};
+    for (const [key, entry] of Object.entries(value)) {
+      copy[key] = capStrings(entry, limit);
+    }
+    return copy;
+  }
+  return value;
+}
+
+/**
+ * Bound one provider result and mark it when anything was cut.
+ *
+ * First the hard per-value limits apply. If the whole result is still over
+ * the total limit, items are removed from the longest array, one at a time
+ * from a short list and a quarter at a time from a long one. Only when every
+ * array is down to one item are long strings shortened, in steps. A short
+ * note is returned only if a single value still cannot fit.
+ */
 export function boundToolOutput(data: unknown): {
   data: unknown;
   truncated: boolean;
 } {
   const state: BoundsState = { truncated: false };
-  const bounded = boundValue(data, 0, state);
+  let working = boundValue(data, 0, state);
+  if (jsonSize(working) <= MAX_RESULT_CHARACTERS) {
+    return { data: working, truncated: state.truncated };
+  }
 
-  let size = 0;
-  try {
-    size = JSON.stringify(bounded ?? null).length;
-  } catch {
-    return { data: null, truncated: true };
+  state.truncated = true;
+  for (let step = 0; step < MAX_TRIM_STEPS; step++) {
+    const spot = longestArray(working);
+    if (!spot || spot.length <= 1) break;
+    // Remove one item from a short list, or a quarter of a long one, so a
+    // deeply nested result still finishes in a bounded number of steps.
+    const remove =
+      spot.length > 8 ? Math.max(1, Math.floor(spot.length / 4)) : 1;
+    working = updateAtPath(working, spot.path, (target) =>
+      Array.isArray(target)
+        ? target.slice(0, Math.max(1, target.length - remove))
+        : target
+    );
+    if (jsonSize(working) <= MAX_RESULT_CHARACTERS) {
+      return { data: working, truncated: true };
+    }
   }
-  if (size > MAX_RESULT_CHARACTERS) {
-    return {
-      data: {
-        note: "The result was too large to show. Use a smaller limit or a narrower search."
-      },
-      truncated: true
-    };
+
+  for (const limit of TRIM_STRING_LIMITS) {
+    working = capStrings(working, limit);
+    if (jsonSize(working) <= MAX_RESULT_CHARACTERS) {
+      return { data: working, truncated: true };
+    }
   }
-  return { data: bounded ?? null, truncated: state.truncated };
+
+  return {
+    data: {
+      note: "The result was too large to show. Use a smaller limit or a narrower search."
+    },
+    truncated: true
+  };
 }
 
 // ── Execution ─────────────────────────────────────────────────────────
@@ -392,6 +522,8 @@ export interface AppToolResult {
   toolkit: string;
   data: unknown;
   truncated: boolean;
+  /** True when the toolkit's server-side projector shaped the data. */
+  projected: boolean;
 }
 
 export interface AppToolDeps {
@@ -429,6 +561,25 @@ export async function runAppTool(
   // 3. The toolkit comes from the trusted registry entry for this exact slug.
   //    The model never names an app.
   let entry: DiscoveredTool | undefined = deps.registry.get(toolSlug);
+  if (!entry) {
+    // The agent's memory is empty after hibernation or on a new instance.
+    // One bounded, user-scoped search may find the tool again. A write or
+    // unknown slug is refused here, before any provider request.
+    if (!isReadActionAnywhere(toolSlug)) throw notAllowed();
+    let searches = 0;
+    while (!entry && searches < MAX_EXECUTION_RECOVERY_SEARCHES) {
+      searches += 1;
+      await recoverDiscoveredTool(
+        deps.client,
+        deps.clerkUserId,
+        toolSlug,
+        deps.env,
+        toolkits,
+        deps.registry
+      );
+      entry = deps.registry.get(toolSlug);
+    }
+  }
   if (!entry) {
     throw new ComposioSetupError(
       "invalid_tool",
@@ -539,11 +690,15 @@ export async function runAppTool(
     );
   }
 
-  const bounded = boundToolOutput(result.data);
+  // 13. The toolkit's server-side projector keeps only useful, safe fields.
+  //     The size limit applies after projection.
+  const projected = projectToolResult(toolkit, toolSlug, result.data);
+  const bounded = boundToolOutput(projected.data);
   return {
     toolSlug,
     toolkit,
     data: bounded.data,
-    truncated: bounded.truncated
+    truncated: bounded.truncated,
+    projected: projected.projected
   };
 }

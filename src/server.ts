@@ -42,8 +42,8 @@ export class ChatAgent extends AIChatAgent<Env> {
   #discovery: DiscoveryRegistry | null = null;
   #discoveryUserId: string | null = null;
 
-  // Best-effort limit on read-only Gmail actions. It lives in memory with this
-  // agent and resets after hibernation, so it is not a security boundary.
+  // Best-effort limit on app actions. It lives in memory with this agent and
+  // resets after hibernation, so it is not a security boundary.
   #executionLimiter = new ExecutionLimiter();
 
   onStart() {

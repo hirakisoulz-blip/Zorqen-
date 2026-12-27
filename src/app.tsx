@@ -170,6 +170,100 @@ function ToolIO({ label, value }: { label: string; value: unknown }) {
   );
 }
 
+/** Short, plain progress text for a tool call. No tool names in chat. */
+const TOOL_PROGRESS: Record<
+  string,
+  { running: string; done: string; failed: string }
+> = {
+  runAppTool: {
+    running: "Working with your apps…",
+    done: "App action finished",
+    failed: "The app action did not finish"
+  },
+  searchAppTools: {
+    running: "Looking for app actions…",
+    done: "App search finished",
+    failed: "The app search did not finish"
+  },
+  getAppToolSchemas: {
+    running: "Checking app action details…",
+    done: "App details ready",
+    failed: "Could not read the app details"
+  },
+  getWeather: {
+    running: "Checking the weather…",
+    done: "Weather ready",
+    failed: "Could not get the weather"
+  },
+  calculate: {
+    running: "Calculating…",
+    done: "Calculation ready",
+    failed: "The calculation did not finish"
+  },
+  scheduleTask: {
+    running: "Scheduling the task…",
+    done: "Task scheduled",
+    failed: "Could not schedule the task"
+  },
+  getScheduledTasks: {
+    running: "Reading your tasks…",
+    done: "Tasks ready",
+    failed: "Could not read your tasks"
+  },
+  cancelScheduledTask: {
+    running: "Cancelling the task…",
+    done: "Task cancelled",
+    failed: "Could not cancel the task"
+  }
+};
+
+function toolProgress(
+  toolName: string,
+  phase: "running" | "done" | "failed"
+): string {
+  const entry = TOOL_PROGRESS[toolName];
+  if (entry) return entry[phase];
+  if (phase === "running") return "Working…";
+  if (phase === "done") return "Step finished";
+  return "A step did not finish";
+}
+
+/** Read the safe error message from an app tool result, or null. */
+function appResultError(output: unknown): string | null {
+  if (!output || typeof output !== "object" || Array.isArray(output)) {
+    return null;
+  }
+  const record = output as Record<string, unknown>;
+  if (typeof record.error !== "string" || !record.error) return null;
+  const message = record.message;
+  return typeof message === "string" && message
+    ? message
+    : "The action did not finish.";
+}
+
+/** Technical input, output and error text, folded away by default. */
+function TechnicalDetails({
+  input,
+  output,
+  errorText
+}: {
+  input?: unknown;
+  output?: unknown;
+  errorText?: string;
+}) {
+  if (input === undefined && output === undefined && !errorText) return null;
+  return (
+    <details className="mt-1">
+      <summary className="cursor-pointer select-none text-xs text-kumo-subtle">
+        Technical details
+      </summary>
+      {errorText ? <ToolIO label="Error" value={errorText} /> : null}
+      <ToolIO label="Input" value={input} />
+      <ToolIO label="Output" value={output} />
+    </details>
+  );
+}
+
 function ToolPartView({
   part,
   addToolApprovalResponse
@@ -183,20 +277,36 @@ function ToolPartView({
   if (!isToolUIPart(part)) return null;
   const toolName = getToolName(part);
 
-  // Completed
+  // Completed. The model writes the real answer; this is a short progress line.
   if (part.state === "output-available") {
+    const failure = appResultError(part.output);
     return (
       <div className="flex justify-start">
-        <Surface className="max-w-[85%] px-4 py-2.5 rounded-xl ring ring-kumo-line">
-          <div className="flex items-center gap-2 mb-1">
-            <GearIcon size={14} className="text-kumo-inactive" />
-            <Text size="xs" variant="secondary" bold>
-              {toolName}
+        <Surface
+          className={`max-w-[85%] px-4 py-2.5 rounded-xl ${
+            failure ? "ring-2 ring-kumo-danger" : "ring ring-kumo-line"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <GearIcon
+              size={14}
+              className={failure ? "text-kumo-danger" : "text-kumo-inactive"}
+            />
+            <Text size="sm" bold>
+              {toolProgress(toolName, failure ? "failed" : "done")}
             </Text>
-            <Badge variant="secondary">Done</Badge>
+            <Badge variant={failure ? "destructive" : "secondary"}>
+              {failure ? "Failed" : "Done"}
+            </Badge>
           </div>
-          <ToolIO label="Input" value={part.input} />
-          <ToolIO label="Output" value={part.output} />
+          {failure ? (
+            <div className="mt-1">
+              <Text size="xs" variant="secondary">
+                {failure}
+              </Text>
+            </div>
+          ) : null}
+          <TechnicalDetails input={part.input} output={part.output} />
         </Surface>
       </div>
     );
@@ -271,41 +381,43 @@ function ToolPartView({
     );
   }
 
-  // Errored
+  // Errored. The model explains it; raw error text stays in the details.
   if (part.state === "output-error") {
-    const errorText = part.errorText;
     return (
       <div className="flex justify-start">
         <Surface className="max-w-[85%] px-4 py-2.5 rounded-xl ring-2 ring-kumo-danger">
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex items-center gap-2">
             <XCircleIcon size={14} className="text-kumo-danger" />
-            <Text size="xs" variant="secondary" bold>
-              {toolName}
+            <Text size="sm" bold>
+              {toolProgress(toolName, "failed")}
             </Text>
             <Badge variant="destructive">Error</Badge>
           </div>
-          <div className="font-mono">
+          <div className="mt-1">
             <Text size="xs" variant="secondary">
-              {errorText || "Tool call failed"}
+              Please try again.
             </Text>
           </div>
+          <TechnicalDetails
+            input={part.input}
+            errorText={part.errorText || "Tool call failed"}
+          />
         </Surface>
       </div>
     );
   }
 
-  // Executing
+  // Executing. A plain progress line only; input may still be streaming.
   if (part.state === "input-available" || part.state === "input-streaming") {
     return (
       <div className="flex justify-start">
         <Surface className="max-w-[85%] px-4 py-2.5 rounded-xl ring ring-kumo-line">
           <div className="flex items-center gap-2">
             <GearIcon size={14} className="text-kumo-inactive animate-spin" />
-            <Text size="xs" variant="secondary">
-              Running {toolName}...
+            <Text size="sm" variant="secondary">
+              {toolProgress(toolName, "running")}
             </Text>
           </div>
-          <ToolIO label="Input" value={part.input} />
         </Surface>
       </div>
     );
@@ -1182,10 +1294,7 @@ function Chat() {
                         const isDone = part.state === "done" || !isStreaming;
                         return (
                           <div key={key} className="flex justify-start">
-                            <details
-                              className="max-w-[85%] w-full"
-                              open={!isDone}
-                            >
+                            <details className="max-w-[85%] w-full">
                               <summary className="flex items-center gap-2 cursor-pointer px-3 py-2 rounded-lg bg-purple-500/10 border border-purple-500/20 text-sm select-none">
                                 <BrainIcon
                                   size={14}

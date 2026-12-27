@@ -172,12 +172,36 @@ Each call is checked before it runs:
 `src/tool-policy.ts` classifies every listed action as `read`, `write` or
 `destructive`. Only `read` actions can run. `write` and `destructive` actions
 need a separate approval design before they can be enabled. To add Google
-Calendar, GitHub or Slack, add a policy profile and its tests; the execution
-core does not change.
+Calendar, GitHub or Slack, add a policy profile, an optional result projector
+and its tests; the execution core does not change.
 
-Results are cut to a safe size and marked truncated when cut. Private mail text
-is not logged. The per-minute limit on actions is a best-effort safeguard, not
-a security boundary.
+**Result projection.** Provider output is untrusted and often carries more
+than a chat needs. Before any data reaches the model, the toolkit's projector
+in `src/result-projection.ts` keeps only named, useful fields. The Gmail
+projector returns sender name, subject, date, a short preview and message
+references. It removes raw headers, DKIM data, HTML, base64 MIME parts, label
+IDs and other technical metadata. A full message read gets a plain-text body
+of at most 2,000 characters. This is the privacy boundary; the system prompt
+is not.
+
+**Progressive trimming.** After projection the result is bounded. If it is
+still over 20,000 characters, extra items are removed from the longest list
+first, then long text is shortened in steps. The result stays a usable list
+instead of being replaced by a single note.
+
+**Recovery.** The discovery registry lives in memory and can be empty after
+hibernation or on a new agent instance. In that case `runAppTool` makes one
+bounded, user-scoped search for the exact action, then repeats every policy,
+schema and argument check. An unapproved or unknown action never causes a
+search. Recovery is discovery, not permission.
+
+**Chat presentation.** Tool calls show a short progress line such as "Working
+with your apps…", never the tool name, JSON input or raw output. Technical
+details are folded away under "Technical details". The model writes the
+answer from the projected result and must not paste raw data. Private content
+is summarized, and verification codes or sign-in links are not repeated
+unless the user asks for that item. The per-minute limit on actions is a
+best-effort safeguard, not a security boundary.
 
 **Previews.** A preview build is a separate Worker version. Give it its own
 values, or leave it unconfigured and test with `npm run dev` and `.dev.vars`.
