@@ -272,7 +272,11 @@ export function progressMessage(
     const github = GITHUB_PROGRESS.find((entry) => entry.match.test(cleanSlug));
     if (github) return github[phase];
   }
-  if (name === "Slack") {\n    const slack = SLACK_PROGRESS.find((entry) => entry.match.test(cleanSlug));\n    if (slack) return slack[phase];\n  }\n  if (name === "Google Calendar") {
+  if (name === "Slack") {
+    const slack = SLACK_PROGRESS.find((entry) => entry.match.test(cleanSlug));
+    if (slack) return slack[phase];
+  }
+  if (name === "Google Calendar") {
     const calendar = CALENDAR_PROGRESS.find((entry) =>
       entry.match.test(cleanSlug)
     );
