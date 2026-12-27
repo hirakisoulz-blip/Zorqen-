@@ -235,6 +235,28 @@ test("Gmail draft results hide provider identifiers", () => {
   );
   assert.deepEqual(
     projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", {
+      data: {
+        response_data: {
+          id: "partial_draft_id",
+          error: { message: "nested provider failure" }
+        }
+      }
+    }),
+    { draftCreated: false }
+  );
+  assert.deepEqual(
+    projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", {
+      data: {
+        response_data: {
+          id: "partial_draft_id",
+          successful: false
+        }
+      }
+    }),
+    { draftCreated: false }
+  );
+  assert.deepEqual(
+    projectGmailResult("GMAIL_CREATE_EMAIL_DRAFT", {
       successfull: true,
       error: null
     }),
