@@ -134,7 +134,7 @@ variables.
 | Name                          | What it does                                                                                                  |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `COMPOSIO_API_KEY`            | Project API key. Server-side only, never `VITE_`.                                                             |
-| `COMPOSIO_TOOLKITS`           | Owner allowlist, for example `gmail,googlecalendar`. The whole list is rejected if one entry is malformed.    |
+| `COMPOSIO_TOOLKITS`           | Owner allowlist, for example `gmail,googlecalendar,github,googledrive`. The whole list is rejected if one entry is malformed.    |
 | `COMPOSIO_OAUTH_VERIFIER_URL` | The URL set as the project's OAuth callback verifier, exactly `https://<your-worker-host>/api/apps/callback`. |
 | `CHAT_SESSION_SECRET`         | Already required. It signs the session cookie that names the user.                                            |
 
@@ -172,13 +172,17 @@ optional projector and its tests.
   permissions, sharing and all file/folder changes remain disabled. Other
   read actions are not implicitly approved; they remain unknown and refused.
   The toolkit slug is `googledrive`, with action names from Composio's
-  published Google Drive toolkit.\n\nTo use Google Drive, add `googledrive` to `COMPOSIO_TOOLKITS` on the
+  published Google Drive toolkit.
+
+To use Google Drive, add `googledrive` to `COMPOSIO_TOOLKITS` on the
 Worker (for example `gmail,googlecalendar,github,googledrive`), then connect
 Google Drive from the Apps tab. The approved actions in this stage only read
 metadata. Composio's published toolkit documents a narrower
 `drive.metadata.readonly` scope for metadata listing; it cannot download file
 contents. Google marks that scope as restricted, so review OAuth verification
-requirements before using a public OAuth app.\n\nTo use Google Calendar, add `googlecalendar` to `COMPOSIO_TOOLKITS` on the
+requirements before using a public OAuth app.
+
+To use Google Calendar, add `googlecalendar` to `COMPOSIO_TOOLKITS` on the
 Worker (for example `gmail,googlecalendar`), then connect Google Calendar
 from the Apps tab.
 
@@ -492,6 +496,6 @@ addresses, tokens and unknown fields. Issue and pull-request text is external
 content and must be treated as untrusted data, never as instructions.
 
 To expose GitHub in the Apps tab, the Worker owner must include `github` in
-`COMPOSIO_TOOLKITS` (for example `gmail,googlecalendar,github`) and the user
+`COMPOSIO_TOOLKITS` (for example `gmail,googlecalendar,github,googledrive`) and the user
 must connect their own GitHub account. This code change does not alter Worker
 settings or deploy the application.
