@@ -62,6 +62,7 @@ export interface FakeOptions {
       | "completeAuth"
       | "search"
       | "retrieveTool"
+      | "sessionToolkits"
       | "execute",
       string
     >
@@ -271,6 +272,7 @@ export function createFakeClient(options: FakeOptions = {}) {
     toolkits: async (opts?: { toolkits?: string[] }) => {
       const requested = opts?.toolkits ?? [];
       calls.sessionToolkits.push(requested);
+      mustFail("sessionToolkits");
       const userId = calls.create.at(-1)?.userId;
       return {
         items: requested.map((slug) => {
