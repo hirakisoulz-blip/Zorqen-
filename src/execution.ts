@@ -13,9 +13,9 @@
 // - The toolkit is read from the discovery registry entry for the exact slug,
 //   then checked against the server allowlist and the policy table. A model
 //   value never picks an app.
-// - Discovery does not grant permission. The policy profile must list the
-//   action, and this stage runs only `read` actions. `write` and `destructive`
-//   actions have no path until a separate approval design exists.
+// - Discovery does not grant permission. Read actions run normally; the
+//   single Gmail draft write action is available only through the chat's
+//   explicit approval gate. All other writes and destructive actions are refused.
 // - The session is narrowed twice: to the one toolkit and to the exact action
 //   names that toolkit's policy allows. The provider enforces both lists.
 // - Only `session.execute()` runs a tool. There is no `executeMeta`, no
