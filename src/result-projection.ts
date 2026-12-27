@@ -277,12 +277,22 @@ export function projectGmailResult(toolSlug: string, data: unknown): unknown {
       const response =
         asRecord(pick(nested, ["response_data", "responseData"])) ?? nested;
       const draftId = pick(response, ["id", "draftId", "draft_id"]);
+      const topLevelError = pick(record, ["error"]);
+      const nestedError = pick(nested, ["error"]);
+      const hasError =
+        (topLevelError !== undefined && topLevelError !== null) ||
+        (nestedError !== undefined && nestedError !== null);
+      const explicitFailure =
+        pick(record, ["successful", "success", "successfull"]) === false ||
+        pick(nested, ["successful", "success", "successfull"]) === false;
       const successful =
-        pick(record, ["successful", "success"]) === true ||
-        pick(nested, ["successful", "success"]) === true;
+        pick(record, ["successful", "success", "successfull"]) === true ||
+        pick(nested, ["successful", "success", "successfull"]) === true;
       return {
         draftCreated:
-          successful || (typeof draftId === "string" && draftId.length > 0)
+          !hasError &&
+          !explicitFailure &&
+          (successful || (typeof draftId === "string" && draftId.length > 0))
       };
     }
 
