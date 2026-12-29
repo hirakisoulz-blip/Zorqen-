@@ -457,7 +457,13 @@ export async function recoverDiscoveredTool(
     .slice(0, MAX_QUERY_LENGTH);
   if (!query) return;
   try {
-    const { session } = await createUserSession(client, clerkUserId, env, {}, sessionStore);
+    const { session } = await createUserSession(
+      client,
+      clerkUserId,
+      env,
+      {},
+      sessionStore
+    );
     const response = await session.search({ query, toolkits });
     registry.remember(mapSearchResponse(response, toolkits).tools);
   } catch {
