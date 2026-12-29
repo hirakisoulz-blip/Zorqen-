@@ -372,6 +372,7 @@ test("does not reuse a session across different action scopes", async () => {
   assert.equal(calls.create.length, 2);
   assert.equal(calls.use.length, 0);
 });
+
 test("does not reuse a session after the owner narrows the toolkit allowlist", async () => {
   const { client, calls } = createFakeClient();
   const values = new Map<string, string>();
@@ -386,12 +387,25 @@ test("does not reuse a session after the owner narrows the toolkit allowlist", a
     tools: { gmail: { enable: ["GMAIL_FETCH_EMAILS"] } }
   };
 
-  await createUserSession(client, "user_one", env("gmail,github"), access, store);
-  await createUserSession(client, "user_one", env("github"), access, store);
+  await createUserSession(
+    client,
+    "user_one",
+    env("gmail,github"),
+    access,
+    store
+  );
+  await createUserSession(
+    client,
+    "user_one",
+    env("github"),
+    access,
+    store
+  );
 
   assert.equal(calls.create.length, 2);
   assert.equal(calls.use.length, 0);
 });
+
 test("session creation failures are safe and typed", async () => {
   const { client } = createFakeClient({
     fail: { create: "upstream 500 detail" }
