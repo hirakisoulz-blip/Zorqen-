@@ -227,11 +227,25 @@ async function askApproval(
       : { experimental_toolApprovalSecret: secret }),
     messages: [{ role: "user", content: "Please do that." }]
   });
-  await result.consumeStream();
-  const content = await result.content;
-  const request = content.find((part) => part.type === "tool-approval-request");
+  // Read the UI stream, not result.content: this is the exact boundary
+  // the browser receives, and the SDK emits the HMAC signature on this chunk.
+  const reader = result.toUIMessageStream().getReader();
+  let request:
+    | { approvalId: string; toolCallId: string; signature?: string }
+    | undefined;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value.type === "tool-approval-request") {
+      request = {
+        approvalId: value.approvalId,
+        toolCallId: value.toolCallId,
+        ...(value.signature ? { signature: value.signature } : {})
+      };
+    }
+  }
   if (!request) return null;
-  assert.equal(request.toolCall.toolCallId, toolCallId);
+  assert.equal(request.toolCallId, toolCallId);
   return { approvalId: request.approvalId, signature: request.signature };
 }
 
