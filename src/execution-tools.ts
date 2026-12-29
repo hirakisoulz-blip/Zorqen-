@@ -220,6 +220,51 @@ function approvalBinding(
   return stableJson([toolkit, toolSlug, args ?? {}]);
 }
 
+/** One model message, read as loose data. */
+function messagePart(value: unknown, key: string): unknown {
+  if (typeof value !== "object" || value === null) return undefined;
+  return (value as Record<string, unknown>)[key];
+}
+
+/**
+ * True when these model messages answer an approval request for this call.
+ *
+ * The AI SDK calls `needsApproval` twice for an approved call. The second call
+ * checks a user's approval response that is already in the message history.
+ * That second call must never register a new approval: otherwise a replayed
+ * or expired response, a new call ID or changed input could recreate one.
+ */
+function isApprovalResumption(messages: unknown, toolCallId: string): boolean {
+  if (!Array.isArray(messages)) return false;
+  const callIdByApproval = new Map<string, string>();
+  for (const message of messages) {
+    if (messagePart(message, "role") !== "assistant") continue;
+    const content = messagePart(message, "content");
+    if (!Array.isArray(content)) continue;
+    for (const part of content) {
+      if (messagePart(part, "type") !== "tool-approval-request") continue;
+      const approvalId = messagePart(part, "approvalId");
+      const callId = messagePart(part, "toolCallId");
+      if (typeof approvalId === "string" && typeof callId === "string") {
+        callIdByApproval.set(approvalId, callId);
+      }
+    }
+  }
+  if (callIdByApproval.size === 0) return false;
+  for (const message of messages) {
+    if (messagePart(message, "role") !== "tool") continue;
+    const content = messagePart(message, "content");
+    if (!Array.isArray(content)) continue;
+    for (const part of content) {
+      if (messagePart(part, "type") !== "tool-approval-response") continue;
+      const approvalId = messagePart(part, "approvalId");
+      if (typeof approvalId !== "string") continue;
+      if (callIdByApproval.get(approvalId) === toolCallId) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * One-use write approvals, bound to one AI SDK tool call ID.
  *
@@ -267,8 +312,17 @@ export class WriteApprovalStore {
   /**
    * Record an approval request for one exact call. Returns false when the call
    * ID is missing or already bound to a different action or input.
+   *
+   * `fromResumption` marks the AI SDK's check of a user's approval response.
+   * That check can only confirm a pending request for the same call and exact
+   * action. It never registers one, so a replayed, expired, transferred or
+   * altered approval fails closed.
    */
-  request(toolCallId: unknown, binding: string): boolean {
+  request(
+    toolCallId: unknown,
+    binding: string,
+    fromResumption = false
+  ): boolean {
     if (
       typeof toolCallId !== "string" ||
       !toolCallId ||
@@ -279,6 +333,15 @@ export class WriteApprovalStore {
     const now = this.#now();
     this.#prune(now);
     const existing = this.#entries.get(toolCallId);
+    if (fromResumption) {
+      if (!existing) return false;
+      if (existing.binding !== binding) {
+        this.#entries.delete(toolCallId);
+        return false;
+      }
+      existing.expiresAt = now + this.ttlMs;
+      return true;
+    }
     if (existing) {
       if (existing.binding !== binding) {
         this.#entries.delete(toolCallId);
@@ -344,7 +407,7 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
       }),
       needsApproval: async (
         { toolSlug, arguments: toolArguments },
-        options?: { toolCallId?: string }
+        options?: { toolCallId?: string; messages?: unknown }
       ) => {
         try {
           const entry = deps.registry.get(toolSlug);
@@ -362,9 +425,16 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
           // No approval is offered, and `execute` refuses the write.
           if (!entry.inputSchema) return false;
           const args = validateToolArguments(entry.inputSchema, toolArguments);
+          // The SDK's approval check must match a pending request. It must
+          // never create one, or the user's old response would authorize it.
+          const resumed = isApprovalResumption(
+            options?.messages,
+            typeof options?.toolCallId === "string" ? options.toolCallId : ""
+          );
           return approvals.request(
             options?.toolCallId,
-            approvalBinding(entry.toolkit, toolSlug, args)
+            approvalBinding(entry.toolkit, toolSlug, args),
+            resumed
           );
         } catch {
           return false;

@@ -2419,6 +2419,21 @@ test("repeated approval requests cannot corrupt approval state", () => {
   assert.equal(store.consume("call_a", "[gmail,draft,{}]"), false);
 });
 
+test("checking an approval response never registers a new approval", () => {
+  const store = new WriteApprovalStore();
+  // A response cannot create a pending approval.
+  assert.equal(store.request("call_resume", "[slack,send,{}]", true), false);
+  assert.equal(store.size, 0);
+
+  // A real request does, and only the same binding can use it.
+  assert.equal(store.request("call_resume", "[slack,send,{}]"), true);
+  assert.equal(store.request("call_resume", "[slack,send,{}]", true), true);
+  assert.equal(store.request("call_resume", "[slack,send,{}]", true), true);
+  assert.equal(store.request("call_resume", "[slack,other,{}]", true), false);
+  // The mismatched check used up the approval.
+  assert.equal(store.consume("call_resume", "[slack,send,{}]"), false);
+});
+
 test("approval storage stays bounded", () => {
   const store = new WriteApprovalStore({ maxEntries: 3 });
   for (const id of ["call_1", "call_2", "call_3", "call_4"]) {
