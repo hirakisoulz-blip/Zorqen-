@@ -228,6 +228,7 @@ function depsFor(
   sessionStore?: {
     get(key: string): Promise<string | undefined>;
     put(key: string, sessionId: string): Promise<void>;
+    delete(key: string): Promise<void>;
   }
 ) {
   return {
