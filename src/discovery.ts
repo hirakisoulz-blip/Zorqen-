@@ -17,6 +17,7 @@
 import {
   type ComposioClient,
   type ComposioSession,
+  type ComposioSessionStore,
   ComposioSetupError,
   allowlistFromEnv,
   composioUserId,
@@ -337,7 +338,8 @@ export async function searchAppTools(
   clerkUserId: string,
   query: unknown,
   env: Pick<Env, "COMPOSIO_TOOLKITS">,
-  registry: DiscoveryRegistry
+  registry: DiscoveryRegistry,
+  sessionStore?: ComposioSessionStore
 ): Promise<DiscoverySearchResult> {
   registry.claim(clerkUserId);
   const toolkits = allowlistFromEnv(env);
@@ -347,7 +349,7 @@ export async function searchAppTools(
 
   let response: SearchResponse;
   try {
-    const { session } = await createUserSession(client, clerkUserId, env);
+    const { session } = await createUserSession(client, clerkUserId, env, {}, sessionStore);
     response = await session.search({ query: cleanQuery, toolkits });
   } catch (error) {
     if (error instanceof ComposioSetupError) throw error;
@@ -440,7 +442,8 @@ export async function recoverDiscoveredTool(
   slug: string,
   env: Pick<Env, "COMPOSIO_TOOLKITS">,
   toolkits: string[],
-  registry: DiscoveryRegistry
+  registry: DiscoveryRegistry,
+  sessionStore?: ComposioSessionStore
 ): Promise<void> {
   const query = slug
     .replace(/[_-]+/g, " ")
@@ -448,7 +451,7 @@ export async function recoverDiscoveredTool(
     .slice(0, MAX_QUERY_LENGTH);
   if (!query) return;
   try {
-    const { session } = await createUserSession(client, clerkUserId, env);
+    const { session } = await createUserSession(client, clerkUserId, env, {}, sessionStore);
     const response = await session.search({ query, toolkits });
     registry.remember(mapSearchResponse(response, toolkits).tools);
   } catch {
@@ -470,7 +473,8 @@ export async function getAppToolSchemas(
   clerkUserId: string,
   slugs: unknown,
   env: Pick<Env, "COMPOSIO_TOOLKITS">,
-  registry: DiscoveryRegistry
+  registry: DiscoveryRegistry,
+  sessionStore?: ComposioSessionStore
 ): Promise<DiscoverySchemaResult> {
   registry.claim(clerkUserId);
   const toolkits = allowlistFromEnv(env);
@@ -497,7 +501,8 @@ export async function getAppToolSchemas(
         slug,
         env,
         toolkits,
-        registry
+        registry,
+        sessionStore
       );
       entry = registry.get(slug);
       if (entry && !toolkits.includes(entry.toolkit)) entry = undefined;
