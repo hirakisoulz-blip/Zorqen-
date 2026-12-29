@@ -330,8 +330,9 @@ export function createFakeClient(options: FakeOptions = {}) {
         mustFail("use");
         if (options.missingSessionIds?.includes(sessionId)) {
           throw Object.assign(new Error("Session not found"), {
-            // Match Composio's documented API error envelope.
-            error: { status: options.missingSessionStatus ?? 404 }
+            // @composio/core exposes the HTTP response status as statusCode
+            // on ComposioError (the SDK's public error shape).
+            statusCode: options.missingSessionStatus ?? 404
           });
         }
         return session;
