@@ -340,6 +340,8 @@ export type ComposioSession = Awaited<
 export interface ComposioSessionStore {
   get(key: string): Promise<string | undefined>;
   put(key: string, sessionId: string): Promise<void>;
+  /** Serialize session creation for one key within the owning Agent instance. */
+  withLock?<T>(key: string, operation: () => Promise<T>): Promise<T>;
 }
 
 function sessionStoreKey(
@@ -383,20 +385,25 @@ export async function createUserSession(
   try {
     if (store) {
       const key = sessionStoreKey(userId, access, toolkits);
-      const existingId = await store.get(key);
-      if (existingId) {
-        const session = await client.sessions.use(existingId);
+      const getOrCreate = async () => {
+        const existingId = await store.get(key);
+        if (existingId) {
+          const session = await client.sessions.use(existingId);
+          return { userId, session };
+        }
+        const session = await client.sessions.create(
+          userId,
+          sessionConfig(toolkits, access)
+        );
+        if (!session.sessionId) {
+          throw new Error("Composio returned a session without an ID");
+        }
+        await store.put(key, session.sessionId);
         return { userId, session };
-      }
-      const session = await client.sessions.create(
-        userId,
-        sessionConfig(toolkits, access)
-      );
-      if (!session.sessionId) {
-        throw new Error("Composio returned a session without an ID");
-      }
-      await store.put(key, session.sessionId);
-      return { userId, session };
+      };
+      return store.withLock
+        ? await store.withLock(key, getOrCreate)
+        : await getOrCreate();
     }
     const session = await client.sessions.create(
       userId,
