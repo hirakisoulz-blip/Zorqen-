@@ -315,6 +315,9 @@ test("reuses a session for the same user and scope", async () => {
     get: async (key: string) => values.get(key),
     put: async (key: string, sessionId: string) => {
       values.set(key, sessionId);
+    },
+    delete: async (key: string) => {
+      values.delete(key);
     }
   };
 
@@ -346,6 +349,9 @@ test("concurrent requests create only one session for the same scope", async () 
     get: async (key: string) => values.get(key),
     put: async (key: string, sessionId: string) => {
       values.set(key, sessionId);
+    },
+    delete: async (key: string) => {
+      values.delete(key);
     },
     withLock: async <T>(key: string, operation: () => Promise<T>) => {
       const previous = locks.get(key);
@@ -381,6 +387,9 @@ test("isolates sessions by action scope", async () => {
     get: async (key: string) => values.get(key),
     put: async (key: string, sessionId: string) => {
       values.set(key, sessionId);
+    },
+    delete: async (key: string) => {
+      values.delete(key);
     }
   };
 
@@ -416,6 +425,9 @@ test("isolates sessions after allowlist changes", async () => {
     get: async (key: string) => values.get(key),
     put: async (key: string, sessionId: string) => {
       values.set(key, sessionId);
+    },
+    delete: async (key: string) => {
+      values.delete(key);
     }
   };
   const access = {
@@ -434,6 +446,77 @@ test("isolates sessions after allowlist changes", async () => {
 
   assert.equal(calls.create.length, 2);
   assert.equal(calls.use.length, 0);
+});
+
+test("replaces a stored session when Composio reports it missing", async () => {
+  const { client, calls } = createFakeClient({
+    missingSessionIds: ["session_gone"]
+  });
+  const values = new Map<string, string>();
+  const store = {
+    get: async (key: string) => values.get(key),
+    put: async (key: string, sessionId: string) => {
+      values.set(key, sessionId);
+    },
+    delete: async (key: string) => {
+      values.delete(key);
+    }
+  };
+
+  const first = await createUserSession(
+    client,
+    "user_one",
+    env("gmail"),
+    {},
+    store
+  );
+  assert.equal(first.session.sessionId, "session_test");
+  const key = [...values.keys()][0];
+  assert.ok(key);
+  values.set(key, "session_gone");
+
+  const recovered = await createUserSession(
+    client,
+    "user_one",
+    env("gmail"),
+    {},
+    store
+  );
+
+  assert.deepEqual(calls.use, ["session_gone"]);
+  assert.equal(calls.create.length, 2);
+  assert.equal(recovered.session.sessionId, "session_test");
+  assert.equal(values.get(key), "session_test");
+});
+
+test("does not replace a stored session for non-404 provider failures", async () => {
+  const { client, calls } = createFakeClient({
+    missingSessionIds: ["session_unavailable"],
+    missingSessionStatus: 503
+  });
+  const values = new Map<string, string>();
+  const store = {
+    get: async (key: string) => values.get(key),
+    put: async (key: string, sessionId: string) => {
+      values.set(key, sessionId);
+    },
+    delete: async (key: string) => {
+      values.delete(key);
+    }
+  };
+  await createUserSession(client, "user_one", env("gmail"), {}, store);
+  const key = [...values.keys()][0];
+  assert.ok(key);
+  values.set(key, "session_unavailable");
+
+  await assert.rejects(
+    () => createUserSession(client, "user_one", env("gmail"), {}, store),
+    (error: unknown) =>
+      error instanceof ComposioSetupError && error.code === "session_failed"
+  );
+
+  assert.equal(calls.create.length, 1);
+  assert.equal(values.get(key), "session_unavailable");
 });
 
 test("session creation failures are safe and typed", async () => {
