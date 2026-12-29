@@ -771,22 +771,28 @@ test("execution recovery reuses the persisted discovery session", async () => {
   // storage. Recovery must use the saved discovery session rather than
   // silently creating another one.
   const registry = new DiscoveryRegistry("user_one");
-  const result = await runAppTool(
-    depsFor(client, registry, new ExecutionLimiter(), "gmail", sessionStore),
-    "GMAIL_FETCH_EMAILS",
-    { query: "hi" }
+  const deps = depsFor(
+    client,
+    registry,
+    new ExecutionLimiter(),
+    "gmail",
+    sessionStore
   );
+  const result = await runAppTool(deps, "GMAIL_FETCH_EMAILS", {
+    query: "hi"
+  });
 
   assert.equal(result.toolkit, "gmail");
   assert.equal(calls.search.length, 2);
   assert.deepEqual(calls.use, ["session_test"]);
   // One discovery session plus one separately scoped execution session.
   assert.equal(calls.create.length, 2);
-  assert.deepEqual(
-    (calls.create[1]?.config as { tools?: Record<string, { enable?: string[] }> }).tools
-      ?.gmail?.enable,
-    ["GMAIL_FETCH_EMAILS"]
-  );
+  const executionConfig = calls.create[1]?.config as {
+    tools?: Record<string, { enable?: string[] }>;
+  };
+  assert.deepEqual(executionConfig.tools?.gmail?.enable, [
+    "GMAIL_FETCH_EMAILS"
+  ]);
   assert.equal(calls.execute.length, 1);
 });
 
