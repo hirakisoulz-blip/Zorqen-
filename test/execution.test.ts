@@ -149,6 +149,16 @@ const DRAFT_TOOL: FakeSearchTool = {
   }
 };
 
+const DRIVE_TOOL: FakeSearchTool = {
+  slug: "GOOGLEDRIVE_LIST_FILES",
+  toolkit: "googledrive",
+  description: "List files in the connected Drive account.",
+  inputSchema: {
+    type: "object",
+    properties: { query: { type: "string" } }
+  }
+};
+
 const SLACK_TOOL: FakeSearchTool = {
   slug: "SLACK_FETCH_MESSAGES",
   toolkit: "slack",
@@ -664,9 +674,8 @@ test("a newly allowlisted app runs a discovered read without a per-app policy pr
 test("a tool cannot run under the wrong toolkit", async () => {
   const { client, calls } = createFakeClient({ accounts: [ACCOUNT] });
   const registry = new DiscoveryRegistry("user_one");
-  // The registry claims a Gmail action belongs to Slack. The policy lookup for
-  // Slack has no entry for it, so the call is refused. The Slack allowlist
-  // entry is present, so policy is the gate under test.
+  // The registry claims a Gmail action belongs to Slack. The action/toolkit
+  // prefix check rejects this inconsistent discovery record.
   registry.remember([discovered("GMAIL_FETCH_EMAILS", "slack")]);
 
   assert.equal(
@@ -681,6 +690,26 @@ test("a tool cannot run under the wrong toolkit", async () => {
   );
   assert.equal(calls.create.length, 0);
   assert.equal(calls.execute.length, 0);
+});
+
+test("Drive reads use the same generic execution engine", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [DRIVE_TOOL],
+    accounts: [ACCOUNT]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([
+    discovered("GOOGLEDRIVE_LIST_FILES", "googledrive", DRIVE_TOOL.inputSchema)
+  ]);
+
+  const result = await runAppTool(
+    depsFor(client, registry, new ExecutionLimiter(), "googledrive"),
+    "GOOGLEDRIVE_LIST_FILES",
+    { query: "quarterly report" }
+  );
+  assert.equal(result.toolkit, "googledrive");
+  assert.equal(calls.execute.length, 1);
+  assert.equal(calls.execute[0]?.toolSlug, "GOOGLEDRIVE_LIST_FILES");
 });
 
 test("a read action that is not connected does not run", async () => {
@@ -1915,7 +1944,8 @@ test("every discovered non-destructive write requests approval; reads do not", a
     discovered("GMAIL_CREATE_EMAIL_DRAFT"),
     discovered("GMAIL_FETCH_EMAILS"),
     discovered("GMAIL_SEND_EMAIL"),
-    discovered("SLACK_UPDATE_MESSAGE", "slack")
+    discovered("SLACK_UPDATE_MESSAGE", "slack"),
+    discovered("SLACK_DELETE_MESSAGE", "slack")
   ]);
   const tools = createExecutionTools({
     env: fullEnv("gmail,slack"),
@@ -1962,6 +1992,13 @@ test("every discovered non-destructive write requests approval; reads do not", a
       arguments: { channel: "c1", text: "Updated" }
     }),
     true
+  );
+  assert.equal(
+    await runTool.needsApproval({
+      toolSlug: "SLACK_DELETE_MESSAGE",
+      arguments: { channel: "c1", ts: "123" }
+    }),
+    false
   );
 });
 
