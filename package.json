@@ -18,7 +18,7 @@
     "types": "wrangler types env.d.ts",
     "format": "oxfmt --write .",
     "lint": "oxlint src/",
-    "test": "node --import ./test/ts-resolver.mjs --test test/composio.test.ts test/apps.test.ts test/auth.test.ts test/routes.test.ts test/discovery.test.ts test/execution.test.ts test/presentation.test.ts test/calendar.test.ts test/github.test.ts",
+    "test": "node --import ./test/ts-resolver.mjs --test test/composio.test.ts test/apps.test.ts test/auth.test.ts test/routes.test.ts test/discovery.test.ts test/execution.test.ts test/identity-isolation.test.ts test/discovered-tool-policy.test.ts test/approval-lifecycle.test.ts test/presentation.test.ts test/calendar.test.ts test/github.test.ts",
     "check": "oxfmt --check . && oxlint src/ && tsc"
   },
   "dependencies": {

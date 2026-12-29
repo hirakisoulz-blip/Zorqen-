@@ -1,9 +1,8 @@
-// Server-only, policy-driven app execution core for Zorqen (Stage 3C).
+// Server-only, discovery-driven app execution core for Zorqen.
 //
-// One engine serves every supported app. The app is not named in this module;
-// the toolkit comes from the user's trusted discovery registry, and the
-// permission to run comes from the server-side policy table in
-// `./tool-policy`.
+// One engine serves every owner-allowlisted Composio toolkit. The toolkit and
+// exact action come from the user's trusted discovery registry; a conservative
+// shared classifier decides read/write/destructive risk without app catalogues.
 //
 // Rules for this module:
 // - Identity comes only from the verified Clerk user ID that the chat agent
@@ -11,26 +10,25 @@
 //   or a model argument as identity. No user ID, account ID, session ID,
 //   toolkit list or execution scope is accepted from the model.
 // - The toolkit is read from the discovery registry entry for the exact slug,
-//   then checked against the server allowlist and the policy table. A model
-//   value never picks an app.
-// - Discovery does not grant permission. Read actions run normally; the
-//   single Gmail draft write action is available only through the chat's
-//   explicit approval gate. All other writes and destructive actions are refused.
-// - The session is narrowed twice: to the one toolkit and to the exact action
-//   names that toolkit's policy allows. The provider enforces both lists.
+//   then checked against the owner allowlist and action/toolkit slug ownership.
+//   A model value never picks an app.
+// - Discovery does not grant permission. Safe classified reads can run;
+//   non-destructive writes require exact per-call approval; destructive and
+//   ambiguous actions are refused.
+// - The session is narrowed to the one toolkit and exact discovered action.
 // - Only `session.execute()` runs a tool. There is no `executeMeta`, no
 //   `proxyExecute`, no remote sandbox and no direct `tools.execute` call.
 // - Tool arguments are checked against the schema this user discovered, with
 //   strict limits. Unknown fields are refused, never forwarded.
-// - Provider output is untrusted. It is first projected by the toolkit's
-//   server-side projector (see `./tool-policy` and `./result-projection`),
-//   then bounded. Projection is the privacy boundary, not a prompt.
+// - Provider output is untrusted. It is projected by a toolkit-specific
+//   projector or the shared generic sanitizer, then bounded. Projection is
+//   the privacy boundary, not a prompt.
 // - A result that is still too large is trimmed progressively: extra items
 //   go first, then long text is shortened. Useful data is kept.
 // - If the tool is missing from memory (a new agent or after hibernation),
-//   one bounded, user-scoped recovery search may find it again. Recovery is
-//   discovery, not permission: every policy, schema and argument check still
-//   runs, and an unapproved slug never causes a search.
+//   one bounded, user-scoped recovery search may find a read candidate again.
+//   Recovery is discovery, not permission: classification, schema and argument
+//   checks still run, and a write never triggers recovery.
 // - Provider error text, log IDs, tokens and account IDs stay on the server.
 // - Nothing here logs. A rate limit is a best-effort safeguard only, never a
 //   security boundary.
@@ -50,11 +48,12 @@ import {
   recoverDiscoveredTool
 } from "./discovery";
 import {
-  classifyTool,
-  isReadActionAnywhere,
-  isApprovalGatedTool,
-  projectToolResult
-} from "./tool-policy";
+  classifyDiscoveredTool,
+  discoveredToolMatchesToolkit,
+  isReadCandidateSlug
+} from "./discovered-tool-policy";
+import { projectToolResult } from "./tool-policy";
+import { projectGenericResult } from "./result-projection";
 
 // ── Limits ────────────────────────────────────────────────────────────
 
@@ -551,14 +550,14 @@ export interface AppToolDeps {
  * Run one policy-approved action for the verified user.
  *
  * The caller may choose only the tool name and its arguments. The app comes
- * from the discovery registry entry, the allowlist and the policy table. Every
- * other value is built here from the server environment and the agent's own
- * verified identity.
+ * from the discovery registry entry and owner allowlist. Every other value is
+ * built here from the server environment and the agent's verified identity.
  */
 export async function runAppTool(
   deps: AppToolDeps,
   toolSlug: unknown,
-  toolArguments: unknown
+  toolArguments: unknown,
+  approvedWrite = false
 ): Promise<AppToolResult> {
   // 1. Identity is checked first, against this registry's own owner.
   deps.registry.claim(deps.clerkUserId);
@@ -582,12 +581,11 @@ export async function runAppTool(
   let entry: DiscoveredTool | undefined = deps.registry.get(toolSlug);
   if (!entry) {
     // The agent's memory is empty after hibernation or on a new instance.
-    // One bounded, user-scoped search may recover a read action or the one
-    // exact approval-gated Gmail draft action. Other writes and unknown slugs
-    // are refused before any provider request or budget.
-    const mayRecoverRead = isReadActionAnywhere(toolSlug);
-    const mayRecoverDraft = isApprovalGatedTool("gmail", toolSlug);
-    if (!mayRecoverRead && !mayRecoverDraft) throw notAllowed();
+    // One bounded, user-scoped search may recover a read-like action. Writes
+    // require a discovered schema and an approval token, so they are never
+    // recovered and executed from an empty registry.
+    const mayRecoverRead = isReadCandidateSlug(toolSlug);
+    if (!mayRecoverRead) throw notAllowed();
     budgetTaken = true;
     if (!deps.limiter.tryTake()) throw rateLimited();
     let searches = 0;
@@ -613,17 +611,20 @@ export async function runAppTool(
   }
   const toolkit = entry.toolkit;
 
-  // 4. The registry toolkit must be on the owner's server allowlist.
-  if (!toolkits.includes(toolkit)) throw notAllowed();
+  // 4. The registry toolkit must be owner-allowlisted and the action slug
+  //    must belong to that toolkit. Discovery is the source of this mapping.
+  if (!toolkits.includes(toolkit) || !discoveredToolMatchesToolkit(entry)) {
+    throw notAllowed();
+  }
 
-  // 5. Permission comes from policy, never from discovery. Reads are allowed
-  //    normally. Only the exact Gmail draft action is an approved write; the
-  //    AI SDK requires explicit user approval before this tool's execute runs.
-  const toolKind = classifyTool(toolkit, toolSlug);
-  const approvalGatedWrite = isApprovalGatedTool(toolkit, toolSlug);
-  if (toolKind !== "read" && !approvalGatedWrite) throw notAllowed();
+  // 5. Classify the discovered action without a per-app execution catalogue.
+  //    Reads can run; non-destructive writes require this exact call's approval;
+  //    destructive and ambiguous actions always fail closed.
+  const toolKind = classifyDiscoveredTool(entry);
+  if (!toolKind || toolKind === "destructive") throw notAllowed();
+  if (toolKind === "write" && !approvedWrite) throw notAllowed();
   // The provider session is narrowed to this one exact action, not the full
-  // toolkit allowlist. This prevents a draft session from exposing send tools.
+  // toolkit allowlist. A write session cannot expose sibling actions.
   const allowedTools = [toolSlug];
 
   // 6. Best-effort limit. A refused action never uses up the user's budget.
@@ -643,7 +644,12 @@ export async function runAppTool(
     deps.registry.remember([repaired]);
     entry = repaired;
   }
-  if (!entry.inputSchema || entry.toolkit !== toolkit) {
+  if (
+    !entry.inputSchema ||
+    entry.toolkit !== toolkit ||
+    entry.slug !== toolSlug ||
+    classifyDiscoveredTool(entry) !== toolKind
+  ) {
     throw new ComposioSetupError(
       "schema_unavailable",
       "This action could not be checked right now. Nothing was run."
@@ -652,9 +658,9 @@ export async function runAppTool(
 
   // 8. Arguments must fit the discovered schema and the hard limits.
   const args = validateToolArguments(entry.inputSchema, toolArguments);
-  // Stage 3I creates plain-text drafts only. HTML is not needed for this
-  // workflow and would make the approval preview harder to inspect reliably.
-  if (approvalGatedWrite) {
+  // The original Gmail draft flow remains plain-text only. This validation is
+  // separate from the generic policy-driven approval gate for future writes.
+  if (toolkit === "gmail" && toolSlug === "GMAIL_CREATE_EMAIL_DRAFT") {
     const recipient = args.recipient_email;
     const subject = args.subject;
     const body = args.body;
@@ -671,8 +677,8 @@ export async function runAppTool(
     }
   }
 
-  // 9. A user-scoped session, narrowed to one toolkit and to the exact action
-  //    names that toolkit's policy allows.
+  // 9. A user-scoped session, narrowed to one toolkit and this exact
+  //    discovered action. The provider cannot widen the action scope.
   let session;
   try {
     const created = await createUserSession(
@@ -682,8 +688,8 @@ export async function runAppTool(
       {
         toolkits: [toolkit],
         tools: { [toolkit]: { enable: allowedTools } },
-        // Read sessions disable all write hints. The draft session exposes
-        // only GMAIL_CREATE_EMAIL_DRAFT, so createHint may remain enabled.
+        // Read sessions disable write hints. A write session is possible only
+        // after the AI SDK approval gate and exposes this exact action alone.
         blockWriteHints: toolKind === "read"
       },
       deps.sessionStore
@@ -735,15 +741,18 @@ export async function runAppTool(
     );
   }
 
-  // 13. The toolkit's server-side projector keeps only useful, safe fields.
-  //     The size limit applies after projection.
+  // 13. Use the toolkit projector when one exists; otherwise apply the generic
+  //     secret-filtering projection. The size limit applies after projection.
   const projected = projectToolResult(toolkit, toolSlug, result.data);
-  const bounded = boundToolOutput(projected.data);
+  const safeData = projected.projected
+    ? projected.data
+    : projectGenericResult(projected.data);
+  const bounded = boundToolOutput(safeData);
   return {
     toolSlug,
     toolkit,
     data: bounded.data,
     truncated: bounded.truncated,
-    projected: projected.projected
+    projected: true
   };
 }
