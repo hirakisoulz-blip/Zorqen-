@@ -46,6 +46,7 @@ export class ChatAgent extends AIChatAgent<Env> {
   // Best-effort limit on app actions. It lives in memory with this agent and
   // resets after hibernation, so it is not a security boundary.
   #executionLimiter = new ExecutionLimiter();
+  #composioSessionLocks = new Map<string, Promise<void>>();
 
   onStart() {
     // Configure OAuth popup behavior for MCP servers that require authentication
@@ -99,6 +100,23 @@ export class ChatAgent extends AIChatAgent<Env> {
       get: async (key) => this.ctx.storage.get<string>(key),
       put: async (key, sessionId) => {
         await this.ctx.storage.put(key, sessionId);
+      },
+      withLock: async <T>(key: string, operation: () => Promise<T>) => {
+        const previous = this.#composioSessionLocks.get(key);
+        let release!: () => void;
+        const current = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        this.#composioSessionLocks.set(key, current);
+        await previous;
+        try {
+          return await operation();
+        } finally {
+          release();
+          if (this.#composioSessionLocks.get(key) === current) {
+            this.#composioSessionLocks.delete(key);
+          }
+        }
       }
     };
   }
