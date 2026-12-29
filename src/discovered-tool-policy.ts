@@ -102,7 +102,10 @@ export function classifyDiscoveredTool(
   const normalizedSlug = tool.slug.toUpperCase();
   // Meta-router and local tools are never app actions, even when their names
   // contain words such as SEARCH or READ.
-  if (normalizedSlug.startsWith("COMPOSIO_") || normalizedSlug.startsWith("LOCAL_")) {
+  if (
+    normalizedSlug.startsWith("COMPOSIO_") ||
+    normalizedSlug.startsWith("LOCAL_")
+  ) {
     return null;
   }
   const slugWords = words(tool.slug.replace(/[-_]+/g, " "));
@@ -127,7 +130,10 @@ export function classifyDiscoveredTool(
   return null;
 }
 
-/** A slug-only hint used solely to decide whether a read-only recovery search is safe. */
+/**
+ * A slug-only hint used solely to decide whether a read-only recovery search
+ * is safe.
+ */
 export function isReadCandidateSlug(slug: unknown): boolean {
   if (
     typeof slug !== "string" ||
