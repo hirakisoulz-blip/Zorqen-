@@ -13,18 +13,18 @@
 // - The toolkit is read from the discovery registry entry for the exact slug,
 //   then checked against the server allowlist and the policy table. A model
 //   value never picks an app.
-// - Discovery does not grant permission. Read actions run normally; the
-//   single Gmail draft write action is available only through the chat's
-//   explicit approval gate. All other writes and destructive actions are refused.
+// - Discovery does not grant permission. Only server-enabled reads and
+//   explicitly approval-gated writes can run. All other writes and destructive
+//   actions are refused.
 // - The session is narrowed twice: to the one toolkit and to the exact action
 //   names that toolkit's policy allows. The provider enforces both lists.
 // - Only `session.execute()` runs a tool. There is no `executeMeta`, no
 //   `proxyExecute`, no remote sandbox and no direct `tools.execute` call.
 // - Tool arguments are checked against the schema this user discovered, with
 //   strict limits. Unknown fields are refused, never forwarded.
-// - Provider output is untrusted. It is first projected by the toolkit's
-//   server-side projector (see `./tool-policy` and `./result-projection`),
-//   then bounded. Projection is the privacy boundary, not a prompt.
+// - Provider output is untrusted. It is projected by a toolkit-specific
+//   projector or the shared generic sanitizer, then bounded. Projection is
+//   the privacy boundary, not a prompt.
 // - A result that is still too large is trimmed progressively: extra items
 //   go first, then long text is shortened. Useful data is kept.
 // - If the tool is missing from memory (a new agent or after hibernation),
@@ -50,11 +50,15 @@ import {
   recoverDiscoveredTool
 } from "./discovery";
 import {
+  classifyDiscoveredTool,
+  isReadCandidateSlug
+} from "./discovered-tool-policy";
+import {
   classifyTool,
-  isReadActionAnywhere,
   isApprovalGatedTool,
   projectToolResult
 } from "./tool-policy";
+import { projectGenericResult } from "./result-projection";
 
 // ── Limits ────────────────────────────────────────────────────────────
 
@@ -558,7 +562,8 @@ export interface AppToolDeps {
 export async function runAppTool(
   deps: AppToolDeps,
   toolSlug: unknown,
-  toolArguments: unknown
+  toolArguments: unknown,
+  approvedWrite = false
 ): Promise<AppToolResult> {
   // 1. Identity is checked first, against this registry's own owner.
   deps.registry.claim(deps.clerkUserId);
@@ -582,12 +587,11 @@ export async function runAppTool(
   let entry: DiscoveredTool | undefined = deps.registry.get(toolSlug);
   if (!entry) {
     // The agent's memory is empty after hibernation or on a new instance.
-    // One bounded, user-scoped search may recover a read action or the one
-    // exact approval-gated Gmail draft action. Other writes and unknown slugs
-    // are refused before any provider request or budget.
-    const mayRecoverRead = isReadActionAnywhere(toolSlug);
-    const mayRecoverDraft = isApprovalGatedTool("gmail", toolSlug);
-    if (!mayRecoverRead && !mayRecoverDraft) throw notAllowed();
+    // One bounded, user-scoped search may recover a read-like action. Writes
+    // require a discovered schema and an approval token, so they are never
+    // recovered and executed from an empty registry.
+    const mayRecoverRead = isReadCandidateSlug(toolSlug);
+    if (!mayRecoverRead) throw notAllowed();
     budgetTaken = true;
     if (!deps.limiter.tryTake()) throw rateLimited();
     let searches = 0;
@@ -616,12 +620,19 @@ export async function runAppTool(
   // 4. The registry toolkit must be on the owner's server allowlist.
   if (!toolkits.includes(toolkit)) throw notAllowed();
 
-  // 5. Permission comes from policy, never from discovery. Reads are allowed
-  //    normally. Only the exact Gmail draft action is an approved write; the
-  //    AI SDK requires explicit user approval before this tool's execute runs.
+  // 5. The central server policy is authoritative. Discovery metadata must
+  //    agree with that policy; only explicitly enabled reads or approved writes run.
+  const discoveredKind = classifyDiscoveredTool(entry);
   const toolKind = classifyTool(toolkit, toolSlug);
-  const approvalGatedWrite = isApprovalGatedTool(toolkit, toolSlug);
-  if (toolKind !== "read" && !approvalGatedWrite) throw notAllowed();
+  if (!toolKind || discoveredKind !== toolKind) {
+    throw notAllowed();
+  }
+  const approvalRequiredWrite =
+    toolKind === "write" && isApprovalGatedTool(toolkit, toolSlug);
+  const approvedGenericWrite = approvalRequiredWrite && approvedWrite;
+  if (toolKind !== "read" && !approvedGenericWrite) {
+    throw notAllowed();
+  }
   // The provider session is narrowed to this one exact action, not the full
   // toolkit allowlist. This prevents a draft session from exposing send tools.
   const allowedTools = [toolSlug];
@@ -643,7 +654,12 @@ export async function runAppTool(
     deps.registry.remember([repaired]);
     entry = repaired;
   }
-  if (!entry.inputSchema || entry.toolkit !== toolkit) {
+  if (
+    !entry.inputSchema ||
+    entry.toolkit !== toolkit ||
+    entry.slug !== toolSlug ||
+    classifyDiscoveredTool(entry) !== toolKind
+  ) {
     throw new ComposioSetupError(
       "schema_unavailable",
       "This action could not be checked right now. Nothing was run."
@@ -652,9 +668,9 @@ export async function runAppTool(
 
   // 8. Arguments must fit the discovered schema and the hard limits.
   const args = validateToolArguments(entry.inputSchema, toolArguments);
-  // Stage 3I creates plain-text drafts only. HTML is not needed for this
-  // workflow and would make the approval preview harder to inspect reliably.
-  if (approvalGatedWrite) {
+  // The original Gmail draft flow remains plain-text only. This validation is
+  // separate from the generic policy-driven approval gate for future writes.
+  if (toolkit === "gmail" && toolSlug === "GMAIL_CREATE_EMAIL_DRAFT") {
     const recipient = args.recipient_email;
     const subject = args.subject;
     const body = args.body;
@@ -682,8 +698,8 @@ export async function runAppTool(
       {
         toolkits: [toolkit],
         tools: { [toolkit]: { enable: allowedTools } },
-        // Read sessions disable all write hints. The draft session exposes
-        // only GMAIL_CREATE_EMAIL_DRAFT, so createHint may remain enabled.
+        // Read sessions disable write hints. A write session is possible only
+        // after the AI SDK approval gate and exposes this exact action alone.
         blockWriteHints: toolKind === "read"
       },
       deps.sessionStore
@@ -735,15 +751,18 @@ export async function runAppTool(
     );
   }
 
-  // 13. The toolkit's server-side projector keeps only useful, safe fields.
-  //     The size limit applies after projection.
+  // 13. Use the toolkit projector when one exists; otherwise apply the generic
+  //     secret-filtering projection. The size limit applies after projection.
   const projected = projectToolResult(toolkit, toolSlug, result.data);
-  const bounded = boundToolOutput(projected.data);
+  const safeData = projected.projected
+    ? projected.data
+    : projectGenericResult(projected.data);
+  const bounded = boundToolOutput(safeData);
   return {
     toolSlug,
     toolkit,
     data: bounded.data,
     truncated: bounded.truncated,
-    projected: projected.projected
+    projected: true
   };
 }

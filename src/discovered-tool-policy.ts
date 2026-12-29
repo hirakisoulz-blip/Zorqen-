@@ -1,0 +1,138 @@
+// Generic risk classification for Composio-discovered actions.
+// This classifies risk only; it never grants execution permission. Provider
+// metadata is untrusted and ambiguous signals fail closed.
+import type { DiscoveredTool } from "./discovery";
+
+export type DiscoveredToolKind = "read" | "write" | "destructive";
+
+const READ_VERBS = new Set([
+  "get",
+  "list",
+  "fetch",
+  "search",
+  "find",
+  "read",
+  "retrieve",
+  "lookup",
+  "describe",
+  "view",
+  "show",
+  "check",
+  "inspect"
+]);
+const WRITE_VERBS = new Set([
+  "create",
+  "send",
+  "reply",
+  "forward",
+  "post",
+  "publish",
+  "update",
+  "edit",
+  "modify",
+  "patch",
+  "add",
+  "assign",
+  "move",
+  "rename",
+  "mark",
+  "label",
+  "upload",
+  "insert",
+  "import",
+  "share",
+  "invite",
+  "subscribe",
+  "enable",
+  "archive",
+  "restore",
+  "draft"
+]);
+const DESTRUCTIVE_VERBS = new Set([
+  "delete",
+  "remove",
+  "destroy",
+  "purge",
+  "revoke",
+  "terminate",
+  "erase",
+  "wipe",
+  "clear",
+  "drop",
+  "cancel",
+  "close",
+  "merge",
+  "shutdown",
+  "deactivate",
+  "disable",
+  "ban",
+  "block",
+  "suspend",
+  "uninstall",
+  "unlink",
+  "disconnect",
+  "reset"
+]);
+
+function words(value: string): string[] {
+  return (
+    value.replace(/([a-z0-9])([A-Z])/g, "$1 $2").match(/[A-Za-z0-9]+/g) ?? []
+  ).map((part) => part.toLowerCase());
+}
+
+/**
+ * Classify one discovered action without a per-app action catalogue.
+ * Explicit destructive signals win; conflicting or missing signals deny.
+ * Description phrases are considered alongside the action slug, but never
+ * override a destructive slug or make an otherwise ambiguous action safe.
+ */
+export function classifyDiscoveredTool(
+  tool: Pick<DiscoveredTool, "slug" | "description">
+): DiscoveredToolKind | null {
+  if (
+    !tool ||
+    typeof tool.slug !== "string" ||
+    typeof tool.description !== "string"
+  ) {
+    return null;
+  }
+  if (!/^[A-Za-z][A-Za-z0-9_-]{0,127}$/.test(tool.slug)) {
+    return null;
+  }
+  const slugWords = words(tool.slug.replace(/[-_]+/g, " "));
+  const descriptionWords = words(tool.description.slice(0, 2000));
+  if (slugWords.some((word) => DESTRUCTIVE_VERBS.has(word))) {
+    return "destructive";
+  }
+  const write = slugWords.some((word) => WRITE_VERBS.has(word));
+  const read = slugWords.some((word) => READ_VERBS.has(word));
+  // The slug is the primary action identity. Description may veto a read if it
+  // clearly advertises a mutation, but cannot promote an unknown slug.
+  const descriptionWrite = descriptionWords.some((word) =>
+    WRITE_VERBS.has(word)
+  );
+  const descriptionDestructive = descriptionWords.some((word) =>
+    DESTRUCTIVE_VERBS.has(word)
+  );
+  if (descriptionDestructive) return "destructive";
+  if (write && read) return null;
+  if (write || descriptionWrite) return write ? "write" : null;
+  if (read && !descriptionWrite) return "read";
+  return null;
+}
+
+/** A slug-only hint used solely to decide whether a read-only recovery search is safe. */
+export function isReadCandidateSlug(slug: unknown): boolean {
+  if (
+    typeof slug !== "string" ||
+    !/^[A-Za-z][A-Za-z0-9_-]{0,127}$/.test(slug)
+  ) {
+    return false;
+  }
+  const parts = words(slug.replace(/[-_]+/g, " "));
+  if (
+    parts.some((word) => DESTRUCTIVE_VERBS.has(word) || WRITE_VERBS.has(word))
+  )
+    return false;
+  return parts.some((word) => READ_VERBS.has(word));
+}

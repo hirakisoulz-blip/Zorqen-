@@ -37,6 +37,7 @@ import {
 import {
   TOOL_POLICIES,
   type ToolkitPolicy,
+  approvalRequiredToolSlugs,
   classifyTool,
   executableToolkits,
   executableToolSlugs,
@@ -283,6 +284,7 @@ test("only toolkits with an enabled profile can run", () => {
 test("the Gmail profile lists every action with a valid risk", () => {
   const policy = policyForToolkit("gmail");
   assert.ok(policy);
+  assert.deepEqual(policy.approvalRequired, ["GMAIL_CREATE_EMAIL_DRAFT"]);
   const kinds = Object.values(policy.tools);
   assert.ok(kinds.length > 4);
   for (const [slug, kind] of Object.entries(policy.tools)) {
@@ -300,6 +302,7 @@ test("a new app needs only a policy profile and its tests", () => {
   const slackProfile: ToolkitPolicy = {
     toolkit: "slack",
     executionEnabled: true,
+    approvalRequired: ["SLACK_SEND_MESSAGE"],
     tools: {
       SLACK_FETCH_MESSAGES: "read",
       SLACK_SEND_MESSAGE: "write",
@@ -310,6 +313,13 @@ test("a new app needs only a policy profile and its tests", () => {
 
   assert.equal(classifyTool("slack", "SLACK_FETCH_MESSAGES", policies), "read");
   assert.equal(classifyTool("slack", "SLACK_SEND_MESSAGE", policies), "write");
+  assert.equal(
+    isApprovalGatedTool("slack", "SLACK_SEND_MESSAGE", policies),
+    true
+  );
+  assert.deepEqual(approvalRequiredToolSlugs("slack", policies), [
+    "SLACK_SEND_MESSAGE"
+  ]);
   assert.deepEqual(executableToolSlugs("slack", policies), [
     "SLACK_FETCH_MESSAGES"
   ]);
@@ -500,7 +510,8 @@ test("Gmail draft creation runs only as the single approved write", async () => 
       subject: "A reviewed draft",
       body: "This is a plain-text draft.",
       is_html: false
-    }
+    },
+    true
   );
 
   assert.deepEqual(result.data, { draftCreated: true });
@@ -539,31 +550,46 @@ test("Gmail draft validation rejects missing fields and HTML", async () => {
 
   assert.equal(
     await asyncCodeOf(() =>
-      runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
-        recipient_email: "person@example.com",
-        subject: "Missing body"
-      })
+      runAppTool(
+        depsFor(client, registry),
+        "GMAIL_CREATE_EMAIL_DRAFT",
+        {
+          recipient_email: "person@example.com",
+          subject: "Missing body"
+        },
+        true
+      )
     ),
     "invalid_arguments"
   );
   assert.equal(
     await asyncCodeOf(() =>
-      runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
-        recipient_email: "person@example.com",
-        subject: "HTML is not enabled",
-        body: "<b>Not allowed</b>",
-        is_html: true
-      })
+      runAppTool(
+        depsFor(client, registry),
+        "GMAIL_CREATE_EMAIL_DRAFT",
+        {
+          recipient_email: "person@example.com",
+          subject: "HTML is not enabled",
+          body: "<b>Not allowed</b>",
+          is_html: true
+        },
+        true
+      )
     ),
     "invalid_arguments"
   );
   assert.equal(
     await asyncCodeOf(() =>
-      runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
-        recipient_email: "person@example.com",
-        subject: "HTML mode must be explicit",
-        body: "Plain text without an explicit format flag."
-      })
+      runAppTool(
+        depsFor(client, registry),
+        "GMAIL_CREATE_EMAIL_DRAFT",
+        {
+          recipient_email: "person@example.com",
+          subject: "HTML mode must be explicit",
+          body: "Plain text without an explicit format flag."
+        },
+        true
+      )
     ),
     "invalid_arguments"
   );
@@ -796,58 +822,27 @@ test("execution recovery reuses the persisted discovery session", async () => {
   assert.equal(calls.execute.length, 1);
 });
 
-test("an approved Gmail draft action is recovered after the registry is empty", async () => {
+test("a write action is never recovered from an empty discovery registry", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRAFT_TOOL],
-    accounts: [ACCOUNT],
-    executeResult: {
-      data: {
-        response_data: {
-          id: "private_recovered_draft_id",
-          message: { id: "private_recovered_message_id" }
-        }
-      }
-    }
+    accounts: [ACCOUNT]
   });
-  // A new or hibernated Durable Object can resume approval with an empty
-  // in-memory discovery registry. Recovery must still be limited to the
-  // exact draft action; the normal policy and argument checks run afterwards.
   const registry = new DiscoveryRegistry("user_one");
   assert.equal(registry.size, 0);
 
-  const result = await runAppTool(
-    depsFor(client, registry),
-    "GMAIL_CREATE_EMAIL_DRAFT",
-    {
-      recipient_email: "person@example.com",
-      subject: "Recovered approved draft",
-      body: "This is a plain-text draft.",
-      is_html: false
-    }
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
+        recipient_email: "person@example.com",
+        subject: "Must be approved",
+        body: "This must not run without a discovered approval.",
+        is_html: false
+      })
+    ),
+    "not_allowed_action"
   );
-
-  assert.deepEqual(result.data, { draftCreated: true });
-  assert.equal(calls.search.length, 1);
-  assert.equal(calls.execute.length, 1);
-  assert.equal(calls.execute[0]?.toolSlug, "GMAIL_CREATE_EMAIL_DRAFT");
-  const executionConfig = calls.create.at(-1)?.config as {
-    toolkits?: string[];
-    tools?: Record<string, { enable?: string[] }>;
-    sandbox?: { enable?: boolean };
-    manageConnections?: { enable?: boolean; waitForConnections?: boolean };
-    tags?: { disable?: string[] };
-  };
-  assert.deepEqual(executionConfig.toolkits, ["gmail"]);
-  assert.deepEqual(executionConfig.tools?.gmail?.enable, [
-    "GMAIL_CREATE_EMAIL_DRAFT"
-  ]);
-  assert.deepEqual(executionConfig.sandbox, { enable: false });
-  assert.deepEqual(executionConfig.manageConnections, {
-    enable: true,
-    waitForConnections: false
-  });
-  assert.equal(executionConfig.tags, undefined);
-  assert.ok(registry.get("GMAIL_CREATE_EMAIL_DRAFT"));
+  assert.equal(calls.search.length, 0);
+  assert.equal(calls.execute.length, 0);
 });
 
 test("recovery also repairs a schema that search only referenced", async () => {
@@ -1537,10 +1532,13 @@ test("execution wording comes from policy, not from one app", async () => {
   }
 
   const prompt = executionSystemPrompt(fullEnv());
-  assert.ok(prompt.includes("gmail: GMAIL_FETCH_EMAILS"));
-  assert.ok(prompt.includes("Never paste raw JSON"));
+  assert.ok(prompt.includes("Approved read actions right now"));
   assert.ok(prompt.includes("explicit user approval"));
-  assert.ok(prompt.includes("Never send an email."));
+  assert.ok(
+    prompt.includes(
+      "All other writes, destructive actions and unknown actions are blocked."
+    )
+  );
 
   const tools = createExecutionTools({
     env: fullEnv(),
@@ -1758,10 +1756,15 @@ test("only read actions are recovery candidates", () => {
   assert.equal(isReadActionAnywhere(42), false);
 });
 
-test("the prompt advertises only allowlisted apps", () => {
+test("the prompt advertises only allowlisted actions enabled by policy", () => {
   assert.ok(
     executionSystemPrompt(fullEnv("gmail")).includes(
       "gmail: GMAIL_FETCH_EMAILS"
+    )
+  );
+  assert.ok(
+    executionSystemPrompt(fullEnv("gmail")).includes(
+      "gmail: GMAIL_CREATE_EMAIL_DRAFT"
     )
   );
   assert.equal(
@@ -1864,7 +1867,7 @@ test("the in-memory limit stops a loop after ten actions", async () => {
 
 // ── Config and static checks ──────────────────────────────────────────
 
-test("execution is configured only with a key, allowlist and profile", () => {
+test("execution requires a key and a toolkit with enabled policy", () => {
   assert.equal(isExecutionConfigured(fullEnv()), true);
   assert.equal(isExecutionConfigured(fullEnv("gmail,slack")), true);
   assert.equal(isExecutionConfigured(fullEnv("slack")), false);
@@ -1910,29 +1913,115 @@ test("the execution tool set is one generic tool", () => {
   }
 });
 
-test("only Gmail draft creation requests an explicit tool approval", async () => {
+test("only the explicitly enabled write requests approval", async () => {
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([
+    discovered("GMAIL_CREATE_EMAIL_DRAFT"),
+    discovered("GMAIL_FETCH_EMAILS"),
+    discovered("GMAIL_SEND_EMAIL"),
+    discovered("SLACK_UPDATE_MESSAGE", "slack")
+  ]);
   const tools = createExecutionTools({
-    env: fullEnv(),
+    env: fullEnv("gmail,slack"),
     clerkUserId: "user_one",
-    registry: new DiscoveryRegistry("user_one"),
+    registry,
     limiter: new ExecutionLimiter(),
     createClient: () => createFakeClient().client
   });
   const runTool = tools.runAppTool as unknown as {
-    needsApproval: (input: { toolSlug: string }) => boolean | Promise<boolean>;
+    needsApproval: (input: {
+      toolSlug: string;
+      arguments?: Record<string, unknown>;
+    }) => boolean | Promise<boolean>;
   };
   assert.equal(
-    await runTool.needsApproval({ toolSlug: "GMAIL_CREATE_EMAIL_DRAFT" }),
+    await runTool.needsApproval({
+      toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
+      arguments: {
+        recipient_email: "a@example.com",
+        subject: "Hi",
+        body: "Hello",
+        is_html: false
+      }
+    }),
     true
   );
   assert.equal(
-    await runTool.needsApproval({ toolSlug: "GMAIL_FETCH_EMAILS" }),
+    await runTool.needsApproval({
+      toolSlug: "GMAIL_FETCH_EMAILS",
+      arguments: { query: "inbox" }
+    }),
     false
   );
   assert.equal(
-    await runTool.needsApproval({ toolSlug: "GMAIL_SEND_EMAIL" }),
+    await runTool.needsApproval({
+      toolSlug: "GMAIL_SEND_EMAIL",
+      arguments: { recipient_email: "a@example.com" }
+    }),
     false
   );
+  assert.equal(
+    await runTool.needsApproval({
+      toolSlug: "SLACK_UPDATE_MESSAGE",
+      arguments: { channel: "c1", text: "Updated" }
+    }),
+    false
+  );
+});
+
+test("write approval is bound to the exact action and arguments", async () => {
+  const { client, calls } = createFakeClient({
+    accounts: [ACCOUNT],
+    executeResult: { data: { response_data: { id: "private_draft_id" } } }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([
+    discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!)
+  ]);
+  const tools = createExecutionTools({
+    env: fullEnv("gmail"),
+    clerkUserId: "user_one",
+    registry,
+    limiter: new ExecutionLimiter(),
+    createClient: () => client
+  });
+  const runTool = tools.runAppTool as unknown as {
+    needsApproval: (input: {
+      toolSlug: string;
+      arguments: Record<string, unknown>;
+    }) => boolean | Promise<boolean>;
+    execute: (input: {
+      toolSlug: string;
+      arguments: Record<string, unknown>;
+    }) => Promise<Record<string, unknown>>;
+  };
+  const approvedArgs = {
+    recipient_email: "person@example.com",
+    subject: "Approved subject",
+    body: "Approved body",
+    is_html: false
+  };
+  assert.equal(
+    await runTool.needsApproval({
+      toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
+      arguments: approvedArgs
+    }),
+    true
+  );
+  const changed = await runTool.execute({
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
+    arguments: { ...approvedArgs, subject: "Changed subject" }
+  });
+  assert.equal(changed.error, "not_allowed_action");
+  assert.equal(calls.execute.length, 0);
+
+  const approved = await runTool.execute({
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
+    arguments: approvedArgs
+  });
+  assert.equal(approved.error, undefined);
+  assert.equal(calls.execute.length, 1);
+  assert.equal(calls.execute[0]?.toolSlug, "GMAIL_CREATE_EMAIL_DRAFT");
 });
 
 test("the execution modules contain no meta, proxy or direct execute call", () => {
