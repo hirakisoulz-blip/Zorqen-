@@ -256,25 +256,25 @@ function depsFor(
 test(
   "the Gmail profile approves four read actions and marks the draft write separately",
   () => {
-  assert.deepEqual(executableToolSlugs("gmail").sort(), [
-    "GMAIL_FETCH_EMAILS",
-    "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
-    "GMAIL_GET_PROFILE",
-    "GMAIL_LIST_LABELS"
-  ]);
-  assert.equal(classifyTool("gmail", "GMAIL_FETCH_EMAILS"), "read");
-  assert.equal(classifyTool("gmail", "GMAIL_SEND_EMAIL"), "write");
-  assert.equal(classifyTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), "write");
-  assert.equal(classifyTool("gmail", "GMAIL_CREATE_LABEL"), "write");
-  assert.equal(isApprovalGatedTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), true);
-  assert.equal(isApprovalGatedTool("gmail", "GMAIL_SEND_EMAIL"), false);
-  assert.equal(isApprovalGatedTool("slack", "GMAIL_CREATE_EMAIL_DRAFT"), false);
-  assert.equal(classifyTool("gmail", "GMAIL_DELETE_MESSAGE"), "destructive");
-  assert.equal(
-    classifyTool("gmail", "GMAIL_BATCH_DELETE_MESSAGES"),
-    "destructive"
-  );
-  assert.equal(classifyTool("gmail", "GMAIL_NOT_A_REAL_TOOL"), null);
+    assert.deepEqual(executableToolSlugs("gmail").sort(), [
+      "GMAIL_FETCH_EMAILS",
+      "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
+      "GMAIL_GET_PROFILE",
+      "GMAIL_LIST_LABELS"
+    ]);
+    assert.equal(classifyTool("gmail", "GMAIL_FETCH_EMAILS"), "read");
+    assert.equal(classifyTool("gmail", "GMAIL_SEND_EMAIL"), "write");
+    assert.equal(classifyTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), "write");
+    assert.equal(classifyTool("gmail", "GMAIL_CREATE_LABEL"), "write");
+    assert.equal(isApprovalGatedTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), true);
+    assert.equal(isApprovalGatedTool("gmail", "GMAIL_SEND_EMAIL"), false);
+    assert.equal(isApprovalGatedTool("slack", "GMAIL_CREATE_EMAIL_DRAFT"), false);
+    assert.equal(classifyTool("gmail", "GMAIL_DELETE_MESSAGE"), "destructive");
+    assert.equal(
+      classifyTool("gmail", "GMAIL_BATCH_DELETE_MESSAGES"),
+      "destructive"
+    );
+    assert.equal(classifyTool("gmail", "GMAIL_NOT_A_REAL_TOOL"), null);
 });
 
 test("a tool cannot borrow another app's policy", () => {
@@ -385,9 +385,9 @@ test("runs one discovered read action with the exact arguments", async () => {
 test(
   "the session is narrowed by toolkit and policy, with no proxy",
   async () => {
-  const { client, calls } = createFakeClient({
-    searchTools: [FETCH_EMAILS],
-    accounts: [ACCOUNT]
+    const { client, calls } = createFakeClient({
+      searchTools: [FETCH_EMAILS],
+      accounts: [ACCOUNT]
   });
   const registry = new DiscoveryRegistry("user_one");
   await seedRegistry(client, registry);
@@ -417,15 +417,15 @@ test(
 test(
   "the read-only schema is filled from the catalogue when memory has none",
   async () => {
-  const { client, calls } = createFakeClient({
-    searchTools: [
-      {
-        ...FETCH_EMAILS,
-        schemaRefOnly: true,
-        fullSchema: FETCH_EMAILS.inputSchema
-      }
-    ],
-    accounts: [ACCOUNT]
+    const { client, calls } = createFakeClient({
+      searchTools: [
+        {
+          ...FETCH_EMAILS,
+          schemaRefOnly: true,
+          fullSchema: FETCH_EMAILS.inputSchema
+        }
+      ],
+      accounts: [ACCOUNT]
   });
   const registry = new DiscoveryRegistry("user_one");
   await seedRegistry(client, registry);
@@ -467,9 +467,9 @@ test("the profile and label reads also run", async () => {
 test(
   "unapproved writes and destructive actions never reach the provider",
   async () => {
-  const { client, calls } = createFakeClient({
-    searchTools: [FETCH_EMAILS, WRITE_TOOL],
-    accounts: [ACCOUNT]
+    const { client, calls } = createFakeClient({
+      searchTools: [FETCH_EMAILS, WRITE_TOOL],
+      accounts: [ACCOUNT]
   });
   const registry = new DiscoveryRegistry("user_one");
   await seedRegistry(client, registry);
@@ -505,17 +505,17 @@ test(
 test(
   "Gmail draft creation runs only as the single approved write",
   async () => {
-  const { client, calls } = createFakeClient({
-    searchTools: [DRAFT_TOOL],
-    accounts: [ACCOUNT],
-    executeResult: {
-      data: {
-        response_data: {
-          id: "private_draft_id",
-          message: { id: "private_message_id" }
+    const { client, calls } = createFakeClient({
+      searchTools: [DRAFT_TOOL],
+      accounts: [ACCOUNT],
+      executeResult: {
+        data: {
+          response_data: {
+            id: "private_draft_id",
+            message: { id: "private_message_id" }
+          }
         }
       }
-    }
   });
   const registry = new DiscoveryRegistry("user_one");
   registry.remember([
@@ -620,18 +620,18 @@ test("Gmail draft validation rejects missing fields and HTML", async () => {
 test(
   "a natural-language placeholder is reported as an invalid tool name",
   async () => {
-  const { client, calls } = createFakeClient({ accounts: [ACCOUNT] });
-  const registry = new DiscoveryRegistry("user_one");
+    const { client, calls } = createFakeClient({ accounts: [ACCOUNT] });
+    const registry = new DiscoveryRegistry("user_one");
 
-  assert.equal(
-    await asyncCodeOf(() =>
-      runAppTool(depsFor(client, registry), "that action", {})
-    ),
-    "invalid_tool"
-  );
-  assert.equal(calls.search.length, 0);
-  assert.equal(calls.create.length, 0);
-  assert.equal(calls.execute.length, 0);
+    assert.equal(
+      await asyncCodeOf(() =>
+        runAppTool(depsFor(client, registry), "that action", {})
+      ),
+      "invalid_tool"
+    );
+    assert.equal(calls.search.length, 0);
+    assert.equal(calls.create.length, 0);
+    assert.equal(calls.execute.length, 0);
 });
 
 test("meta-tools and local tools never reach the provider", async () => {
@@ -806,10 +806,10 @@ test(
 test(
   "a tool missing from memory is recovered by one search, then runs",
   async () => {
-  // An empty registry is a new agent instance or an agent that hibernated.
-  const { client, calls } = createFakeClient({
-    searchTools: [FETCH_EMAILS],
-    accounts: [ACCOUNT]
+    // An empty registry is a new agent instance or an agent that hibernated.
+    const { client, calls } = createFakeClient({
+      searchTools: [FETCH_EMAILS],
+      accounts: [ACCOUNT]
   });
   const registry = new DiscoveryRegistry("user_one");
   assert.equal(registry.size, 0);
@@ -882,9 +882,9 @@ test("execution recovery reuses the persisted discovery session", async () => {
 test(
   "a write action is never recovered from an empty discovery registry",
   async () => {
-  const { client, calls } = createFakeClient({
-    searchTools: [DRAFT_TOOL],
-    accounts: [ACCOUNT]
+    const { client, calls } = createFakeClient({
+      searchTools: [DRAFT_TOOL],
+      accounts: [ACCOUNT]
   });
   const registry = new DiscoveryRegistry("user_one");
   assert.equal(registry.size, 0);
@@ -955,9 +955,9 @@ test("recovery never runs for an unapproved or unknown action", async () => {
 test(
   "recovery is bounded when the search does not return the tool",
   async () => {
-  const { client, calls } = createFakeClient({
-    searchTools: [],
-    accounts: [ACCOUNT]
+    const { client, calls } = createFakeClient({
+      searchTools: [],
+      accounts: [ACCOUNT]
   });
   const registry = new DiscoveryRegistry("user_one");
 
@@ -2106,26 +2106,26 @@ test("write approval is bound to the exact action and arguments", async () => {
 test(
   "the execution modules contain no meta, proxy or direct execute call",
   () => {
-  for (const file of [
-    "../src/execution.ts",
-    "../src/execution-tools.ts",
-    "../src/tool-policy.ts"
-  ]) {
-    // Check the code only. Comments may name the calls that are absent.
-    const text = readFileSync(new URL(file, import.meta.url), "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/\/\/.*$/gm, "");
-    for (const forbidden of [
-      "executeMeta(",
-      "proxyExecute(",
-      "tools.execute(",
-      "runWorkbench(",
-      "console.log(",
-      "console.error(",
-      "COMPOSIO_MULTI_EXECUTE_TOOL",
-      "COMPOSIO_REMOTE"
+    for (const file of [
+      "../src/execution.ts",
+      "../src/execution-tools.ts",
+      "../src/tool-policy.ts"
     ]) {
-      assert.equal(text.includes(forbidden), false, `${file} has ${forbidden}`);
+      // Check the code only. Comments may name the calls that are absent.
+      const text = readFileSync(new URL(file, import.meta.url), "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/\/\/.*$/gm, "");
+      for (const forbidden of [
+        "executeMeta(",
+        "proxyExecute(",
+        "tools.execute(",
+        "runWorkbench(",
+        "console.log(",
+        "console.error(",
+        "COMPOSIO_MULTI_EXECUTE_TOOL",
+        "COMPOSIO_REMOTE"
+      ]) {
+        assert.equal(text.includes(forbidden), false, `${file} has ${forbidden}`);
+      }
     }
-  }
 });
