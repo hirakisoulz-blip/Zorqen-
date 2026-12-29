@@ -253,7 +253,9 @@ function depsFor(
 
 // ── Policy registry ───────────────────────────────────────────────────
 
-test("the Gmail profile approves four read actions and marks the draft write separately", () => {
+test(
+  "the Gmail profile approves four read actions and marks the draft write separately",
+  () => {
   assert.deepEqual(executableToolSlugs("gmail").sort(), [
     "GMAIL_FETCH_EMAILS",
     "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
@@ -380,7 +382,9 @@ test("runs one discovered read action with the exact arguments", async () => {
   );
 });
 
-test("the session is narrowed by toolkit and policy, with no proxy", async () => {
+test(
+  "the session is narrowed by toolkit and policy, with no proxy",
+  async () => {
   const { client, calls } = createFakeClient({
     searchTools: [FETCH_EMAILS],
     accounts: [ACCOUNT]
@@ -410,7 +414,9 @@ test("the session is narrowed by toolkit and policy, with no proxy", async () =>
   assert.equal(calls.create.at(-1)?.userId, "zorqen_user_one");
 });
 
-test("the read-only schema is filled from the catalogue when memory has none", async () => {
+test(
+  "the read-only schema is filled from the catalogue when memory has none",
+  async () => {
   const { client, calls } = createFakeClient({
     searchTools: [
       {
@@ -458,7 +464,9 @@ test("the profile and label reads also run", async () => {
 
 // ── No write path ─────────────────────────────────────────────────────
 
-test("unapproved writes and destructive actions never reach the provider", async () => {
+test(
+  "unapproved writes and destructive actions never reach the provider",
+  async () => {
   const { client, calls } = createFakeClient({
     searchTools: [FETCH_EMAILS, WRITE_TOOL],
     accounts: [ACCOUNT]
@@ -494,7 +502,9 @@ test("unapproved writes and destructive actions never reach the provider", async
   assert.equal(calls.execute.length, 0);
 });
 
-test("Gmail draft creation runs only as the single approved write", async () => {
+test(
+  "Gmail draft creation runs only as the single approved write",
+  async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRAFT_TOOL],
     accounts: [ACCOUNT],
@@ -607,7 +617,9 @@ test("Gmail draft validation rejects missing fields and HTML", async () => {
   assert.equal(calls.create.length, 0);
 });
 
-test("a natural-language placeholder is reported as an invalid tool name", async () => {
+test(
+  "a natural-language placeholder is reported as an invalid tool name",
+  async () => {
   const { client, calls } = createFakeClient({ accounts: [ACCOUNT] });
   const registry = new DiscoveryRegistry("user_one");
 
@@ -662,7 +674,7 @@ test(
     registry.remember([
       discovered("SLACK_FETCH_MESSAGES", "slack", SLACK_TOOL.inputSchema)
     ]);
-  
+
     const result = await runAppTool(
       depsFor(
         client,
@@ -774,7 +786,7 @@ test(
     });
     const registry = new DiscoveryRegistry("user_one");
     registry.remember([discovered("GMAIL_PROCESS_MAILBOX")]);
-  
+
     assert.equal(
       await asyncCodeOf(() =>
         runAppTool(
@@ -791,7 +803,9 @@ test(
 
 // ── Discovery is required, but grants nothing ─────────────────────────
 
-test("a tool missing from memory is recovered by one search, then runs", async () => {
+test(
+  "a tool missing from memory is recovered by one search, then runs",
+  async () => {
   // An empty registry is a new agent instance or an agent that hibernated.
   const { client, calls } = createFakeClient({
     searchTools: [FETCH_EMAILS],
@@ -865,7 +879,9 @@ test("execution recovery reuses the persisted discovery session", async () => {
   assert.equal(calls.execute.length, 1);
 });
 
-test("a write action is never recovered from an empty discovery registry", async () => {
+test(
+  "a write action is never recovered from an empty discovery registry",
+  async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRAFT_TOOL],
     accounts: [ACCOUNT]
@@ -936,7 +952,9 @@ test("recovery never runs for an unapproved or unknown action", async () => {
   assert.equal(calls.execute.length, 0);
 });
 
-test("recovery is bounded when the search does not return the tool", async () => {
+test(
+  "recovery is bounded when the search does not return the tool",
+  async () => {
   const { client, calls } = createFakeClient({
     searchTools: [],
     accounts: [ACCOUNT]
@@ -1806,14 +1824,16 @@ test(
     assert.ok(
       gmailPrompt.includes("discovered actions classified as safe reads")
     );
-    assert.ok(gmailPrompt.includes("discovered non-destructive write actions"));
+    assert.ok(
+      gmailPrompt.includes("discovered non-destructive write actions")
+    );
     assert.ok(gmailPrompt.includes("exact action and validated arguments"));
     assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), false);
-  
+
     const slackPrompt = executionSystemPrompt(fullEnv("slack"));
     assert.ok(slackPrompt.includes("slack"));
     assert.equal(slackPrompt.includes("gmail"), false);
-  
+
     const tools = createExecutionTools({
       env: fullEnv("slack"),
       clerkUserId: "user_one",
@@ -1822,7 +1842,9 @@ test(
       createClient: () => createFakeClient().client
     });
     assert.ok(
-      JSON.stringify(tools).includes("discovered actions classified as safe reads")
+      JSON.stringify(tools).includes(
+        "discovered actions classified as safe reads"
+      )
     );
   }
 );
@@ -2081,7 +2103,9 @@ test("write approval is bound to the exact action and arguments", async () => {
   assert.equal(calls.execute[0]?.toolSlug, "GMAIL_CREATE_EMAIL_DRAFT");
 });
 
-test("the execution modules contain no meta, proxy or direct execute call", () => {
+test(
+  "the execution modules contain no meta, proxy or direct execute call",
+  () => {
   for (const file of [
     "../src/execution.ts",
     "../src/execution-tools.ts",
