@@ -99,6 +99,12 @@ export function classifyDiscoveredTool(
   if (!/^[A-Za-z][A-Za-z0-9_-]{0,127}$/.test(tool.slug)) {
     return null;
   }
+  const normalizedSlug = tool.slug.toUpperCase();
+  // Meta-router and local tools are never app actions, even when their names
+  // contain words such as SEARCH or READ.
+  if (normalizedSlug.startsWith("COMPOSIO_") || normalizedSlug.startsWith("LOCAL_")) {
+    return null;
+  }
   const slugWords = words(tool.slug.replace(/[-_]+/g, " "));
   const descriptionWords = words(tool.description.slice(0, 2000));
   if (slugWords.some((word) => DESTRUCTIVE_VERBS.has(word))) {
