@@ -318,8 +318,20 @@ test("reuses a stored session for the same user and exact scope", async () => {
     }
   };
 
-  const first = await createUserSession(client, "user_one", env("gmail"), {}, store);
-  const second = await createUserSession(client, "user_one", env("gmail"), {}, store);
+  const first = await createUserSession(
+    client,
+    "user_one",
+    env("gmail"),
+    {},
+    store
+  );
+  const second = await createUserSession(
+    client,
+    "user_one",
+    env("gmail"),
+    {},
+    store
+  );
 
   assert.equal(calls.create.length, 1);
   assert.deepEqual(calls.use, ["session_test"]);
@@ -340,14 +352,20 @@ test("does not reuse a session across different action scopes", async () => {
     client,
     "user_one",
     env("gmail,github"),
-    { toolkits: ["gmail"], tools: { gmail: { enable: ["GMAIL_FETCH_EMAILS"] } } },
+    {
+      toolkits: ["gmail"],
+      tools: { gmail: { enable: ["GMAIL_FETCH_EMAILS"] } }
+    },
     store
   );
   await createUserSession(
     client,
     "user_one",
     env("gmail,github"),
-    { toolkits: ["github"], tools: { github: { enable: ["GITHUB_LIST_BRANCHES"] } } },
+    {
+      toolkits: ["github"],
+      tools: { github: { enable: ["GITHUB_LIST_BRANCHES"] } }
+    },
     store
   );
 
