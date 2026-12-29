@@ -24,10 +24,10 @@ The Stage 1 branch already contains a generic discovery/execution path:
 - `runAppTool` validates identity, allowlist, policy, schema, arguments, connection state,
   session scope, execution result, and output bounds.
 - `ComposioSessionStore` persists per-user, scope-specific session IDs.
-- `tool-policy.ts` currently contains hand-authored profiles for Gmail, Google Calendar,
-  and GitHub. Unknown actions are refused.
-- Result projection is app-specific for Gmail, Calendar, and GitHub; other toolkits currently
-  fall back to generic output bounds.
+- `tool-policy.ts` retains optional app-specific result projectors for Gmail, Calendar,
+  and GitHub. Execution permission is derived generically from discovered action identity
+  and conservative risk classification, not a per-app action catalogue.
+- Other toolkits use the shared generic result sanitizer and output bounds.
 
 Stage 2 must extend these existing modules. It must not create a second discovery engine,
 execution wrapper, or app-specific UI framework.
@@ -39,14 +39,15 @@ execution wrapper, or app-specific UI framework.
    the model or browser.
 2. The owner-controlled `COMPOSIO_TOOLKITS` allowlist remains the outer boundary. Discovery
    cannot add a toolkit or grant execution permission.
-3. A discovered action is metadata, not authorization. Unknown actions remain denied.
-4. Action risk metadata supplied by a provider is advisory input only; it cannot by itself
-   grant permission. Zorqen's server policy is authoritative.
-5. Read actions may run only when explicitly enabled by server policy.
-6. Every enabled write action must require a clear, user-visible approval for the exact
-   action and exact arguments. No approval may be reused for a different action or payload.
-7. Destructive actions remain disabled unless a later, separately reviewed stage defines
-   stronger safeguards. Default deny always applies.
+3. A discovered action is metadata, not authorization. It must belong to the user's
+   current discovery registry and an owner-allowlisted toolkit.
+4. Action risk is classified from the exact discovered slug and bounded description.
+   Ambiguous actions fail closed; provider hints/descriptions cannot independently grant
+   permission.
+5. Conservatively classified read actions may run through the shared execution engine.
+6. Every discovered non-destructive write requires a clear, user-visible approval for the
+   exact action and exact validated arguments. No approval may be reused for another call.
+7. Destructive actions remain disabled. Default deny always applies.
 8. Execution sessions remain scoped to the exact toolkit/action set and verified user.
    Never broaden a session because a tool was discovered.
 9. Validate arguments against the discovered schema and hard limits before execution.
@@ -61,15 +62,12 @@ execution wrapper, or app-specific UI framework.
 
 ### 2.1 Generalize action policy and approval
 
-- Keep one central policy model in `src/tool-policy.ts`.
-- Separate actions that are known from actions that are enabled.
-- Represent explicitly approved write actions as policy data, rather than hardcoding a
-  particular app/action in the execution engine.
-- Generalize the approval gate so every explicitly enabled write action follows the same
-  approval path.
-- Preserve the current exact Gmail draft approval as the only enabled write until another
-  action is separately reviewed.
-- Keep all destructive and unknown actions denied.
+- Keep one generic discovered-action classifier in `src/discovered-tool-policy.ts`.
+- Remove per-app action catalogues from the execution permission path.
+- Permit classified reads in owner-allowlisted toolkits.
+- Require exact per-call approval for every classified non-destructive write.
+- Keep destructive and ambiguous actions denied.
+- Preserve the additional strict plain-text validation for Gmail draft creation.
 - Add tests proving discovery alone never enables execution and that approval is bound to
   the exact action and arguments.
 
@@ -116,7 +114,8 @@ execution wrapper, or app-specific UI framework.
 - One discovery implementation and one execution implementation serve all supported apps.
 - A toolkit outside `COMPOSIO_TOOLKITS` cannot be discovered, connected, or executed.
 - A tool discovered for one user cannot be executed by another user.
-- Unknown or unclassified actions are refused before provider execution.
+- Unknown, ambiguous or destructive actions are refused before provider execution.
+- A newly allowlisted toolkit can execute a classified read without adding a toolkit profile.
 - Provider descriptions/tags cannot grant permissions.
 - Every enabled write action requires approval for its exact arguments.
 - Destructive actions remain denied by default.
@@ -131,5 +130,6 @@ execution wrapper, or app-specific UI framework.
 
 ## First code milestone
 
-Implement slice 2.1 first: generalize the approval policy without enabling any additional
-write action. This is a narrow, testable foundation for safely adding more toolkits later.
+Implement the generic discovered-action path: allow safe reads for owner-allowlisted
+toolkits and require exact approval for each non-destructive write. This removes the
+per-app execution catalogue while retaining conservative default-deny safeguards.
