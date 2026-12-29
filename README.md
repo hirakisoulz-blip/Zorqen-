@@ -260,6 +260,25 @@ sign-in links are not repeated unless the user asks for that item. The
 per-minute limit on actions is a best-effort safeguard, not a security
 boundary.
 
+### Write approval signing secret
+
+Write actions require the server-only `TOOL_APPROVAL_SECRET`. The Worker
+accepts a trimmed value containing at least 32 characters, but this is only a
+minimum-length check; it does not measure randomness or entropy. For every
+environment, generate a cryptographically random secret rather than choosing
+a phrase or repeating characters. For example, generate 32 random bytes with
+`openssl rand -base64 32`, then store the resulting value as a Worker secret:
+
+```bash
+npx wrangler secret put TOOL_APPROVAL_SECRET
+```
+
+For local development, put it in the git-ignored `.dev.vars` file. Never put
+it in a `VITE_` variable, commit it, expose it to the browser, or reuse a
+public/test value in production. If the secret is missing or fails validation,
+write actions stay blocked while permitted read actions continue. Rotating the
+secret invalidates approvals signed with the previous value.
+
 **Previews.** A preview build is a separate Worker version. Give it its own
 values, or leave it unconfigured and test with `npm run dev` and `.dev.vars`.
 Do not copy production secrets into a preview build, and do not commit any
