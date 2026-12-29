@@ -195,6 +195,9 @@ test("durable Composio session storage uses separate keys for separate Clerk use
     get: async (key: string) => values.get(key),
     put: async (key: string, sessionId: string) => {
       values.set(key, sessionId);
+    },
+    delete: async (key: string) => {
+      values.delete(key);
     }
   };
 
