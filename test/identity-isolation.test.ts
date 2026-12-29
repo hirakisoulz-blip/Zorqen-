@@ -6,7 +6,8 @@
 // exists. No real account, API key or network request is used.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ComposioSetupError, composioUserId } from "../src/composio.ts";
+import { ComposioSetupError, composioUserId, createUserSession } from "../src/composio.ts";
+import { agentNameForUser, clerkUserIdFromAgentName } from "../src/auth.ts";
 import {
   DiscoveryRegistry,
   type DiscoveredTool
@@ -189,3 +190,41 @@ test(
     assert.equal(client.calls.execute.length, 0);
   }
 );
+
+test("the Clerk agent identity and Composio identity use one deterministic user mapping", () => {
+  for (const clerkUserId of ["user_alpha", "user_beta"]) {
+    const agentName = agentNameForUser(clerkUserId);
+    assert.equal(clerkUserIdFromAgentName(agentName), clerkUserId);
+    assert.equal(composioUserId(clerkUserId), `zorqen_${clerkUserId}`);
+  }
+  assert.notEqual(
+    agentNameForUser("user_alpha"),
+    agentNameForUser("user_beta")
+  );
+  assert.notEqual(
+    composioUserId("user_alpha"),
+    composioUserId("user_beta")
+  );
+});
+
+test("durable Composio session storage uses separate keys for separate Clerk users", async () => {
+  const client = createFakeClient();
+  const values = new Map<string, string>();
+  const store = {
+    get: async (key: string) => values.get(key),
+    put: async (key: string, sessionId: string) => {
+      values.set(key, sessionId);
+    }
+  };
+
+  await createUserSession(client.client, "user_alpha", ENV, {}, store);
+  await createUserSession(client.client, "user_beta", ENV, {}, store);
+
+  assert.equal(client.calls.create.length, 2);
+  assert.deepEqual(
+    client.calls.create.map((call) => call.userId),
+    ["zorqen_user_alpha", "zorqen_user_beta"]
+  );
+  assert.equal(values.size, 2);
+  assert.equal(new Set(values.keys()).size, 2);
+});
