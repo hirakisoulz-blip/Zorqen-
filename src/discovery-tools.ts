@@ -120,7 +120,8 @@ export function createDiscoveryTools(deps: DiscoveryToolDeps) {
             deps.clerkUserId,
             toolSlugs,
             deps.env,
-            deps.registry
+            deps.registry,
+            deps.sessionStore
           );
           return {
             untrustedData: true,
