@@ -654,7 +654,9 @@ test("a newly allowlisted app runs a discovered read without a per-app policy pr
     accounts: [ACCOUNT]
   });
   const registry = new DiscoveryRegistry("user_one");
-  registry.remember([discovered("SLACK_FETCH_MESSAGES", "slack")]);
+  registry.remember([
+    discovered("SLACK_FETCH_MESSAGES", "slack", SLACK_TOOL.inputSchema)
+  ]);
 
   const result = await runAppTool(
     depsFor(
@@ -750,20 +752,20 @@ test("an app off the allowlist refuses before any request", async () => {
   assert.equal(calls.execute.length, 0);
 });
 
-test("an action listed in no profile is refused", async () => {
+test("an ambiguous discovered action is refused without provider execution", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [THREAD_TOOL],
     accounts: [ACCOUNT]
   });
   const registry = new DiscoveryRegistry("user_one");
-  registry.remember([discovered("GMAIL_FETCH_MESSAGE_BY_THREAD_ID")]);
+  registry.remember([discovered("GMAIL_PROCESS_MAILBOX")]);
 
   assert.equal(
     await asyncCodeOf(() =>
       runAppTool(
         depsFor(client, registry),
-        "GMAIL_FETCH_MESSAGE_BY_THREAD_ID",
-        { thread_id: "t1" }
+        "GMAIL_PROCESS_MAILBOX",
+        { query: "t1" }
       )
     ),
     "not_allowed_action"
