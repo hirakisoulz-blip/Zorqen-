@@ -658,7 +658,11 @@ test("concurrent requests cannot consume one approval twice", async () => {
   ]);
 
   assert.equal(calls.execute.length, 1);
-  assert.equal(first.rejected && second.rejected, false);
+  assert.equal(
+    Number(!first.rejected) + Number(!second.rejected),
+    1,
+    "exactly one concurrent approval response must succeed"
+  );
 });
 
 test("an approval cannot cross user boundaries", async () => {
