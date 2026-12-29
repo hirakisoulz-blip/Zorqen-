@@ -536,8 +536,8 @@ test("approval and execution policy remain intact", () => {
     assert.equal(reads.includes(write), false, write);
   }
   const prompt = executionSystemPrompt({ COMPOSIO_TOOLKITS: "gmail" });
-  assert.ok(prompt.includes("Approved read actions can run normally"));
-  assert.ok(prompt.includes("GMAIL_CREATE_EMAIL_DRAFT"));
+  assert.ok(prompt.includes("Conservatively classified read actions can run normally"));
+  assert.ok(prompt.includes("discovered non-destructive write actions"));
   assert.ok(
     prompt.includes(
       "All other writes, destructive actions and unknown actions are blocked."
