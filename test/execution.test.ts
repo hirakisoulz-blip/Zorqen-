@@ -638,7 +638,7 @@ test("meta-tools and local tools never reach the provider", async () => {
   assert.equal(calls.create.length, 0);
 });
 
-test("an app without a policy profile does not run", async () => {
+test("a newly allowlisted app runs a discovered read without a per-app policy profile", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [SLACK_TOOL],
     accounts: [ACCOUNT]
@@ -646,23 +646,19 @@ test("an app without a policy profile does not run", async () => {
   const registry = new DiscoveryRegistry("user_one");
   registry.remember([discovered("SLACK_FETCH_MESSAGES", "slack")]);
 
-  assert.equal(
-    await asyncCodeOf(() =>
-      runAppTool(
-        depsFor(
-          client,
-          registry,
-          new ExecutionLimiter(),
-          "gmail,googlecalendar,slack"
-        ),
-        "SLACK_FETCH_MESSAGES",
-        { channel: "general" }
-      )
+  const result = await runAppTool(
+    depsFor(
+      client,
+      registry,
+      new ExecutionLimiter(),
+      "gmail,googlecalendar,slack"
     ),
-    "not_allowed_action",
-    "slack"
+    "SLACK_FETCH_MESSAGES",
+    { channel: "general" }
   );
-  assert.equal(calls.execute.length, 0);
+  assert.equal(result.toolkit, "slack");
+  assert.equal(calls.execute.length, 1);
+  assert.equal(calls.execute[0]?.toolSlug, "SLACK_FETCH_MESSAGES");
 });
 
 test("a tool cannot run under the wrong toolkit", async () => {
@@ -1867,10 +1863,10 @@ test("the in-memory limit stops a loop after ten actions", async () => {
 
 // ── Config and static checks ──────────────────────────────────────────
 
-test("execution requires a key and a toolkit with enabled policy", () => {
+test("execution requires a key and at least one owner-allowlisted toolkit", () => {
   assert.equal(isExecutionConfigured(fullEnv()), true);
   assert.equal(isExecutionConfigured(fullEnv("gmail,slack")), true);
-  assert.equal(isExecutionConfigured(fullEnv("slack")), false);
+  assert.equal(isExecutionConfigured(fullEnv("slack")), true);
   assert.equal(isExecutionConfigured(fullEnv("googlecalendar")), true);
   assert.equal(isExecutionConfigured(fullEnv("gmail,googlecalendar")), true);
   assert.equal(
@@ -1913,7 +1909,7 @@ test("the execution tool set is one generic tool", () => {
   }
 });
 
-test("only the explicitly enabled write requests approval", async () => {
+test("every discovered non-destructive write requests approval; reads do not", async () => {
   const registry = new DiscoveryRegistry("user_one");
   registry.remember([
     discovered("GMAIL_CREATE_EMAIL_DRAFT"),
@@ -1958,14 +1954,14 @@ test("only the explicitly enabled write requests approval", async () => {
       toolSlug: "GMAIL_SEND_EMAIL",
       arguments: { recipient_email: "a@example.com" }
     }),
-    false
+    true
   );
   assert.equal(
     await runTool.needsApproval({
       toolSlug: "SLACK_UPDATE_MESSAGE",
       arguments: { channel: "c1", text: "Updated" }
     }),
-    false
+    true
   );
 });
 
