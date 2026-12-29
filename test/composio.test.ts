@@ -394,13 +394,7 @@ test("isolates sessions after allowlist changes", async () => {
     access,
     store
   );
-  await createUserSession(
-    client,
-    "user_one",
-    env("github"),
-    access,
-    store
-  );
+  await createUserSession(client, "user_one", env("github"), access, store);
 
   assert.equal(calls.create.length, 2);
   assert.equal(calls.use.length, 0);
