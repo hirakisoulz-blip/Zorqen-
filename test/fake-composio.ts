@@ -87,6 +87,7 @@ export function createFakeClient(options: FakeOptions = {}) {
 
   const calls = {
     create: [] as Array<{ userId: string; config: Record<string, unknown> }>,
+    use: [] as string[],
     authorize: [] as Array<{ toolkit: string; callbackUrl?: string }>,
     getMany: [] as string[][],
     sessionToolkits: [] as string[][],
@@ -109,6 +110,7 @@ export function createFakeClient(options: FakeOptions = {}) {
   }
 
   const session = {
+    sessionId: "session_test",
     authorize: async (toolkit: string, opts?: { callbackUrl?: string }) => {
       calls.authorize.push({ toolkit, callbackUrl: opts?.callbackUrl });
       mustFail("authorize");
@@ -305,11 +307,20 @@ export function createFakeClient(options: FakeOptions = {}) {
     }
   };
 
+  const createSession = async (userId: string, config: Record<string, unknown>) => {
+    calls.create.push({ userId, config });
+    mustFail("create");
+    return session;
+  };
+
   const client = {
-    create: async (userId: string, config: Record<string, unknown>) => {
-      calls.create.push({ userId, config });
-      mustFail("create");
-      return session;
+    create: createSession,
+    sessions: {
+      create: createSession,
+      use: async (sessionId: string) => {
+        calls.use.push(sessionId);
+        return session;
+      }
     },
     tools: {
       // Read-only catalogue lookup. It returns metadata and the input schema,
