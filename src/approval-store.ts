@@ -207,10 +207,8 @@ export class DurableWriteApprovalStore implements WriteApprovalStore {
           // A response may confirm a pending record, never extend it.
           return true;
         } else {
-          await txn.put<ApprovalRecord>(key, {
-            ...existing,
-            expiresAt: now + this.ttlMs
-          });
+          // Duplicate requests must not extend the user's original approval
+          // window. The expiry is fixed when the approval is first presented.
           return true;
         }
       }
