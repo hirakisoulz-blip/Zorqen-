@@ -308,6 +308,52 @@ test("an invalid identity never reaches the API", async () => {
   assert.equal(calls.create.length, 0);
 });
 
+test("reuses a stored session for the same user and exact scope", async () => {
+  const { client, calls } = createFakeClient();
+  const values = new Map<string, string>();
+  const store = {
+    get: async (key: string) => values.get(key),
+    put: async (key: string, sessionId: string) => {
+      values.set(key, sessionId);
+    }
+  };
+
+  const first = await createUserSession(client, "user_one", env("gmail"), {}, store);
+  const second = await createUserSession(client, "user_one", env("gmail"), {}, store);
+
+  assert.equal(calls.create.length, 1);
+  assert.deepEqual(calls.use, ["session_test"]);
+  assert.equal(first.session, second.session);
+});
+
+test("does not reuse a session across different action scopes", async () => {
+  const { client, calls } = createFakeClient();
+  const values = new Map<string, string>();
+  const store = {
+    get: async (key: string) => values.get(key),
+    put: async (key: string, sessionId: string) => {
+      values.set(key, sessionId);
+    }
+  };
+
+  await createUserSession(
+    client,
+    "user_one",
+    env("gmail,github"),
+    { toolkits: ["gmail"], tools: { gmail: { enable: ["GMAIL_FETCH_EMAILS"] } } },
+    store
+  );
+  await createUserSession(
+    client,
+    "user_one",
+    env("gmail,github"),
+    { toolkits: ["github"], tools: { github: { enable: ["GITHUB_LIST_BRANCHES"] } } },
+    store
+  );
+
+  assert.equal(calls.create.length, 2);
+  assert.equal(calls.use.length, 0);
+});
 test("session creation failures are safe and typed", async () => {
   const { client } = createFakeClient({
     fail: { create: "upstream 500 detail" }
