@@ -1,9 +1,8 @@
-// Server-only, policy-driven app execution core for Zorqen (Stage 3C).
+// Server-only, discovery-driven app execution core for Zorqen.
 //
-// One engine serves every supported app. The app is not named in this module;
-// the toolkit comes from the user's trusted discovery registry, and the
-// permission to run comes from the server-side policy table in
-// `./tool-policy`.
+// One engine serves every owner-allowlisted Composio toolkit. The toolkit and
+// exact action come from the user's trusted discovery registry; a conservative
+// shared classifier decides read/write/destructive risk without app catalogues.
 //
 // Rules for this module:
 // - Identity comes only from the verified Clerk user ID that the chat agent
@@ -11,13 +10,12 @@
 //   or a model argument as identity. No user ID, account ID, session ID,
 //   toolkit list or execution scope is accepted from the model.
 // - The toolkit is read from the discovery registry entry for the exact slug,
-//   then checked against the server allowlist and the policy table. A model
-//   value never picks an app.
-// - Discovery does not grant permission. Only server-enabled reads and
-//   explicitly approval-gated writes can run. All other writes and destructive
-//   actions are refused.
-// - The session is narrowed twice: to the one toolkit and to the exact action
-//   names that toolkit's policy allows. The provider enforces both lists.
+//   then checked against the owner allowlist and action/toolkit slug ownership.
+//   A model value never picks an app.
+// - Discovery does not grant permission. Safe classified reads can run;
+//   non-destructive writes require exact per-call approval; destructive and
+//   ambiguous actions are refused.
+// - The session is narrowed to the one toolkit and exact discovered action.
 // - Only `session.execute()` runs a tool. There is no `executeMeta`, no
 //   `proxyExecute`, no remote sandbox and no direct `tools.execute` call.
 // - Tool arguments are checked against the schema this user discovered, with
@@ -28,9 +26,9 @@
 // - A result that is still too large is trimmed progressively: extra items
 //   go first, then long text is shortened. Useful data is kept.
 // - If the tool is missing from memory (a new agent or after hibernation),
-//   one bounded, user-scoped recovery search may find it again. Recovery is
-//   discovery, not permission: every policy, schema and argument check still
-//   runs, and an unapproved slug never causes a search.
+//   one bounded, user-scoped recovery search may find a read candidate again.
+//   Recovery is discovery, not permission: classification, schema and argument
+//   checks still run, and a write never triggers recovery.
 // - Provider error text, log IDs, tokens and account IDs stay on the server.
 // - Nothing here logs. A rate limit is a best-effort safeguard only, never a
 //   security boundary.
@@ -552,9 +550,8 @@ export interface AppToolDeps {
  * Run one policy-approved action for the verified user.
  *
  * The caller may choose only the tool name and its arguments. The app comes
- * from the discovery registry entry, the allowlist and the policy table. Every
- * other value is built here from the server environment and the agent's own
- * verified identity.
+ * from the discovery registry entry and owner allowlist. Every other value is
+ * built here from the server environment and the agent's verified identity.
  */
 export async function runAppTool(
   deps: AppToolDeps,
