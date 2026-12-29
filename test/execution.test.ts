@@ -253,30 +253,27 @@ function depsFor(
 
 // ── Policy registry ───────────────────────────────────────────────────
 
-test(
-  "the Gmail profile approves four read actions and marks the draft write separately",
-  () => {
-    assert.deepEqual(executableToolSlugs("gmail").sort(), [
-      "GMAIL_FETCH_EMAILS",
-      "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
-      "GMAIL_GET_PROFILE",
-      "GMAIL_LIST_LABELS"
-    ]);
-    assert.equal(classifyTool("gmail", "GMAIL_FETCH_EMAILS"), "read");
-    assert.equal(classifyTool("gmail", "GMAIL_SEND_EMAIL"), "write");
-    assert.equal(classifyTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), "write");
-    assert.equal(classifyTool("gmail", "GMAIL_CREATE_LABEL"), "write");
-    assert.equal(isApprovalGatedTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), true);
-    assert.equal(isApprovalGatedTool("gmail", "GMAIL_SEND_EMAIL"), false);
-    assert.equal(isApprovalGatedTool("slack", "GMAIL_CREATE_EMAIL_DRAFT"), false);
-    assert.equal(classifyTool("gmail", "GMAIL_DELETE_MESSAGE"), "destructive");
-    assert.equal(
-      classifyTool("gmail", "GMAIL_BATCH_DELETE_MESSAGES"),
-      "destructive"
-    );
-    assert.equal(classifyTool("gmail", "GMAIL_NOT_A_REAL_TOOL"), null);
-  }
-);
+test("the Gmail profile approves four read actions and marks the draft write separately", () => {
+  assert.deepEqual(executableToolSlugs("gmail").sort(), [
+    "GMAIL_FETCH_EMAILS",
+    "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
+    "GMAIL_GET_PROFILE",
+    "GMAIL_LIST_LABELS"
+  ]);
+  assert.equal(classifyTool("gmail", "GMAIL_FETCH_EMAILS"), "read");
+  assert.equal(classifyTool("gmail", "GMAIL_SEND_EMAIL"), "write");
+  assert.equal(classifyTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), "write");
+  assert.equal(classifyTool("gmail", "GMAIL_CREATE_LABEL"), "write");
+  assert.equal(isApprovalGatedTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), true);
+  assert.equal(isApprovalGatedTool("gmail", "GMAIL_SEND_EMAIL"), false);
+  assert.equal(isApprovalGatedTool("slack", "GMAIL_CREATE_EMAIL_DRAFT"), false);
+  assert.equal(classifyTool("gmail", "GMAIL_DELETE_MESSAGE"), "destructive");
+  assert.equal(
+    classifyTool("gmail", "GMAIL_BATCH_DELETE_MESSAGES"),
+    "destructive"
+  );
+  assert.equal(classifyTool("gmail", "GMAIL_NOT_A_REAL_TOOL"), null);
+});
 
 test("a tool cannot borrow another app's policy", () => {
   // The same slug is unknown under a different toolkit.
@@ -383,14 +380,11 @@ test("runs one discovered read action with the exact arguments", async () => {
   );
 });
 
-test(
-  "the session is narrowed by toolkit and policy, with no proxy",
-  async () => {
-    const { client, calls } = createFakeClient({
-      searchTools: [FETCH_EMAILS],
-      accounts: [ACCOUNT]
-  }
-);
+test("the session is narrowed by toolkit and policy, with no proxy", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT]
+  });
   const registry = new DiscoveryRegistry("user_one");
   await seedRegistry(client, registry);
 
@@ -416,20 +410,17 @@ test(
   assert.equal(calls.create.at(-1)?.userId, "zorqen_user_one");
 });
 
-test(
-  "the read-only schema is filled from the catalogue when memory has none",
-  async () => {
-    const { client, calls } = createFakeClient({
-      searchTools: [
-        {
-          ...FETCH_EMAILS,
-          schemaRefOnly: true,
-          fullSchema: FETCH_EMAILS.inputSchema
-        }
-      ],
-      accounts: [ACCOUNT]
-  }
-);
+test("the read-only schema is filled from the catalogue when memory has none", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [
+      {
+        ...FETCH_EMAILS,
+        schemaRefOnly: true,
+        fullSchema: FETCH_EMAILS.inputSchema
+      }
+    ],
+    accounts: [ACCOUNT]
+  });
   const registry = new DiscoveryRegistry("user_one");
   await seedRegistry(client, registry);
   assert.equal(registry.get("GMAIL_FETCH_EMAILS")?.schemaAvailable, false);
@@ -467,14 +458,11 @@ test("the profile and label reads also run", async () => {
 
 // ── No write path ─────────────────────────────────────────────────────
 
-test(
-  "unapproved writes and destructive actions never reach the provider",
-  async () => {
-    const { client, calls } = createFakeClient({
-      searchTools: [FETCH_EMAILS, WRITE_TOOL],
-      accounts: [ACCOUNT]
-  }
-);
+test("unapproved writes and destructive actions never reach the provider", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS, WRITE_TOOL],
+    accounts: [ACCOUNT]
+  });
   const registry = new DiscoveryRegistry("user_one");
   await seedRegistry(client, registry);
   // Remember unapproved write and destructive actions too, so policy is the
@@ -506,22 +494,19 @@ test(
   assert.equal(calls.execute.length, 0);
 });
 
-test(
-  "Gmail draft creation runs only as the single approved write",
-  async () => {
-    const { client, calls } = createFakeClient({
-      searchTools: [DRAFT_TOOL],
-      accounts: [ACCOUNT],
-      executeResult: {
-        data: {
-          response_data: {
-            id: "private_draft_id",
-            message: { id: "private_message_id" }
-          }
+test("Gmail draft creation runs only as the single approved write", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [DRAFT_TOOL],
+    accounts: [ACCOUNT],
+    executeResult: {
+      data: {
+        response_data: {
+          id: "private_draft_id",
+          message: { id: "private_message_id" }
         }
       }
-  }
-);
+    }
+  });
   const registry = new DiscoveryRegistry("user_one");
   registry.remember([
     discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!)
@@ -622,23 +607,20 @@ test("Gmail draft validation rejects missing fields and HTML", async () => {
   assert.equal(calls.create.length, 0);
 });
 
-test(
-  "a natural-language placeholder is reported as an invalid tool name",
-  async () => {
-    const { client, calls } = createFakeClient({ accounts: [ACCOUNT] });
-    const registry = new DiscoveryRegistry("user_one");
+test("a natural-language placeholder is reported as an invalid tool name", async () => {
+  const { client, calls } = createFakeClient({ accounts: [ACCOUNT] });
+  const registry = new DiscoveryRegistry("user_one");
 
-    assert.equal(
-      await asyncCodeOf(() =>
-        runAppTool(depsFor(client, registry), "that action", {})
-      ),
-      "invalid_tool"
-    );
-    assert.equal(calls.search.length, 0);
-    assert.equal(calls.create.length, 0);
-    assert.equal(calls.execute.length, 0);
-  }
-);
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "that action", {})
+    ),
+    "invalid_tool"
+  );
+  assert.equal(calls.search.length, 0);
+  assert.equal(calls.create.length, 0);
+  assert.equal(calls.execute.length, 0);
+});
 
 test("meta-tools and local tools never reach the provider", async () => {
   const { client, calls } = createFakeClient({ accounts: [ACCOUNT] });
@@ -666,37 +648,30 @@ test("meta-tools and local tools never reach the provider", async () => {
   assert.equal(calls.create.length, 0);
 });
 
-test(
-  "a newly allowlisted app runs a discovered read without a per-app policy profile",
-  async () => {
-    const { client, calls } = createFakeClient({
-      searchTools: [SLACK_TOOL],
-      accounts: [
-        ACCOUNT,
-        { ...ACCOUNT, id: "ca_slack", toolkit: "slack" }
-      ]
-  }
-);
-    const registry = new DiscoveryRegistry("user_one");
-    registry.remember([
-      discovered("SLACK_FETCH_MESSAGES", "slack", SLACK_TOOL.inputSchema)
-    ]);
+test("a newly allowlisted app runs a discovered read without a per-app policy profile", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [SLACK_TOOL],
+    accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_slack", toolkit: "slack" }]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([
+    discovered("SLACK_FETCH_MESSAGES", "slack", SLACK_TOOL.inputSchema)
+  ]);
 
-    const result = await runAppTool(
-      depsFor(
-        client,
-        registry,
-        new ExecutionLimiter(),
-        "gmail,googlecalendar,slack"
-      ),
-      "SLACK_FETCH_MESSAGES",
-      { channel: "general" }
-    );
-    assert.equal(result.toolkit, "slack");
-    assert.equal(calls.execute.length, 1);
-    assert.equal(calls.execute[0]?.toolSlug, "SLACK_FETCH_MESSAGES");
-  }
-);
+  const result = await runAppTool(
+    depsFor(
+      client,
+      registry,
+      new ExecutionLimiter(),
+      "gmail,googlecalendar,slack"
+    ),
+    "SLACK_FETCH_MESSAGES",
+    { channel: "general" }
+  );
+  assert.equal(result.toolkit, "slack");
+  assert.equal(calls.execute.length, 1);
+  assert.equal(calls.execute[0]?.toolSlug, "SLACK_FETCH_MESSAGES");
+});
 
 test("a tool cannot run under the wrong toolkit", async () => {
   const { client, calls } = createFakeClient({ accounts: [ACCOUNT] });
@@ -722,18 +697,11 @@ test("a tool cannot run under the wrong toolkit", async () => {
 test("Drive reads use the same generic execution engine", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRIVE_TOOL],
-    accounts: [
-      ACCOUNT,
-      { ...ACCOUNT, id: "ca_drive", toolkit: "googledrive" }
-    ]
+    accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_drive", toolkit: "googledrive" }]
   });
   const registry = new DiscoveryRegistry("user_one");
   registry.remember([
-    discovered(
-      "GOOGLEDRIVE_LIST_FILES",
-      "googledrive",
-      DRIVE_TOOL.inputSchema
-    )
+    discovered("GOOGLEDRIVE_LIST_FILES", "googledrive", DRIVE_TOOL.inputSchema)
   ]);
 
   const result = await runAppTool(
@@ -784,42 +752,33 @@ test("an app off the allowlist refuses before any request", async () => {
   assert.equal(calls.execute.length, 0);
 });
 
-test(
-  "an ambiguous discovered action is refused without provider execution",
-  async () => {
-    const { client, calls } = createFakeClient({
-      searchTools: [THREAD_TOOL],
-      accounts: [ACCOUNT]
-  }
-);
-    const registry = new DiscoveryRegistry("user_one");
-    registry.remember([discovered("GMAIL_PROCESS_MAILBOX")]);
+test("an ambiguous discovered action is refused without provider execution", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [THREAD_TOOL],
+    accounts: [ACCOUNT]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([discovered("GMAIL_PROCESS_MAILBOX")]);
 
-    assert.equal(
-      await asyncCodeOf(() =>
-        runAppTool(
-          depsFor(client, registry),
-          "GMAIL_PROCESS_MAILBOX",
-          { query: "t1" }
-        )
-      ),
-      "not_allowed_action"
-    );
-    assert.equal(calls.execute.length, 0);
-  }
-);
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_PROCESS_MAILBOX", {
+        query: "t1"
+      })
+    ),
+    "not_allowed_action"
+  );
+  assert.equal(calls.execute.length, 0);
+});
 
 // ── Discovery is required, but grants nothing ─────────────────────────
 
-test(
-  "a tool missing from memory is recovered by one search, then runs",
-  async () => {
-    // An empty registry is a new agent instance or an agent that hibernated.
-    const { client, calls } = createFakeClient({
-      searchTools: [FETCH_EMAILS],
-      accounts: [ACCOUNT]
-  }
-);
+test("a tool missing from memory is recovered by one search, then runs", async () => {
+  // An empty registry is a new agent instance or an agent that hibernated.
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT]
+  });
   const registry = new DiscoveryRegistry("user_one");
   assert.equal(registry.size, 0);
 
@@ -888,14 +847,11 @@ test("execution recovery reuses the persisted discovery session", async () => {
   assert.equal(calls.execute.length, 1);
 });
 
-test(
-  "a write action is never recovered from an empty discovery registry",
-  async () => {
-    const { client, calls } = createFakeClient({
-      searchTools: [DRAFT_TOOL],
-      accounts: [ACCOUNT]
-  }
-);
+test("a write action is never recovered from an empty discovery registry", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [DRAFT_TOOL],
+    accounts: [ACCOUNT]
+  });
   const registry = new DiscoveryRegistry("user_one");
   assert.equal(registry.size, 0);
 
@@ -962,14 +918,11 @@ test("recovery never runs for an unapproved or unknown action", async () => {
   assert.equal(calls.execute.length, 0);
 });
 
-test(
-  "recovery is bounded when the search does not return the tool",
-  async () => {
-    const { client, calls } = createFakeClient({
-      searchTools: [],
-      accounts: [ACCOUNT]
-  }
-);
+test("recovery is bounded when the search does not return the tool", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [],
+    accounts: [ACCOUNT]
+  });
   const registry = new DiscoveryRegistry("user_one");
 
   assert.equal(
@@ -1828,38 +1781,32 @@ test("only read actions are recovery candidates", () => {
   assert.equal(isReadActionAnywhere(42), false);
 });
 
-test(
-  "the prompt describes generic discovered actions for any allowlisted toolkit",
-  () => {
-    const gmailPrompt = executionSystemPrompt(fullEnv("gmail"));
-    assert.ok(
-      gmailPrompt.includes("discovered actions classified as safe reads")
-    );
-    assert.ok(
-      gmailPrompt.includes("discovered non-destructive write actions")
-    );
-    assert.ok(gmailPrompt.includes("exact action and validated arguments"));
-    assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), false);
+test("the prompt describes generic discovered actions for any allowlisted toolkit", () => {
+  const gmailPrompt = executionSystemPrompt(fullEnv("gmail"));
+  assert.ok(
+    gmailPrompt.includes("discovered actions classified as safe reads")
+  );
+  assert.ok(gmailPrompt.includes("discovered non-destructive write actions"));
+  assert.ok(gmailPrompt.includes("exact action and validated arguments"));
+  assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), false);
 
-    const slackPrompt = executionSystemPrompt(fullEnv("slack"));
-    assert.ok(slackPrompt.includes("slack"));
-    assert.equal(slackPrompt.includes("gmail"), false);
+  const slackPrompt = executionSystemPrompt(fullEnv("slack"));
+  assert.ok(slackPrompt.includes("slack"));
+  assert.equal(slackPrompt.includes("gmail"), false);
 
-    const tools = createExecutionTools({
-      env: fullEnv("slack"),
-      clerkUserId: "user_one",
-      registry: new DiscoveryRegistry("user_one"),
-      limiter: new ExecutionLimiter(),
-      createClient: () => createFakeClient().client
-  }
-);
-    assert.ok(
-      JSON.stringify(tools).includes(
-        "discovered actions classified as safe reads"
-      )
-    );
-  }
-);
+  const tools = createExecutionTools({
+    env: fullEnv("slack"),
+    clerkUserId: "user_one",
+    registry: new DiscoveryRegistry("user_one"),
+    limiter: new ExecutionLimiter(),
+    createClient: () => createFakeClient().client
+  });
+  assert.ok(
+    JSON.stringify(tools).includes(
+      "discovered actions classified as safe reads"
+    )
+  );
+});
 
 test("large mail text is bounded and marked truncated", () => {
   const data = {
@@ -1944,30 +1891,27 @@ test("the in-memory limit stops a loop after ten actions", async () => {
 
 // ── Config and static checks ──────────────────────────────────────────
 
-test(
-  "execution requires a key and at least one owner-allowlisted toolkit",
-  () => {
-    assert.equal(isExecutionConfigured(fullEnv()), true);
-    assert.equal(isExecutionConfigured(fullEnv("gmail,slack")), true);
-    assert.equal(isExecutionConfigured(fullEnv("slack")), true);
-    assert.equal(isExecutionConfigured(fullEnv("googlecalendar")), true);
-    assert.equal(isExecutionConfigured(fullEnv("gmail,googlecalendar")), true);
-    assert.equal(
-      isExecutionConfigured({
-        ...fullEnv(),
-        COMPOSIO_API_KEY: undefined
-      } as Env),
-      false
-    );
-    assert.equal(
-      isExecutionConfigured({
-        ...fullEnv(),
-        COMPOSIO_TOOLKITS: "bad slug!"
-      } as Env),
-      false
-    );
-  }
-);
+test("execution requires a key and at least one owner-allowlisted toolkit", () => {
+  assert.equal(isExecutionConfigured(fullEnv()), true);
+  assert.equal(isExecutionConfigured(fullEnv("gmail,slack")), true);
+  assert.equal(isExecutionConfigured(fullEnv("slack")), true);
+  assert.equal(isExecutionConfigured(fullEnv("googlecalendar")), true);
+  assert.equal(isExecutionConfigured(fullEnv("gmail,googlecalendar")), true);
+  assert.equal(
+    isExecutionConfigured({
+      ...fullEnv(),
+      COMPOSIO_API_KEY: undefined
+    } as Env),
+    false
+  );
+  assert.equal(
+    isExecutionConfigured({
+      ...fullEnv(),
+      COMPOSIO_TOOLKITS: "bad slug!"
+    } as Env),
+    false
+  );
+});
 
 test("the execution tool set is one generic tool", () => {
   const tools = createExecutionTools({
@@ -1976,8 +1920,7 @@ test("the execution tool set is one generic tool", () => {
     registry: new DiscoveryRegistry("user_one"),
     limiter: new ExecutionLimiter(),
     createClient: () => createFakeClient().client
-  }
-);
+  });
   assert.deepEqual(Object.keys(tools), ["runAppTool"]);
   const text = JSON.stringify(tools);
   for (const forbidden of [
@@ -1994,73 +1937,69 @@ test("the execution tool set is one generic tool", () => {
   }
 });
 
-test(
-  "every discovered non-destructive write requests approval; reads do not",
-  async () => {
-    const registry = new DiscoveryRegistry("user_one");
-    registry.remember([
-      discovered("GMAIL_CREATE_EMAIL_DRAFT"),
-      discovered("GMAIL_FETCH_EMAILS"),
-      discovered("GMAIL_SEND_EMAIL"),
-      discovered("SLACK_UPDATE_MESSAGE", "slack"),
-      discovered("SLACK_DELETE_MESSAGE", "slack")
-    ]);
-    const tools = createExecutionTools({
-      env: fullEnv("gmail,slack"),
-      clerkUserId: "user_one",
-      registry,
-      limiter: new ExecutionLimiter(),
-      createClient: () => createFakeClient().client
-  }
-);
-    const runTool = tools.runAppTool as unknown as {
-      needsApproval: (input: {
-        toolSlug: string;
-        arguments?: Record<string, unknown>;
-      }) => boolean | Promise<boolean>;
-    };
-    assert.equal(
-      await runTool.needsApproval({
-        toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
-        arguments: {
-          recipient_email: "a@example.com",
-          subject: "Hi",
-          body: "Hello",
-          is_html: false
-        }
-      }),
-      true
-    );
-    assert.equal(
-      await runTool.needsApproval({
-        toolSlug: "GMAIL_FETCH_EMAILS",
-        arguments: { query: "inbox" }
-      }),
-      false
-    );
-    assert.equal(
-      await runTool.needsApproval({
-        toolSlug: "GMAIL_SEND_EMAIL",
-        arguments: { recipient_email: "a@example.com" }
-      }),
-      true
-    );
-    assert.equal(
-      await runTool.needsApproval({
-        toolSlug: "SLACK_UPDATE_MESSAGE",
-        arguments: { channel: "c1", text: "Updated" }
-      }),
-      true
-    );
-    assert.equal(
-      await runTool.needsApproval({
-        toolSlug: "SLACK_DELETE_MESSAGE",
-        arguments: { channel: "c1", ts: "123" }
-      }),
-      false
-    );
-  }
-);
+test("every discovered non-destructive write requests approval; reads do not", async () => {
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([
+    discovered("GMAIL_CREATE_EMAIL_DRAFT"),
+    discovered("GMAIL_FETCH_EMAILS"),
+    discovered("GMAIL_SEND_EMAIL"),
+    discovered("SLACK_UPDATE_MESSAGE", "slack"),
+    discovered("SLACK_DELETE_MESSAGE", "slack")
+  ]);
+  const tools = createExecutionTools({
+    env: fullEnv("gmail,slack"),
+    clerkUserId: "user_one",
+    registry,
+    limiter: new ExecutionLimiter(),
+    createClient: () => createFakeClient().client
+  });
+  const runTool = tools.runAppTool as unknown as {
+    needsApproval: (input: {
+      toolSlug: string;
+      arguments?: Record<string, unknown>;
+    }) => boolean | Promise<boolean>;
+  };
+  assert.equal(
+    await runTool.needsApproval({
+      toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
+      arguments: {
+        recipient_email: "a@example.com",
+        subject: "Hi",
+        body: "Hello",
+        is_html: false
+      }
+    }),
+    true
+  );
+  assert.equal(
+    await runTool.needsApproval({
+      toolSlug: "GMAIL_FETCH_EMAILS",
+      arguments: { query: "inbox" }
+    }),
+    false
+  );
+  assert.equal(
+    await runTool.needsApproval({
+      toolSlug: "GMAIL_SEND_EMAIL",
+      arguments: { recipient_email: "a@example.com" }
+    }),
+    true
+  );
+  assert.equal(
+    await runTool.needsApproval({
+      toolSlug: "SLACK_UPDATE_MESSAGE",
+      arguments: { channel: "c1", text: "Updated" }
+    }),
+    true
+  );
+  assert.equal(
+    await runTool.needsApproval({
+      toolSlug: "SLACK_DELETE_MESSAGE",
+      arguments: { channel: "c1", ts: "123" }
+    }),
+    false
+  );
+});
 
 test("write approval is bound to the exact action and arguments", async () => {
   const { client, calls } = createFakeClient({
@@ -2117,30 +2056,27 @@ test("write approval is bound to the exact action and arguments", async () => {
   assert.equal(calls.execute[0]?.toolSlug, "GMAIL_CREATE_EMAIL_DRAFT");
 });
 
-test(
-  "the execution modules contain no meta, proxy or direct execute call",
-  () => {
-    for (const file of [
-      "../src/execution.ts",
-      "../src/execution-tools.ts",
-      "../src/tool-policy.ts"
+test("the execution modules contain no meta, proxy or direct execute call", () => {
+  for (const file of [
+    "../src/execution.ts",
+    "../src/execution-tools.ts",
+    "../src/tool-policy.ts"
+  ]) {
+    // Check the code only. Comments may name the calls that are absent.
+    const text = readFileSync(new URL(file, import.meta.url), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    for (const forbidden of [
+      "executeMeta(",
+      "proxyExecute(",
+      "tools.execute(",
+      "runWorkbench(",
+      "console.log(",
+      "console.error(",
+      "COMPOSIO_MULTI_EXECUTE_TOOL",
+      "COMPOSIO_REMOTE"
     ]) {
-      // Check the code only. Comments may name the calls that are absent.
-      const text = readFileSync(new URL(file, import.meta.url), "utf8")
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/\/\/.*$/gm, "");
-      for (const forbidden of [
-        "executeMeta(",
-        "proxyExecute(",
-        "tools.execute(",
-        "runWorkbench(",
-        "console.log(",
-        "console.error(",
-        "COMPOSIO_MULTI_EXECUTE_TOOL",
-        "COMPOSIO_REMOTE"
-      ]) {
-        assert.equal(text.includes(forbidden), false, `${file} has ${forbidden}`);
-      }
+      assert.equal(text.includes(forbidden), false, `${file} has ${forbidden}`);
     }
   }
-);
+});

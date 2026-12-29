@@ -45,7 +45,7 @@ function approvedActionLines(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
     const allowlist = readToolkitAllowlist(env);
     return allowlist.length
       ? `- All enabled toolkits (${allowlist.join(", ")}): ` +
-        "discovered actions classified as safe reads."
+          "discovered actions classified as safe reads."
       : "";
   } catch {
     return "";
