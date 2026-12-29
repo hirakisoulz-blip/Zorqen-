@@ -766,7 +766,7 @@ test("an app off the allowlist refuses before any request", async () => {
 });
 
 test(
-  an ambiguous discovered action is refused without provider execution",
+  "an ambiguous discovered action is refused without provider execution",
   async () => {
     const { client, calls } = createFakeClient({
       searchTools: [THREAD_TOOL],
