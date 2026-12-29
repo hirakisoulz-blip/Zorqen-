@@ -275,7 +275,8 @@ test(
       "destructive"
     );
     assert.equal(classifyTool("gmail", "GMAIL_NOT_A_REAL_TOOL"), null);
-});
+  }
+);
 
 test("a tool cannot borrow another app's policy", () => {
   // The same slug is unknown under a different toolkit.
@@ -388,7 +389,8 @@ test(
     const { client, calls } = createFakeClient({
       searchTools: [FETCH_EMAILS],
       accounts: [ACCOUNT]
-  });
+  }
+);
   const registry = new DiscoveryRegistry("user_one");
   await seedRegistry(client, registry);
 
@@ -426,7 +428,8 @@ test(
         }
       ],
       accounts: [ACCOUNT]
-  });
+  }
+);
   const registry = new DiscoveryRegistry("user_one");
   await seedRegistry(client, registry);
   assert.equal(registry.get("GMAIL_FETCH_EMAILS")?.schemaAvailable, false);
@@ -470,7 +473,8 @@ test(
     const { client, calls } = createFakeClient({
       searchTools: [FETCH_EMAILS, WRITE_TOOL],
       accounts: [ACCOUNT]
-  });
+  }
+);
   const registry = new DiscoveryRegistry("user_one");
   await seedRegistry(client, registry);
   // Remember unapproved write and destructive actions too, so policy is the
@@ -516,7 +520,8 @@ test(
           }
         }
       }
-  });
+  }
+);
   const registry = new DiscoveryRegistry("user_one");
   registry.remember([
     discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!)
@@ -632,7 +637,8 @@ test(
     assert.equal(calls.search.length, 0);
     assert.equal(calls.create.length, 0);
     assert.equal(calls.execute.length, 0);
-});
+  }
+);
 
 test("meta-tools and local tools never reach the provider", async () => {
   const { client, calls } = createFakeClient({ accounts: [ACCOUNT] });
@@ -669,7 +675,8 @@ test(
         ACCOUNT,
         { ...ACCOUNT, id: "ca_slack", toolkit: "slack" }
       ]
-    });
+  }
+);
     const registry = new DiscoveryRegistry("user_one");
     registry.remember([
       discovered("SLACK_FETCH_MESSAGES", "slack", SLACK_TOOL.inputSchema)
@@ -783,7 +790,8 @@ test(
     const { client, calls } = createFakeClient({
       searchTools: [THREAD_TOOL],
       accounts: [ACCOUNT]
-    });
+  }
+);
     const registry = new DiscoveryRegistry("user_one");
     registry.remember([discovered("GMAIL_PROCESS_MAILBOX")]);
 
@@ -810,7 +818,8 @@ test(
     const { client, calls } = createFakeClient({
       searchTools: [FETCH_EMAILS],
       accounts: [ACCOUNT]
-  });
+  }
+);
   const registry = new DiscoveryRegistry("user_one");
   assert.equal(registry.size, 0);
 
@@ -885,7 +894,8 @@ test(
     const { client, calls } = createFakeClient({
       searchTools: [DRAFT_TOOL],
       accounts: [ACCOUNT]
-  });
+  }
+);
   const registry = new DiscoveryRegistry("user_one");
   assert.equal(registry.size, 0);
 
@@ -958,7 +968,8 @@ test(
     const { client, calls } = createFakeClient({
       searchTools: [],
       accounts: [ACCOUNT]
-  });
+  }
+);
   const registry = new DiscoveryRegistry("user_one");
 
   assert.equal(
@@ -1840,7 +1851,8 @@ test(
       registry: new DiscoveryRegistry("user_one"),
       limiter: new ExecutionLimiter(),
       createClient: () => createFakeClient().client
-    });
+  }
+);
     assert.ok(
       JSON.stringify(tools).includes(
         "discovered actions classified as safe reads"
@@ -1964,7 +1976,8 @@ test("the execution tool set is one generic tool", () => {
     registry: new DiscoveryRegistry("user_one"),
     limiter: new ExecutionLimiter(),
     createClient: () => createFakeClient().client
-  });
+  }
+);
   assert.deepEqual(Object.keys(tools), ["runAppTool"]);
   const text = JSON.stringify(tools);
   for (const forbidden of [
@@ -1998,7 +2011,8 @@ test(
       registry,
       limiter: new ExecutionLimiter(),
       createClient: () => createFakeClient().client
-    });
+  }
+);
     const runTool = tools.runAppTool as unknown as {
       needsApproval: (input: {
         toolSlug: string;
@@ -2128,4 +2142,5 @@ test(
         assert.equal(text.includes(forbidden), false, `${file} has ${forbidden}`);
       }
     }
-});
+  }
+);
