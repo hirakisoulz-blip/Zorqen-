@@ -71,9 +71,7 @@ function approvedWriteLines(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
   }
 }
 
-function executionToolDescription(
-  env: Pick<Env, "COMPOSIO_TOOLKITS">
-): string {
+function executionToolDescription(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
   const reads = approvedActionLines(env);
   const writes = approvedWriteLines(env);
   if (!reads && !writes) return "No app action is approved to run right now.";
