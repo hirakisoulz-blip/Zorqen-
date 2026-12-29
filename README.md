@@ -158,10 +158,8 @@ optional projector and its tests.
 For chat, Composio session IDs are stored in the user's Durable Object storage
 and resumed across turns. Discovery sessions and execution sessions use
 separate, scope-specific keys: an execution session is limited to its exact
-toolkit and action, so reusing a session never widens its permissions. Sessions
-persist on Composio until deleted; if resuming a stored session returns a
-definitive HTTP 404 (missing/deleted session), Zorqen clears that exact scoped
-ID and creates a replacement. Other failures do not trigger replacement.
+toolkit and action, so reusing a session never widens its permissions. A new
+session is created only when that exact scope has no stored session yet.
 
 - **Gmail** (Stage 3C, the first profile): four read actions — search emails,
   read one message, read the profile and list labels. Sending, deleting,
@@ -261,6 +259,25 @@ instead of JSON. Private content is summarized, and verification codes or
 sign-in links are not repeated unless the user asks for that item. The
 per-minute limit on actions is a best-effort safeguard, not a security
 boundary.
+
+### Write approval signing secret
+
+Write actions require the server-only `TOOL_APPROVAL_SECRET`. The Worker
+accepts a trimmed value containing at least 32 characters, but this is only a
+minimum-length check; it does not measure randomness or entropy. For every
+environment, generate a cryptographically random secret rather than choosing
+a phrase or repeating characters. For example, generate 32 random bytes with
+`openssl rand -base64 32`, then store the resulting value as a Worker secret:
+
+```bash
+npx wrangler secret put TOOL_APPROVAL_SECRET
+```
+
+For local development, put it in the git-ignored `.dev.vars` file. Never put
+it in a `VITE_` variable, commit it, expose it to the browser, or reuse a
+public/test value in production. If the secret is missing or fails validation,
+write actions stay blocked while permitted read actions continue. Rotating the
+secret invalidates approvals signed with the previous value.
 
 **Previews.** A preview build is a separate Worker version. Give it its own
 values, or leave it unconfigured and test with `npm run dev` and `.dev.vars`.
