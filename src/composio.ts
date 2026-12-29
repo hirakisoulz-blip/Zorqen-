@@ -340,8 +340,22 @@ export type ComposioSession = Awaited<
 export interface ComposioSessionStore {
   get(key: string): Promise<string | undefined>;
   put(key: string, sessionId: string): Promise<void>;
+  delete(key: string): Promise<void>;
   /** Serialize session creation for one key within the owning Agent instance. */
   withLock?<T>(key: string, operation: () => Promise<T>): Promise<T>;
+}
+
+/** Only a definitive missing/deleted session permits replacing a stored ID. */
+function isMissingComposioSession(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const value = error as {
+    status?: unknown;
+    statusCode?: unknown;
+    response?: { status?: unknown };
+  };
+  return [value.status, value.statusCode, value.response?.status].some(
+    (status) => status === 404
+  );
 }
 
 function sessionStoreKey(
@@ -388,8 +402,16 @@ export async function createUserSession(
       const getOrCreate = async () => {
         const existingId = await store.get(key);
         if (existingId) {
-          const session = await client.sessions.use(existingId);
-          return { userId, session };
+          try {
+            const session = await client.sessions.use(existingId);
+            return { userId, session };
+          } catch (error) {
+            // A deleted/missing session ID is stale. Clear only that exact
+            // scoped key, then create a replacement. Do not retry auth,
+            // network, rate-limit, or server failures.
+            if (!isMissingComposioSession(error)) throw error;
+            await store.delete(key);
+          }
         }
         const session = await client.sessions.create(
           userId,
