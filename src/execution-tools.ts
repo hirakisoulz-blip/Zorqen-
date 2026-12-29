@@ -155,7 +155,9 @@ export function isExecutionConfigured(env: Env): boolean {
   }
 }
 
-/** A short, safe next step for the model, keyed by error code. */
+/**
+ * A short, safe next step for the model, keyed by error code.
+ */
 function hintFor(code: string): string | undefined {
   switch (code) {
     case "invalid_tool":
