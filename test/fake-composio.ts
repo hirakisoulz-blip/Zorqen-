@@ -45,6 +45,10 @@ export interface FakeOptions {
   searchTools?: FakeSearchTool[];
   /** Replace the whole search response with this value. */
   searchResponse?: Record<string, unknown>;
+  /** Session IDs that the provider reports as missing when resumed. */
+  missingSessionIds?: string[];
+  /** HTTP status returned when a configured session ID is missing. */
+  missingSessionStatus?: number;
   /** What one session.execute call returns. */
   executeResult?: {
     data?: unknown;
@@ -55,6 +59,7 @@ export interface FakeOptions {
   fail?: Partial<
     Record<
       | "create"
+      | "use"
       | "authorize"
       | "getMany"
       | "list"
@@ -322,6 +327,12 @@ export function createFakeClient(options: FakeOptions = {}) {
       create: createSession,
       use: async (sessionId: string) => {
         calls.use.push(sessionId);
+        mustFail("use");
+        if (options.missingSessionIds?.includes(sessionId)) {
+          throw Object.assign(new Error("Session not found"), {
+            status: options.missingSessionStatus ?? 404
+          });
+        }
         return session;
       }
     },
