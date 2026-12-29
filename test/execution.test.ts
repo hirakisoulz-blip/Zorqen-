@@ -897,6 +897,9 @@ test("execution recovery reuses the persisted discovery session", async () => {
     get: async (key: string) => values.get(key),
     put: async (key: string, sessionId: string) => {
       values.set(key, sessionId);
+    },
+    delete: async (key: string) => {
+      values.delete(key);
     }
   };
 
