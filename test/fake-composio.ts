@@ -307,7 +307,10 @@ export function createFakeClient(options: FakeOptions = {}) {
     }
   };
 
-  const createSession = async (userId: string, config: Record<string, unknown>) => {
+  const createSession = async (
+    userId: string,
+    config: Record<string, unknown>
+  ) => {
     calls.create.push({ userId, config });
     mustFail("create");
     return session;
