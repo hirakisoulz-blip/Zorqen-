@@ -12,14 +12,16 @@ import { z } from "zod";
 import {
   type ComposioClient,
   type ComposioSessionStore,
-  allowlistFromEnv,
+  allowlistFromEnv as readToolkitAllowlist,
   createComposioClient,
   describeComposioError
 } from "./composio";
 import { type DiscoveryRegistry } from "./discovery";
-import { classifyDiscoveredTool } from "./discovered-tool-policy";
+import {
+  classifyDiscoveredTool,
+  discoveredToolMatchesToolkit
+} from "./discovered-tool-policy";
 import { type ExecutionLimiter, runAppTool } from "./execution";
-import { allowlistFromEnv as readToolkitAllowlist } from "./composio";
 
 export interface ExecutionToolDeps {
   env: Env;
@@ -83,8 +85,8 @@ export function executionSystemPrompt(
   const reads = approvedActionLines(env);
   const writes = approvedWriteLines(env);
   const writeRule = writes
-    ? "The listed write actions always require explicit user approval for the exact action and arguments. Never execute before approval."
-    : "No write action is enabled in this stage.";
+    ? "Every discovered non-destructive write requires explicit user approval for the exact action and validated arguments. Never execute before approval."
+    : "No write action is enabled because no toolkit is allowlisted.";
   const approvalPreviewRule = writes
     ? "Before requesting approval, explain the intended change and show the complete exact arguments. Ask first if any required value is missing or unclear."
     : "";
@@ -98,7 +100,7 @@ ${writes || "None"}
 
 Rules:
 - Discovery finds actions but does not grant permission. Only actions discovered for this signed-in user, in an owner-enabled toolkit, and classified as safe may run.
-- Approved read actions can run normally. ${writeRule}
+- Conservatively classified read actions can run normally. ${writeRule}
 - All other writes, destructive actions and unknown actions are blocked. Never try a different action to bypass this rule.
 ${approvalPreviewRule}
 - Search first with searchAppTools and read the schema with getAppToolSchemas. Pass only fields the schema lists.
@@ -120,11 +122,11 @@ ${approvalPreviewRule}
 - Say only what the result shows.`;
 }
 
-/** True only when an allowlisted toolkit has explicitly enabled actions. */
+/** True when Composio is configured and at least one toolkit is owner-allowlisted. */
 export function isExecutionConfigured(env: Env): boolean {
   try {
     createComposioClient(env);
-    const allowlist = allowlistFromEnv(env);
+    const allowlist = readToolkitAllowlist(env);
     return allowlist.length > 0;
   } catch {
     return false;
@@ -183,9 +185,10 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
       needsApproval: async ({ toolSlug, arguments: toolArguments }) => {
         try {
           const entry = deps.registry.get(toolSlug);
-          if (!entry || !allowlistFromEnv(deps.env).includes(entry.toolkit)) {
+          if (!entry || !readToolkitAllowlist(deps.env).includes(entry.toolkit)) {
             return false;
           }
+          if (!discoveredToolMatchesToolkit(entry)) return false;
           const kind = classifyDiscoveredTool(entry);
           const required = kind === "write";
           if (required) {
