@@ -800,9 +800,6 @@ test("duplicate approval requests do not extend the original expiry", async () =
   assert.equal(await store.request("call_fixed_expiry", "same-action"), true);
 
   clock += 60_001;
-  assert.equal(
-    await store.consume("call_fixed_expiry", "same-action"),
-    false
-  );
+  assert.equal(await store.consume("call_fixed_expiry", "same-action"), false);
   assert.equal(storage.size, 0);
 });
