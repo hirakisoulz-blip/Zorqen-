@@ -862,3 +862,82 @@ export function projectGoogleCalendarResult(
     return { note: "This result could not be read in a safe form." };
   }
 }
+
+/**
+ * Conservative fallback projection for toolkits without a dedicated projector.
+ * It preserves ordinary result data while removing common credential,
+ * transport and provider-session fields recursively.
+ */
+export function projectGenericResult(data: unknown): unknown {
+  const sensitiveParts = new Set([
+    "secret",
+    "token",
+    "password",
+    "auth",
+    "authentication",
+    "authorization",
+    "bearer",
+    "cookie",
+    "credential",
+    "session",
+    "otp",
+    "header",
+    "headers",
+    "raw",
+    "base64",
+    "signature"
+  ]);
+  const sensitiveCompoundKeys = new Set([
+    "api_key",
+    "private_key",
+    "client_secret",
+    "account_id",
+    "connected_account_id",
+    "connection_id",
+    "session_id",
+    "verification_code",
+    "user_id",
+    "owner_id",
+    "organization_id",
+    "workspace_id",
+    "tenant_id"
+  ]);
+  const seen = new WeakSet<object>();
+  const visit = (value: unknown, depth: number): unknown => {
+    if (value === null || typeof value === "boolean") return value;
+    if (typeof value === "number") return Number.isFinite(value) ? value : null;
+    if (typeof value === "string") return clipText(plainText(value), 1500);
+    if (depth >= 6 || typeof value !== "object") return null;
+    if (seen.has(value)) return null;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      return value.slice(0, 20).map((item) => visit(item, depth + 1));
+    }
+    const record = asRecord(value);
+    if (!record) return null;
+    const output: UnknownRecord = {};
+    for (const [key, child] of Object.entries(record).slice(0, 40)) {
+      const normalizedKey = key
+        .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+      const keyParts = normalizedKey.split("_").filter(Boolean);
+      const sensitive =
+        sensitiveCompoundKeys.has(normalizedKey) ||
+        keyParts.some((part) => sensitiveParts.has(part));
+      if (
+        !sensitive &&
+        !["__proto__", "constructor", "prototype"].includes(key)
+      ) {
+        output[key.slice(0, 80)] = visit(child, depth + 1);
+      }
+    }
+    return output;
+  };
+  try {
+    return visit(data, 0);
+  } catch {
+    return { note: "This result could not be read in a safe form." };
+  }
+}
