@@ -5,8 +5,8 @@
 // short safe result; provider messages, tokens, log IDs and account IDs never
 // reach the conversation.
 //
-// This wrapper is app-neutral. A new app needs a policy profile in
-// `./tool-policy` and tests, not a new wrapper or a new engine.
+// This wrapper is app-neutral. New allowlisted apps use the same discovered
+// action classifier, approval gate and execution engine.
 import { tool } from "ai";
 import { z } from "zod";
 import {
@@ -19,13 +19,7 @@ import {
 import { type DiscoveryRegistry } from "./discovery";
 import { classifyDiscoveredTool } from "./discovered-tool-policy";
 import { type ExecutionLimiter, runAppTool } from "./execution";
-import {
-  approvalRequiredToolSlugs,
-  classifyTool,
-  executableToolkits,
-  executableToolSlugs,
-  isApprovalGatedTool
-} from "./tool-policy";
+import { allowlistFromEnv as readToolkitAllowlist } from "./composio";
 
 export interface ExecutionToolDeps {
   env: Env;
@@ -41,42 +35,28 @@ export interface ExecutionToolDeps {
   createClient?: (env: Env) => ComposioClient;
 }
 
-/** Read actions explicitly enabled for allowlisted toolkits. */
+/** Describe the generic read policy without maintaining per-app action lists. */
 function approvedActionLines(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
-  let allowlist: string[];
   try {
-    allowlist = allowlistFromEnv(env);
+    const allowlist = readToolkitAllowlist(env);
+    return allowlist.length
+      ? `- All enabled toolkits (${allowlist.join(", ")}): discovered actions classified as safe reads.`
+      : "";
   } catch {
     return "";
   }
-  const lines: string[] = [];
-  for (const toolkit of executableToolkits()) {
-    if (!allowlist.includes(toolkit)) continue;
-    const slugs = executableToolSlugs(toolkit);
-    if (slugs.length > 0) {
-      lines.push(`- ${toolkit}: ${slugs.join(", ")}`);
-    }
-  }
-  return lines.join("\n");
 }
 
-/** Write actions explicitly enabled by policy; each requires user approval. */
+/** Every discovered non-destructive write requires approval for its exact payload. */
 function approvedWriteLines(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
-  let allowlist: string[];
   try {
-    allowlist = allowlistFromEnv(env);
+    const allowlist = readToolkitAllowlist(env);
+    return allowlist.length
+      ? `- All enabled toolkits (${allowlist.join(", ")}): discovered non-destructive write actions; approval is required each time.`
+      : "";
   } catch {
     return "";
   }
-  const lines: string[] = [];
-  for (const toolkit of executableToolkits()) {
-    if (!allowlist.includes(toolkit)) continue;
-    const slugs = approvalRequiredToolSlugs(toolkit);
-    if (slugs.length > 0) {
-      lines.push(`- ${toolkit}: ${slugs.join(", ")}`);
-    }
-  }
-  return lines.join("\n");
 }
 
 function executionToolDescription(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
@@ -117,7 +97,7 @@ Approved write actions requiring approval:
 ${writes || "None"}
 
 Rules:
-- Discovery finds actions but does not grant permission. Only actions explicitly enabled by the server policy may run.
+- Discovery finds actions but does not grant permission. Only actions discovered for this signed-in user, in an owner-enabled toolkit, and classified as safe may run.
 - Approved read actions can run normally. ${writeRule}
 - All other writes, destructive actions and unknown actions are blocked. Never try a different action to bypass this rule.
 ${approvalPreviewRule}
@@ -145,7 +125,7 @@ export function isExecutionConfigured(env: Env): boolean {
   try {
     createComposioClient(env);
     const allowlist = allowlistFromEnv(env);
-    return executableToolkits().some((toolkit) => allowlist.includes(toolkit));
+    return allowlist.length > 0;
   } catch {
     return false;
   }
@@ -207,10 +187,7 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
             return false;
           }
           const kind = classifyDiscoveredTool(entry);
-          const required =
-            kind === "write" &&
-            classifyTool(entry.toolkit, toolSlug) === "write" &&
-            isApprovalGatedTool(entry.toolkit, toolSlug);
+          const required = kind === "write";
           if (required) {
             const key = approvalKey(entry.toolkit, toolSlug, toolArguments);
             if (!approvedWrites.has(key) && approvedWrites.size >= 100) {
