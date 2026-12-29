@@ -136,3 +136,25 @@ export function isReadCandidateSlug(slug: unknown): boolean {
     return false;
   return parts.some((word) => READ_VERBS.has(word));
 }
+
+
+/**
+ * Verify the provider action slug belongs to the toolkit recorded by discovery.
+ * Composio action slugs use the canonical toolkit slug as their prefix. This
+ * prevents a corrupted registry entry from borrowing another app's action
+ * name while allowing new toolkits without a hand-maintained policy profile.
+ */
+export function discoveredToolMatchesToolkit(
+  tool: Pick<DiscoveredTool, "slug" | "toolkit">
+): boolean {
+  if (
+    !tool ||
+    typeof tool.slug !== "string" ||
+    typeof tool.toolkit !== "string" ||
+    !/^[a-z0-9_-]{1,80}$/i.test(tool.toolkit)
+  ) {
+    return false;
+  }
+  const prefix = tool.toolkit.replace(/[^a-z0-9]/gi, "").toUpperCase();
+  return Boolean(prefix) && tool.slug.toUpperCase().startsWith(`${prefix}_`);
+}
