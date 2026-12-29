@@ -783,3 +783,26 @@ test("no Composio session exists before approval validation", async () => {
   assert.equal(calls.create.length, 0, "no session for a rejected approval");
   assert.equal(calls.execute.length, 0);
 });
+
+test("duplicate approval requests do not extend the original expiry", async () => {
+  let clock = 1_000_000;
+  const storage = new FakeDurableStorage();
+  const store = new DurableWriteApprovalStore({
+    storage,
+    userId: USER,
+    now: () => clock
+  });
+
+  assert.equal(await store.request("call_fixed_expiry", "same-action"), true);
+
+  // A duplicate request near expiry must not reset the original 10-minute TTL.
+  clock += 9 * 60_000;
+  assert.equal(await store.request("call_fixed_expiry", "same-action"), true);
+
+  clock += 60_001;
+  assert.equal(
+    await store.consume("call_fixed_expiry", "same-action"),
+    false
+  );
+  assert.equal(storage.size, 0);
+});
