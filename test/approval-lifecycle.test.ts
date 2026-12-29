@@ -20,11 +20,16 @@ import {
   WRITE_APPROVAL_TTL_MS,
   createExecutionTools
 } from "../src/execution-tools.ts";
+import { DurableWriteApprovalStore } from "../src/approval-store.ts";
 import {
   createFakeClient,
   type FakeAccount,
   type FakeSearchTool
 } from "./fake-composio.ts";
+import { FakeDurableStorage } from "./fake-durable-storage.ts";
+
+/** The server signing secret used by these tests. Never a real secret. */
+const APPROVAL_SECRET = "test_approval_secret_value";
 
 // ── Fixtures ──────────────────────────────────────────────────────────
 
@@ -138,8 +143,13 @@ function harness(
     clerkUserId: "user_one",
     registry,
     limiter: new ExecutionLimiter(),
-    createClient: () => client,
-    ...(options.now ? { now: options.now } : {})
+    approvalStore: new DurableWriteApprovalStore({
+      storage: new FakeDurableStorage(),
+      userId: "user_one",
+      ...(options.now ? { now: options.now } : {})
+    }),
+    toolApprovalSecret: APPROVAL_SECRET,
+    createClient: () => client
   });
   const events: LifecycleEvent[] = [];
   const original = tools.runAppTool as unknown as ExecutionTool;
@@ -224,6 +234,8 @@ function textModel(): MockLanguageModelV3 {
 interface ApprovalRequest {
   approvalId: string;
   toolCallId: string;
+  /** The SDK's HMAC over the approval, call and input. */
+  signature?: string;
 }
 
 /**
@@ -240,6 +252,7 @@ async function askApproval(
   const result = streamText({
     model: actionModel(toolCallId, toolSlug, args, extraInput),
     tools,
+    experimental_toolApprovalSecret: APPROVAL_SECRET,
     messages: [{ role: "user", content: "Please do that." }]
   });
   await result.consumeStream();
@@ -247,7 +260,12 @@ async function askApproval(
   const request = content.find((part) => part.type === "tool-approval-request");
   assert.ok(request, "the SDK must emit an approval request");
   assert.equal(request.toolCall.toolCallId, toolCallId);
-  return { approvalId: request.approvalId, toolCallId };
+  assert.equal(typeof request.signature, "string");
+  return {
+    approvalId: request.approvalId,
+    toolCallId,
+    signature: request.signature
+  };
 }
 
 interface AnswerOptions {
@@ -257,6 +275,8 @@ interface AnswerOptions {
   args: Args;
   /** The approval ID the user's browser sends back. */
   approvalId: string;
+  /** The signature the browser sends back with the approval. */
+  signature?: string;
   approved: boolean;
 }
 
@@ -281,19 +301,43 @@ async function answerApproval(tools: ToolSet, options: AnswerOptions) {
           toolCallId: options.toolCallId,
           state: "approval-responded",
           input: { toolSlug: options.toolSlug, arguments: options.args },
-          approval: { id: options.approvalId, approved: options.approved }
+          approval: {
+            id: options.approvalId,
+            approved: options.approved,
+            ...(options.signature ? { signature: options.signature } : {})
+          }
         }
       ]
     }
   ] as unknown as UIMessage[];
   const messages = await convertToModelMessages(uiMessages);
-  const result = streamText({ model: textModel(), tools, messages });
+  const errors: unknown[] = [];
+  const result = streamText({
+    model: textModel(),
+    tools,
+    experimental_toolApprovalSecret: APPROVAL_SECRET,
+    onError: (error) => {
+      errors.push(error);
+    },
+    messages
+  });
   await result.consumeStream();
-  const response = await result.response;
+  // A rejected signature stops the turn before any model output.
+  let response: { messages: unknown[] } | null = null;
+  try {
+    response = await result.response;
+  } catch {
+    response = null;
+  }
+  const denied =
+    response !== null &&
+    JSON.stringify(response.messages).includes("execution-denied");
   return {
     messages,
     response,
-    denied: JSON.stringify(response.messages).includes("execution-denied")
+    denied,
+    /** True when the SDK refused the approval or stopped on an error. */
+    rejected: errors.length > 0 || denied
   };
 }
 
@@ -318,6 +362,7 @@ test("a real approval runs the write once and only after the response", async ()
     toolSlug: "SLACK_SEND_MESSAGE",
     args,
     approvalId: request.approvalId,
+    signature: request.signature,
     approved: true
   });
 
@@ -348,6 +393,7 @@ test("a real rejection never calls session.execute", async () => {
     toolSlug: "SLACK_SEND_MESSAGE",
     args,
     approvalId: request.approvalId,
+    signature: request.signature,
     approved: false
   });
 
@@ -373,6 +419,7 @@ test("a real approval cannot authorize a second execution", async () => {
     toolSlug: "SLACK_SEND_MESSAGE",
     args,
     approvalId: request.approvalId,
+    signature: request.signature,
     approved: true
   });
   assert.equal(calls.execute.length, 1);
@@ -383,6 +430,7 @@ test("a real approval cannot authorize a second execution", async () => {
     toolSlug: "SLACK_SEND_MESSAGE",
     args,
     approvalId: request.approvalId,
+    signature: request.signature,
     approved: true
   });
   assert.equal(calls.execute.length, 1);
@@ -403,11 +451,12 @@ test("changed arguments after approval never run", async () => {
     toolSlug: "SLACK_SEND_MESSAGE",
     args: { channel: "C1", text: "Different text" },
     approvalId: request.approvalId,
+    signature: request.signature,
     approved: true
   });
 
   assert.equal(calls.execute.length, 0);
-  assert.equal(changed.denied, true);
+  assert.equal(changed.rejected, true);
 });
 
 test("a different action or tool-call ID cannot use an approval", async () => {
@@ -422,20 +471,22 @@ test("a different action or tool-call ID cannot use an approval", async () => {
     toolSlug: "SLACK_UPDATE_MESSAGE",
     args: { channel: "C1", ts: "123", text: "Changed" },
     approvalId: request.approvalId,
+    signature: request.signature,
     approved: true
   });
   assert.equal(calls.execute.length, 0);
-  assert.equal(otherAction.denied, true);
+  assert.equal(otherAction.rejected, true);
 
   const otherCallId = await answerApproval(tools, {
     toolCallId: "call_other",
     toolSlug: "SLACK_SEND_MESSAGE",
     args: { channel: "C1", text: "Approved" },
     approvalId: request.approvalId,
+    signature: request.signature,
     approved: true
   });
   assert.equal(calls.execute.length, 0);
-  assert.equal(otherCallId.denied, true);
+  assert.equal(otherCallId.rejected, true);
 
   // A forged toolkit field is refused and grants nothing.
   const forgedToolkit = await answerApproval(tools, {
@@ -447,10 +498,11 @@ test("a different action or tool-call ID cannot use an approval", async () => {
       toolkit: "gmail"
     },
     approvalId: request.approvalId,
+    signature: request.signature,
     approved: true
   });
   assert.equal(calls.execute.length, 0);
-  assert.equal(forgedToolkit.denied, true);
+  assert.equal(forgedToolkit.rejected, true);
 });
 
 test("expired and abandoned approvals fail closed", async () => {
@@ -470,10 +522,11 @@ test("expired and abandoned approvals fail closed", async () => {
     toolSlug: "SLACK_SEND_MESSAGE",
     args,
     approvalId: request.approvalId,
+    signature: request.signature,
     approved: true
   });
   assert.equal(calls.execute.length, 0);
-  assert.equal(expired.denied, true);
+  assert.equal(expired.rejected, true);
 
   // An abandoned request cannot be moved to another call.
   const abandoned = await askApproval(
@@ -487,10 +540,11 @@ test("expired and abandoned approvals fail closed", async () => {
     toolSlug: "SLACK_SEND_MESSAGE",
     args,
     approvalId: abandoned.approvalId,
+    signature: abandoned.signature,
     approved: true
   });
   assert.equal(calls.execute.length, 0);
-  assert.equal(transferred.denied, true);
+  assert.equal(transferred.rejected, true);
 
   // The abandoned request itself is still exact and can run once.
   await answerApproval(tools, {
@@ -498,15 +552,16 @@ test("expired and abandoned approvals fail closed", async () => {
     toolSlug: "SLACK_SEND_MESSAGE",
     args,
     approvalId: abandoned.approvalId,
+    signature: abandoned.signature,
     approved: true
   });
   assert.equal(calls.execute.length, 1);
 });
 
 test("concurrent approvals cannot exchange or reuse each other", async () => {
-  // The approval ID is not signed, so the server cannot tell which card the
-  // user clicked. It can enforce the call ID, the exact action and input, and
-  // that a response never registers a new approval. These checks cover that.
+  // The SDK signature binds the approval ID, tool call ID, tool name and
+  // input. A response can never register a new approval, and a mismatched
+  // response is refused before it reaches the durable store.
   const { tools, calls } = harness([SLACK_SEND]);
   const firstArgs = { channel: "C1", text: "First" };
   const secondArgs = { channel: "C2", text: "Second" };
@@ -521,10 +576,11 @@ test("concurrent approvals cannot exchange or reuse each other", async () => {
     toolSlug: "SLACK_SEND_MESSAGE",
     args: secondArgs,
     approvalId: second.approvalId,
+    signature: second.signature,
     approved: true
   });
   assert.equal(calls.execute.length, 0);
-  assert.equal(swappedPayload.denied, true);
+  assert.equal(swappedPayload.rejected, true);
 
   // A response cannot create approval for a call that never asked.
   const newCall = await answerApproval(tools, {
@@ -532,34 +588,50 @@ test("concurrent approvals cannot exchange or reuse each other", async () => {
     toolSlug: "SLACK_SEND_MESSAGE",
     args: secondArgs,
     approvalId: first.approvalId,
+    signature: first.signature,
     approved: true
   });
   assert.equal(calls.execute.length, 0);
-  assert.equal(newCall.denied, true);
+  assert.equal(newCall.rejected, true);
 
-  // The mismatched use consumed the first call's approval. The second call is
-  // still pending and runs its own payload exactly once.
+  // The second call is still pending and runs its own payload exactly once.
   const answeredSecond = await answerApproval(tools, {
     toolCallId: second.toolCallId,
     toolSlug: "SLACK_SEND_MESSAGE",
     args: secondArgs,
     approvalId: second.approvalId,
+    signature: second.signature,
     approved: true
   });
-  assert.equal(answeredSecond.denied, false);
+  assert.equal(answeredSecond.rejected, false);
   assert.equal(calls.execute.length, 1);
   assert.deepEqual(calls.execute[0]?.arguments, secondArgs);
 
-  // The first call must ask again; its old approval is gone.
+  // A signature failure never reaches the store, so the first call's own
+  // pending approval still runs its exact payload once.
   const lateFirst = await answerApproval(tools, {
     toolCallId: first.toolCallId,
     toolSlug: "SLACK_SEND_MESSAGE",
     args: firstArgs,
     approvalId: first.approvalId,
+    signature: first.signature,
     approved: true
   });
-  assert.equal(lateFirst.denied, true);
-  assert.equal(calls.execute.length, 1);
+  assert.equal(lateFirst.rejected, false);
+  assert.equal(calls.execute.length, 2);
+  assert.deepEqual(calls.execute[1]?.arguments, firstArgs);
+
+  // It is consumed now, so a replay is refused.
+  const replay = await answerApproval(tools, {
+    toolCallId: first.toolCallId,
+    toolSlug: "SLACK_SEND_MESSAGE",
+    args: firstArgs,
+    approvalId: first.approvalId,
+    signature: first.signature,
+    approved: true
+  });
+  assert.equal(replay.rejected, true);
+  assert.equal(calls.execute.length, 2);
 });
 
 test("a read action follows the read policy without approval", async () => {

@@ -19,6 +19,7 @@ import { routeRequest, type RouteDeps } from "./routes";
 import { clerkUserIdFromAgentName } from "./auth";
 import { DiscoveryRegistry } from "./discovery";
 import type { ComposioSessionStore } from "./composio";
+import { DurableWriteApprovalStore } from "./approval-store";
 import {
   DISCOVERY_SYSTEM_PROMPT,
   createDiscoveryTools,
@@ -47,6 +48,12 @@ export class ChatAgent extends AIChatAgent<Env> {
   // resets after hibernation, so it is not a security boundary.
   #executionLimiter = new ExecutionLimiter();
   #composioSessionLocks = new Map<string, Promise<void>>();
+
+  // Durable one-use write approvals for this agent's user. They live in this
+  // agent's own storage, so a pending approval survives separate requests and
+  // hibernation. One agent instance belongs to one verified user.
+  #approvalStore: DurableWriteApprovalStore | null = null;
+  #approvalStoreUserId: string | null = null;
 
   onStart() {
     // Configure OAuth popup behavior for MCP servers that require authentication
@@ -121,6 +128,32 @@ export class ChatAgent extends AIChatAgent<Env> {
     };
   }
 
+  /** Durable write approvals for this agent's verified user. */
+  #writeApprovals(userId: string): DurableWriteApprovalStore {
+    if (!this.#approvalStore || this.#approvalStoreUserId !== userId) {
+      this.#approvalStore = new DurableWriteApprovalStore({
+        storage: this.ctx.storage,
+        userId
+      });
+      this.#approvalStoreUserId = userId;
+    }
+    return this.#approvalStore;
+  }
+
+  /**
+   * The server-only AI SDK approval signing secret, or undefined.
+   *
+   * The value never leaves the server. It is not logged, not sent to the
+   * model and not part of any tool result. When it is missing, the execution
+   * tool denies every write and reads keep working.
+   */
+  #toolApprovalSecret(): string | undefined {
+    const secret = this.env.TOOL_APPROVAL_SECRET;
+    return typeof secret === "string" && secret.trim().length > 0
+      ? secret
+      : undefined;
+  }
+
   /** The discovery tools for this agent's user, or an empty set. */
   #discoveryTools() {
     if (!isDiscoveryConfigured(this.env)) return {};
@@ -152,7 +185,9 @@ export class ChatAgent extends AIChatAgent<Env> {
       clerkUserId: user.userId,
       registry: user.registry,
       limiter: this.#executionLimiter,
-      sessionStore: this.#composioSessionStore()
+      sessionStore: this.#composioSessionStore(),
+      approvalStore: this.#writeApprovals(user.userId),
+      toolApprovalSecret: this.#toolApprovalSecret()
     });
   }
 
@@ -299,6 +334,11 @@ If the user asks to schedule a task, use the schedule tool to schedule the task.
           }
         })
       },
+      // Sign each approval over its ID, tool call ID, tool name and input
+      // hash, and verify the signature before a tool can run. Without this
+      // secret the SDK cannot verify signatures, so the execution tool also
+      // denies every write on its own.
+      experimental_toolApprovalSecret: this.#toolApprovalSecret(),
       stopWhen: stepCountIs(20),
       abortSignal: options?.abortSignal
     });

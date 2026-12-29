@@ -18,4 +18,10 @@ interface Env {
    * When it is unset or different, connecting stays closed.
    */
   COMPOSIO_OAUTH_VERIFIER_URL?: string;
+  /**
+   * Secret used to sign and verify AI SDK tool approvals (HMAC-SHA256).
+   * Server-side only. When it is missing, app write actions are denied and
+   * read actions still work.
+   */
+  TOOL_APPROVAL_SECRET?: string;
 }
