@@ -44,6 +44,8 @@ export interface ToolkitPolicy {
   executionEnabled: boolean;
   /** Every known action and its risk. An unlisted action is refused. */
   tools: Record<string, ToolKind>;
+  /** Exact write actions that may run only after user approval. */
+  approvalRequired?: readonly string[];
   /** Optional server-side projection of this app's provider results. */
   projectResult?: ResultProjector;
 }
@@ -59,6 +61,7 @@ const GMAIL_POLICY: ToolkitPolicy = {
   toolkit: "gmail",
   executionEnabled: true,
   projectResult: projectGmailResult,
+  approvalRequired: ["GMAIL_CREATE_EMAIL_DRAFT"],
   tools: {
     // Read-only. Approved for Stage 3C.
     GMAIL_FETCH_EMAILS: "read",
@@ -238,21 +241,38 @@ export function executableToolSlugs(
     .map(([slug]) => slug);
 }
 
-/**
- * True only for the one write action that requires explicit user approval.
- *
- * This is deliberately exact: discovery cannot add another write action,
- * and the send/reply/forward actions remain blocked.
- */
-export function isApprovalGatedTool(toolkit: string, slug: string): boolean {
-  return toolkit === "gmail" && slug === "GMAIL_CREATE_EMAIL_DRAFT";
+/** Exact write actions enabled by policy and gated by user approval. */
+export function approvalRequiredToolSlugs(
+  toolkit: string,
+  policies: readonly ToolkitPolicy[] = TOOL_POLICIES
+): string[] {
+  const policy = policyForToolkit(toolkit, policies);
+  if (!policy?.executionEnabled) return [];
+  return (policy.approvalRequired ?? []).filter(
+    (slug) => policy.tools[slug] === "write"
+  );
+}
+
+/** Check whether one exact action is enabled for approval-gated execution. */
+export function isApprovalGatedTool(
+  toolkit: string,
+  slug: string,
+  policies: readonly ToolkitPolicy[] = TOOL_POLICIES
+): boolean {
+  const policy = policyForToolkit(toolkit, policies);
+  return Boolean(
+    policy?.executionEnabled &&
+    policy.tools[slug] === "write" &&
+    policy.approvalRequired?.includes(slug)
+  );
 }
 
 /**
  * Project one provider result through its toolkit's server-side projector.
  *
- * A toolkit without a projector keeps the result unchanged, so the generic
- * bounds in `./execution` still protect it. The model never selects this.
+ * A toolkit without a projector returns its data unchanged here; execution
+ * applies the shared generic sanitizer and bounds before returning it. The
+ * model never selects this.
  */
 export function projectToolResult(
   toolkit: string,
@@ -300,7 +320,8 @@ export function executableToolkits(
     .filter(
       (policy) =>
         policy.executionEnabled &&
-        executableToolSlugs(policy.toolkit, policies).length > 0
+        (executableToolSlugs(policy.toolkit, policies).length > 0 ||
+          approvalRequiredToolSlugs(policy.toolkit, policies).length > 0)
     )
     .map((policy) => policy.toolkit);
 }

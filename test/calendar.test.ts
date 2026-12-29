@@ -1195,29 +1195,20 @@ test("an action title for a Calendar action reads as plain words", () => {
   );
 });
 
-test("the Calendar prompt advertises only approved read actions", () => {
+test("the Calendar prompt uses the generic allowlisted-toolkit policy", () => {
   const alone = executionSystemPrompt({ COMPOSIO_TOOLKITS: "googlecalendar" });
-  assert.ok(alone.includes("googlecalendar: GOOGLECALENDAR_LIST_CALENDARS"));
-  assert.ok(alone.includes("GOOGLECALENDAR_EVENTS_LIST"));
-  assert.ok(alone.includes("GOOGLECALENDAR_EVENTS_GET"));
-  assert.ok(alone.includes("GOOGLECALENDAR_GET_CURRENT_USER"));
-  for (const forbidden of [
-    "GOOGLECALENDAR_CREATE_EVENT",
-    "GOOGLECALENDAR_DELETE_EVENT",
-    "GOOGLECALENDAR_UPDATE_EVENT",
-    "GOOGLECALENDAR_FIND_EVENT",
-    "GMAIL_FETCH_EMAILS"
-  ]) {
-    assert.equal(alone.includes(forbidden), false, forbidden);
-  }
+  assert.ok(alone.includes("googlecalendar"));
+  assert.ok(alone.includes("discovered actions classified as safe reads"));
+  assert.ok(alone.includes("discovered non-destructive write actions"));
+  assert.equal(alone.includes("GOOGLECALENDAR_LIST_CALENDARS"), false);
+  assert.equal(alone.includes("GMAIL_FETCH_EMAILS"), false);
 
   const gmailOnly = executionSystemPrompt({ COMPOSIO_TOOLKITS: "gmail" });
-  assert.equal(gmailOnly.includes("GOOGLECALENDAR"), false);
-  assert.ok(
-    executionSystemPrompt({
-      COMPOSIO_TOOLKITS: "gmail,googlecalendar"
-    }).includes("GOOGLECALENDAR_EVENTS_LIST")
-  );
+  assert.equal(gmailOnly.includes("googlecalendar"), false);
+  const combined = executionSystemPrompt({
+    COMPOSIO_TOOLKITS: "gmail,googlecalendar"
+  });
+  assert.ok(combined.includes("gmail, googlecalendar"));
 });
 
 // ── Source-level guarantees ──────────────────────────────────────────
