@@ -373,7 +373,7 @@ test("does not reuse a session across different action scopes", async () => {
   assert.equal(calls.use.length, 0);
 });
 
-test("does not reuse a session after the owner narrows the toolkit allowlist", async () => {
+test("does not reuse a session after allowlist changes", async () => {
   const { client, calls } = createFakeClient();
   const values = new Map<string, string>();
   const store = {
