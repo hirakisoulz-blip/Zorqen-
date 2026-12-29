@@ -357,7 +357,8 @@ function sessionStoreKey(
       ]),
     blockWriteHints: access.blockWriteHints === true
   };
-  return `composio:session:${userId}:${encodeURIComponent(JSON.stringify(scope))}`;
+  const encodedScope = encodeURIComponent(JSON.stringify(scope));
+  return `composio:session:${userId}:${encodedScope}`;
 }
 
 /**
