@@ -28,6 +28,22 @@ import {
 } from "./execution";
 import type { WriteApprovalStore } from "./approval-store";
 
+/** Shortest signing secret accepted for write approvals. */
+export const MIN_TOOL_APPROVAL_SECRET_LENGTH = 32;
+
+/**
+ * The usable server signing secret, or undefined.
+ *
+ * Surrounding whitespace is ignored. A missing, empty, whitespace-only or
+ * shorter-than-32-character value is refused, so writes cannot run with a
+ * weak or accidental secret.
+ */
+export function usableToolApprovalSecret(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const secret = value.trim();
+  return secret.length >= MIN_TOOL_APPROVAL_SECRET_LENGTH ? secret : undefined;
+}
+
 // Kept here so existing imports of the lifecycle limits stay valid. The
 // durable store owns the real values.
 export {
@@ -52,7 +68,9 @@ export interface ExecutionToolDeps {
   approvalStore: WriteApprovalStore;
   /**
    * The server-only signing secret from `TOOL_APPROVAL_SECRET`.
-   * When it is missing, every write is denied and reads still run.
+   * It must have at least 32 non-whitespace characters. When it is missing,
+   * empty, whitespace-only or too short, every write is denied and reads
+   * still run.
    */
   toolApprovalSecret?: string;
   /** Replaced in tests. */
@@ -290,12 +308,11 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
   // Durable, one-use approvals bound to one tool call and its exact input.
   const approvals = deps.approvalStore;
   const approvalsBoundToUser = approvals.userId === deps.clerkUserId;
-  // Without the server signing secret no write can be trusted, so no write
-  // runs. Reads keep working. The SDK signs and verifies approvals only when
-  // the same secret is passed to `streamText`.
+  // Without a strong server signing secret no write can be trusted, so no
+  // write runs. Reads keep working. The SDK signs and verifies approvals only
+  // when the same secret is passed to `streamText`.
   const signingConfigured =
-    typeof deps.toolApprovalSecret === "string" &&
-    deps.toolApprovalSecret.length > 0;
+    usableToolApprovalSecret(deps.toolApprovalSecret) !== undefined;
 
   return {
     runAppTool: tool({

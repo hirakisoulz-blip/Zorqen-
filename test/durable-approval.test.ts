@@ -36,7 +36,7 @@ import { FakeDurableStorage } from "./fake-durable-storage.ts";
 const USER = "user_one";
 const OTHER_USER = "user_two";
 /** A test-only signing secret. Never a real secret. */
-const SECRET = "test_approval_secret_value";
+const SECRET = "test_approval_secret_value_0123456789";
 
 const ACCOUNTS: FakeAccount[] = [
   {
@@ -97,6 +97,14 @@ const SLACK_READ: FakeSearchTool = {
 };
 
 type Args = Record<string, unknown>;
+
+/** The parts of a tool the tests may call directly. */
+type CallableExecutionTool = {
+  execute: (
+    input: { toolSlug: string; arguments?: Args },
+    options?: { toolCallId?: string }
+  ) => Promise<unknown>;
+};
 
 function discovered(tool: FakeSearchTool): DiscoveredTool {
   return {
@@ -409,6 +417,90 @@ test("a missing signing secret blocks writes and keeps reads working", async () 
   await read.consumeStream();
   assert.equal(calls.execute.length, 1);
   assert.equal(calls.execute[0]?.toolSlug, "SLACK_FETCH_MESSAGES");
+});
+
+test("missing, empty, whitespace-only and short secrets block writes and keep reads", async () => {
+  const args = { channel: "C1", text: "Blocked" };
+  const invalidSecrets: Array<{ label: string; secret?: string }> = [
+    { label: "missing" },
+    { label: "empty", secret: "" },
+    { label: "whitespace-only", secret: " \t\n " },
+    { label: "short", secret: "s".repeat(31) }
+  ];
+
+  for (const { label, secret } of invalidSecrets) {
+    const { calls, request } = setup();
+    const tools = request({ secret });
+    const toolCallId = `call_blocked_${label}`;
+
+    const ask = await askApproval(
+      tools,
+      secret,
+      toolCallId,
+      "SLACK_SEND_MESSAGE",
+      args
+    );
+    assert.equal(ask, null, `${label}: no approval may be offered`);
+    assert.equal(calls.create.length, 0, `${label}: no provider session`);
+    assert.equal(calls.execute.length, 0, `${label}: no write may run`);
+
+    // Even a direct tool call cannot run the write without a strong secret.
+    const refused = await (
+      tools.runAppTool as unknown as CallableExecutionTool
+    ).execute(
+      { toolSlug: "SLACK_SEND_MESSAGE", arguments: args },
+      { toolCallId }
+    );
+    assert.equal(
+      (refused as { error?: string }).error,
+      "not_allowed_action",
+      `${label}: execute must refuse the write`
+    );
+    assert.equal(calls.create.length, 0, `${label}: still no provider session`);
+    assert.equal(calls.execute.length, 0, `${label}: still no write`);
+
+    // A safe read follows the read policy with the same weak secret.
+    const read = streamText({
+      model: actionModel(`read_${label}`, "SLACK_FETCH_MESSAGES", {
+        channel: "C1"
+      }),
+      tools,
+      messages: [{ role: "user", content: "Read it." }]
+    });
+    await read.consumeStream();
+    assert.equal(calls.execute.length, 1, `${label}: safe reads still run`);
+    assert.equal(calls.execute[0]?.toolSlug, "SLACK_FETCH_MESSAGES");
+  }
+});
+
+test("a 32-character non-whitespace secret enables the signed write", async () => {
+  const secret = "s".repeat(32);
+  const args = { channel: "C1", text: "Allowed" };
+  const { storage, calls, request } = setup();
+  const tools = request({ secret });
+
+  const ask = await askApproval(
+    tools,
+    secret,
+    "call_valid_32",
+    "SLACK_SEND_MESSAGE",
+    args
+  );
+  assert.ok(ask, "a valid secret must offer approval");
+  assert.ok(ask.signature, "the SDK must sign the approval");
+
+  const answered = await answerApproval(request({ secret }), secret, {
+    toolCallId: "call_valid_32",
+    toolSlug: "SLACK_SEND_MESSAGE",
+    args,
+    approvalId: ask.approvalId,
+    signature: ask.signature,
+    approved: true
+  });
+
+  assert.equal(answered.rejected, false);
+  assert.equal(calls.execute.length, 1);
+  assert.equal(storage.size, 0, "the approval was consumed exactly once");
 });
 
 test("an unsigned approval is rejected when the server has a secret", async () => {

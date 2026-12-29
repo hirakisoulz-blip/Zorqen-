@@ -29,7 +29,8 @@ import { ExecutionLimiter } from "./execution";
 import {
   createExecutionTools,
   executionSystemPrompt,
-  isExecutionConfigured
+  isExecutionConfigured,
+  usableToolApprovalSecret
 } from "./execution-tools";
 
 export class ChatAgent extends AIChatAgent<Env> {
@@ -144,14 +145,12 @@ export class ChatAgent extends AIChatAgent<Env> {
    * The server-only AI SDK approval signing secret, or undefined.
    *
    * The value never leaves the server. It is not logged, not sent to the
-   * model and not part of any tool result. When it is missing, the execution
-   * tool denies every write and reads keep working.
+   * model and not part of any tool result. It must have at least 32
+   * non-whitespace characters. When it is missing, empty, whitespace-only or
+   * too short, the execution tool denies every write and reads keep working.
    */
   #toolApprovalSecret(): string | undefined {
-    const secret = this.env.TOOL_APPROVAL_SECRET;
-    return typeof secret === "string" && secret.trim().length > 0
-      ? secret
-      : undefined;
+    return usableToolApprovalSecret(this.env.TOOL_APPROVAL_SECRET);
   }
 
   /** The discovery tools for this agent's user, or an empty set. */

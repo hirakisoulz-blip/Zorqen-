@@ -29,7 +29,7 @@ import {
 import { FakeDurableStorage } from "./fake-durable-storage.ts";
 
 /** The server signing secret used by these tests. Never a real secret. */
-const APPROVAL_SECRET = "test_approval_secret_value";
+const APPROVAL_SECRET = "test_approval_secret_value_0123456789";
 
 // ── Fixtures ──────────────────────────────────────────────────────────
 

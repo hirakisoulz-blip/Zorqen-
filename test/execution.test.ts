@@ -237,7 +237,7 @@ interface RunToolLike {
   ) => Promise<Record<string, unknown>>;
 }
 
-const APPROVAL_SECRET = "test_approval_secret_value";
+const APPROVAL_SECRET = "test_approval_secret_value_0123456789";
 
 /** A durable-shaped approval store for one user, over fake storage. */
 function approvalStoreFor(

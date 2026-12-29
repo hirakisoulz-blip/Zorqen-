@@ -20,8 +20,10 @@ interface Env {
   COMPOSIO_OAUTH_VERIFIER_URL?: string;
   /**
    * Secret used to sign and verify AI SDK tool approvals (HMAC-SHA256).
-   * Server-side only. When it is missing, app write actions are denied and
-   * read actions still work.
+   * Server-side only. It must contain at least 32 non-whitespace characters;
+   * surrounding whitespace is ignored. When it is missing, empty,
+   * whitespace-only or too short, app write actions are denied and read
+   * actions still work.
    */
   TOOL_APPROVAL_SECRET?: string;
 }
