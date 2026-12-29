@@ -351,11 +351,23 @@ function isMissingComposioSession(error: unknown): boolean {
   const value = error as {
     status?: unknown;
     statusCode?: unknown;
-    response?: { status?: unknown };
+    error?: { status?: unknown };
+    response?: {
+      status?: unknown;
+      data?: { error?: { status?: unknown } };
+    };
   };
-  return [value.status, value.statusCode, value.response?.status].some(
-    (status) => status === 404
-  );
+
+  // The SDK may expose the HTTP status directly; the documented Composio
+  // response envelope carries it at error.status. Support both forms without
+  // inspecting message text, which could misclassify unrelated failures.
+  return [
+    value.status,
+    value.statusCode,
+    value.error?.status,
+    value.response?.status,
+    value.response?.data?.error?.status
+  ].some((status) => status === 404);
 }
 
 function sessionStoreKey(
