@@ -224,14 +224,20 @@ function depsFor(
   client: ReturnType<typeof createFakeClient>["client"],
   registry: DiscoveryRegistry,
   limiter = new ExecutionLimiter(),
-  toolkits = "gmail"
+  toolkits = "gmail",
+  sessionStore?: {
+    get(key: string): Promise<string | undefined>;
+    put(key: string, sessionId: string): Promise<void>;
+    delete(key: string): Promise<void>;
+  }
 ) {
   return {
     client,
     clerkUserId: "user_one",
     env: env(toolkits),
     registry,
-    limiter
+    limiter,
+    sessionStore
   };
 }
 
@@ -736,6 +742,62 @@ test("a tool missing from memory is recovered by one search, then runs", async (
   assert.equal(calls.search.length, 1);
   assert.equal(calls.execute.length, 1);
   assert.ok(registry.get("GMAIL_FETCH_EMAILS"));
+});
+
+test("execution recovery reuses the persisted discovery session", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT]
+  });
+  const values = new Map<string, string>();
+  const sessionStore = {
+    get: async (key: string) => values.get(key),
+    put: async (key: string, sessionId: string) => {
+      values.set(key, sessionId);
+    },
+    delete: async (key: string) => {
+      values.delete(key);
+    }
+  };
+
+  // A previous turn created and persisted the broad discovery session.
+  await searchAppTools(
+    client,
+    "user_one",
+    "find emails",
+    env(),
+    new DiscoveryRegistry("user_one"),
+    sessionStore
+  );
+  assert.equal(calls.create.length, 1);
+
+  // A new/hibernated agent has no in-memory registry, but shares durable
+  // storage. Recovery must use the saved discovery session rather than
+  // silently creating another one.
+  const registry = new DiscoveryRegistry("user_one");
+  const deps = depsFor(
+    client,
+    registry,
+    new ExecutionLimiter(),
+    "gmail",
+    sessionStore
+  );
+  const result = await runAppTool(deps, "GMAIL_FETCH_EMAILS", {
+    query: "hi"
+  });
+
+  assert.equal(result.toolkit, "gmail");
+  assert.equal(calls.search.length, 2);
+  assert.deepEqual(calls.use, ["session_test"]);
+  // One discovery session plus one separately scoped execution session.
+  assert.equal(calls.create.length, 2);
+  const executionConfig = calls.create[1]?.config as {
+    tools?: Record<string, { enable?: string[] }>;
+  };
+  assert.deepEqual(executionConfig.tools?.gmail?.enable, [
+    "GMAIL_FETCH_EMAILS"
+  ]);
+  assert.equal(calls.execute.length, 1);
 });
 
 test("an approved Gmail draft action is recovered after the registry is empty", async () => {

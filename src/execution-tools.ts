@@ -11,6 +11,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import {
   type ComposioClient,
+  type ComposioSessionStore,
   allowlistFromEnv,
   createComposioClient,
   describeComposioError
@@ -31,6 +32,8 @@ export interface ExecutionToolDeps {
   registry: DiscoveryRegistry;
   /** Best-effort in-memory rate limit, one per chat agent. */
   limiter: ExecutionLimiter;
+  /** Durable per-user Composio session IDs. */
+  sessionStore?: ComposioSessionStore;
   /** Replaced in tests. */
   createClient?: (env: Env) => ComposioClient;
 }
@@ -182,7 +185,8 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
               clerkUserId: deps.clerkUserId,
               env: deps.env,
               registry: deps.registry,
-              limiter: deps.limiter
+              limiter: deps.limiter,
+              sessionStore: deps.sessionStore
             },
             toolSlug,
             toolArguments

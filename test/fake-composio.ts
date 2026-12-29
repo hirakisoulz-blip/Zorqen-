@@ -45,6 +45,10 @@ export interface FakeOptions {
   searchTools?: FakeSearchTool[];
   /** Replace the whole search response with this value. */
   searchResponse?: Record<string, unknown>;
+  /** Session IDs that the provider reports as missing when resumed. */
+  missingSessionIds?: string[];
+  /** HTTP status returned when a configured session ID is missing. */
+  missingSessionStatus?: number;
   /** What one session.execute call returns. */
   executeResult?: {
     data?: unknown;
@@ -55,6 +59,7 @@ export interface FakeOptions {
   fail?: Partial<
     Record<
       | "create"
+      | "use"
       | "authorize"
       | "getMany"
       | "list"
@@ -87,6 +92,7 @@ export function createFakeClient(options: FakeOptions = {}) {
 
   const calls = {
     create: [] as Array<{ userId: string; config: Record<string, unknown> }>,
+    use: [] as string[],
     authorize: [] as Array<{ toolkit: string; callbackUrl?: string }>,
     getMany: [] as string[][],
     sessionToolkits: [] as string[][],
@@ -109,6 +115,7 @@ export function createFakeClient(options: FakeOptions = {}) {
   }
 
   const session = {
+    sessionId: "session_test",
     authorize: async (toolkit: string, opts?: { callbackUrl?: string }) => {
       calls.authorize.push({ toolkit, callbackUrl: opts?.callbackUrl });
       mustFail("authorize");
@@ -305,11 +312,31 @@ export function createFakeClient(options: FakeOptions = {}) {
     }
   };
 
+  const createSession = async (
+    userId: string,
+    config: Record<string, unknown>
+  ) => {
+    calls.create.push({ userId, config });
+    mustFail("create");
+    return session;
+  };
+
   const client = {
-    create: async (userId: string, config: Record<string, unknown>) => {
-      calls.create.push({ userId, config });
-      mustFail("create");
-      return session;
+    create: createSession,
+    sessions: {
+      create: createSession,
+      use: async (sessionId: string) => {
+        calls.use.push(sessionId);
+        mustFail("use");
+        if (options.missingSessionIds?.includes(sessionId)) {
+          throw Object.assign(new Error("Session not found"), {
+            // @composio/core exposes the HTTP response status as statusCode
+            // on ComposioError (the SDK's public error shape).
+            statusCode: options.missingSessionStatus ?? 404
+          });
+        }
+        return session;
+      }
     },
     tools: {
       // Read-only catalogue lookup. It returns metadata and the input schema,

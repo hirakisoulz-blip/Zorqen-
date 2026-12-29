@@ -328,7 +328,70 @@ export function sessionConfig(
 }
 
 /** The session type the SDK returns, kept local to this module. */
-export type ComposioSession = Awaited<ReturnType<ComposioClient["create"]>>;
+export type ComposioSession = Awaited<
+  ReturnType<ComposioClient["sessions"]["create"]>
+>;
+
+/**
+ * Optional durable store for a user's Composio session IDs.
+ * The key is generated server-side from the verified user and exact session
+ * scope; callers never supply a session ID or storage key.
+ */
+export interface ComposioSessionStore {
+  get(key: string): Promise<string | undefined>;
+  put(key: string, sessionId: string): Promise<void>;
+  delete(key: string): Promise<void>;
+  /** Serialize session creation for one key within the owning Agent instance. */
+  withLock?<T>(key: string, operation: () => Promise<T>): Promise<T>;
+}
+
+/** Only a definitive missing/deleted session permits replacing a stored ID. */
+function isMissingComposioSession(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const value = error as {
+    status?: unknown;
+    statusCode?: unknown;
+    error?: { status?: unknown };
+    response?: {
+      status?: unknown;
+      data?: { error?: { status?: unknown } };
+    };
+  };
+
+  // The SDK may expose the HTTP status directly; the documented Composio
+  // response envelope carries it at error.status. Support both forms without
+  // inspecting message text, which could misclassify unrelated failures.
+  return [
+    value.status,
+    value.statusCode,
+    value.error?.status,
+    value.response?.status,
+    value.response?.data?.error?.status
+  ].some((status) => status === 404);
+}
+
+function sessionStoreKey(
+  userId: string,
+  access: SessionAccessOptions,
+  allowedToolkits: string[]
+): string {
+  const scopedToolkits = allowedToolkits
+    .filter((slug) => !access.toolkits || access.toolkits.includes(slug))
+    .sort();
+  const scope = {
+    toolkits: scopedToolkits,
+    tools: Object.entries(access.tools ?? {})
+      .filter(([toolkit]) => scopedToolkits.includes(toolkit))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([toolkit, tools]) => [
+        toolkit,
+        [...(Array.isArray(tools) ? tools : tools.enable)].sort()
+      ]),
+    blockWriteHints: access.blockWriteHints === true
+  };
+  const encodedScope = encodeURIComponent(JSON.stringify(scope));
+  return `composio:session:${userId}:${encodedScope}`;
+}
 
 /**
  * Create a Composio session for one verified Clerk user.
@@ -340,12 +403,43 @@ export async function createUserSession(
   client: ComposioClient,
   clerkUserId: string,
   env: Pick<Env, "COMPOSIO_TOOLKITS">,
-  access: SessionAccessOptions = {}
+  access: SessionAccessOptions = {},
+  store?: ComposioSessionStore
 ): Promise<{ userId: string; session: ComposioSession }> {
   const toolkits = allowlistFromEnv(env);
   const userId = composioUserId(clerkUserId);
   try {
-    const session = await client.create(
+    if (store) {
+      const key = sessionStoreKey(userId, access, toolkits);
+      const getOrCreate = async () => {
+        const existingId = await store.get(key);
+        if (existingId) {
+          try {
+            const session = await client.sessions.use(existingId);
+            return { userId, session };
+          } catch (error) {
+            // A deleted/missing session ID is stale. Clear only that exact
+            // scoped key, then create a replacement. Do not retry auth,
+            // network, rate-limit, or server failures.
+            if (!isMissingComposioSession(error)) throw error;
+            await store.delete(key);
+          }
+        }
+        const session = await client.sessions.create(
+          userId,
+          sessionConfig(toolkits, access)
+        );
+        if (!session.sessionId) {
+          throw new Error("Composio returned a session without an ID");
+        }
+        await store.put(key, session.sessionId);
+        return { userId, session };
+      };
+      return store.withLock
+        ? await store.withLock(key, getOrCreate)
+        : await getOrCreate();
+    }
+    const session = await client.sessions.create(
       userId,
       sessionConfig(toolkits, access)
     );

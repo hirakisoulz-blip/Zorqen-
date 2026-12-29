@@ -36,6 +36,7 @@
 //   security boundary.
 import {
   type ComposioClient,
+  type ComposioSessionStore,
   ComposioSetupError,
   allowlistFromEnv,
   composioUserId,
@@ -542,6 +543,8 @@ export interface AppToolDeps {
   registry: DiscoveryRegistry;
   /** Best-effort in-memory rate limit. */
   limiter: ExecutionLimiter;
+  /** Durable session IDs scoped to this user and exact execution policy. */
+  sessionStore?: ComposioSessionStore;
 }
 
 /**
@@ -596,7 +599,8 @@ export async function runAppTool(
         toolSlug,
         deps.env,
         toolkits,
-        deps.registry
+        deps.registry,
+        deps.sessionStore
       );
       entry = deps.registry.get(toolSlug);
     }
@@ -681,7 +685,8 @@ export async function runAppTool(
         // Read sessions disable all write hints. The draft session exposes
         // only GMAIL_CREATE_EMAIL_DRAFT, so createHint may remain enabled.
         blockWriteHints: toolKind === "read"
-      }
+      },
+      deps.sessionStore
     );
     session = created.session;
   } catch (error) {

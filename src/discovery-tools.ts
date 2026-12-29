@@ -7,6 +7,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import {
   type ComposioClient,
+  type ComposioSessionStore,
   describeComposioError,
   allowlistFromEnv,
   createComposioClient
@@ -25,6 +26,8 @@ export interface DiscoveryToolDeps {
   clerkUserId: string;
   /** Per-user memory of discovered tools. */
   registry: DiscoveryRegistry;
+  /** Durable per-user Composio session IDs. */
+  sessionStore?: ComposioSessionStore;
   /** Replaced in tests. */
   createClient?: (env: Env) => ComposioClient;
 }
@@ -83,7 +86,8 @@ export function createDiscoveryTools(deps: DiscoveryToolDeps) {
             deps.clerkUserId,
             query,
             deps.env,
-            deps.registry
+            deps.registry,
+            deps.sessionStore
           );
           return {
             untrustedData: true,
@@ -116,7 +120,8 @@ export function createDiscoveryTools(deps: DiscoveryToolDeps) {
             deps.clerkUserId,
             toolSlugs,
             deps.env,
-            deps.registry
+            deps.registry,
+            deps.sessionStore
           );
           return {
             untrustedData: true,
