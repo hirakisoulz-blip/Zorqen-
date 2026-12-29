@@ -599,7 +599,8 @@ export async function runAppTool(
         toolSlug,
         deps.env,
         toolkits,
-        deps.registry
+        deps.registry,
+        deps.sessionStore
       );
       entry = deps.registry.get(toolSlug);
     }
