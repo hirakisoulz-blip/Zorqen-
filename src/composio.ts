@@ -328,7 +328,37 @@ export function sessionConfig(
 }
 
 /** The session type the SDK returns, kept local to this module. */
-export type ComposioSession = Awaited<ReturnType<ComposioClient["create"]>>;
+export type ComposioSession = Awaited<
+  ReturnType<ComposioClient["sessions"]["create"]>
+>;
+
+/**
+ * Optional durable store for a user's Composio session IDs.
+ * The key is generated server-side from the verified user and exact session
+ * scope; callers never supply a session ID or storage key.
+ */
+export interface ComposioSessionStore {
+  get(key: string): Promise<string | undefined>;
+  put(key: string, sessionId: string): Promise<void>;
+}
+
+function sessionStoreKey(
+  userId: string,
+  access: SessionAccessOptions,
+  allowedToolkits: string[]
+): string {
+  const scope = {
+    toolkits: [...(access.toolkits ?? allowedToolkits)].sort(),
+    tools: Object.entries(access.tools ?? {})
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([toolkit, tools]) => [
+        toolkit,
+        [...(Array.isArray(tools) ? tools : tools.enable)].sort()
+      ]),
+    blockWriteHints: access.blockWriteHints === true
+  };
+  return `composio:session:${userId}:${encodeURIComponent(JSON.stringify(scope))}`;
+}
 
 /**
  * Create a Composio session for one verified Clerk user.
@@ -340,12 +370,30 @@ export async function createUserSession(
   client: ComposioClient,
   clerkUserId: string,
   env: Pick<Env, "COMPOSIO_TOOLKITS">,
-  access: SessionAccessOptions = {}
+  access: SessionAccessOptions = {},
+  store?: ComposioSessionStore
 ): Promise<{ userId: string; session: ComposioSession }> {
   const toolkits = allowlistFromEnv(env);
   const userId = composioUserId(clerkUserId);
   try {
-    const session = await client.create(
+    if (store) {
+      const key = sessionStoreKey(userId, access, toolkits);
+      const existingId = await store.get(key);
+      if (existingId) {
+        const session = await client.sessions.use(existingId);
+        return { userId, session };
+      }
+      const session = await client.sessions.create(
+        userId,
+        sessionConfig(toolkits, access)
+      );
+      if (!session.sessionId) {
+        throw new Error("Composio returned a session without an ID");
+      }
+      await store.put(key, session.sessionId);
+      return { userId, session };
+    }
+    const session = await client.sessions.create(
       userId,
       sessionConfig(toolkits, access)
     );
