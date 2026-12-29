@@ -347,9 +347,13 @@ function sessionStoreKey(
   access: SessionAccessOptions,
   allowedToolkits: string[]
 ): string {
+  const scopedToolkits = allowedToolkits
+    .filter((slug) => !access.toolkits || access.toolkits.includes(slug))
+    .sort();
   const scope = {
-    toolkits: [...(access.toolkits ?? allowedToolkits)].sort(),
+    toolkits: scopedToolkits,
     tools: Object.entries(access.tools ?? {})
+      .filter(([toolkit]) => scopedToolkits.includes(toolkit))
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([toolkit, tools]) => [
         toolkit,
