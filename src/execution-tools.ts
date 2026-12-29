@@ -148,6 +148,16 @@ export function executionSystemPrompt(
         "or unclear."
       ].join(" ")
     : "";
+  const approvalNamingRule = writes
+    ? [
+        "When asking for approval in the conversation, name the exact action",
+        "in ordinary language, including the app and the specific change.",
+        "Never call it only 'that action', 'this action' or 'the request'.",
+        "For example, say 'Create a Gmail draft' rather than 'approve this action'.",
+        "Keep the approval request conversational; do not expose internal tool",
+        "names, slugs or implementation details."
+      ].join(" ")
+    : "";
   return `## App actions
 
 Approved read actions right now:
@@ -161,6 +171,7 @@ Rules:
 - Conservatively classified read actions can run normally. ${writeRule}
 - All other writes, destructive actions and unknown actions are blocked. Never try a different action to bypass this rule.
 ${approvalPreviewRule}
+${approvalNamingRule}
 - Search first with searchAppTools and read the schema with getAppToolSchemas. Pass only fields the schema lists.
 - Never pass or invent a user ID, account ID, session ID, toolkit name or scope. The server derives identity and scope.
 - If the result says an app is not connected, tell the user to connect it in the Apps tab.
