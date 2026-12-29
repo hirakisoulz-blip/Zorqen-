@@ -149,7 +149,6 @@ export function isReadCandidateSlug(slug: unknown): boolean {
   return parts.some((word) => READ_VERBS.has(word));
 }
 
-
 /**
  * Verify the provider action slug belongs to the toolkit recorded by discovery.
  * Composio action slugs use the canonical toolkit slug as their prefix. This
