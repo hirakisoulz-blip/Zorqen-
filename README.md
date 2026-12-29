@@ -158,8 +158,10 @@ optional projector and its tests.
 For chat, Composio session IDs are stored in the user's Durable Object storage
 and resumed across turns. Discovery sessions and execution sessions use
 separate, scope-specific keys: an execution session is limited to its exact
-toolkit and action, so reusing a session never widens its permissions. A new
-session is created only when that exact scope has no stored session yet.
+toolkit and action, so reusing a session never widens its permissions. Sessions
+persist on Composio until deleted; if resuming a stored session returns a
+definitive HTTP 404 (missing/deleted session), Zorqen clears that exact scoped
+ID and creates a replacement. Other failures do not trigger replacement.
 
 - **Gmail** (Stage 3C, the first profile): four read actions — search emails,
   read one message, read the profile and list labels. Sending, deleting,
