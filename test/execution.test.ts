@@ -1781,21 +1781,16 @@ test("only read actions are recovery candidates", () => {
   assert.equal(isReadActionAnywhere(42), false);
 });
 
-test("the prompt advertises only allowlisted actions enabled by policy", () => {
-  assert.ok(
-    executionSystemPrompt(fullEnv("gmail")).includes(
-      "gmail: GMAIL_FETCH_EMAILS"
-    )
-  );
-  assert.ok(
-    executionSystemPrompt(fullEnv("gmail")).includes(
-      "gmail: GMAIL_CREATE_EMAIL_DRAFT"
-    )
-  );
-  assert.equal(
-    executionSystemPrompt(fullEnv("slack")).includes("gmail:"),
-    false
-  );
+test("the prompt describes generic discovered actions for any allowlisted toolkit", () => {
+  const gmailPrompt = executionSystemPrompt(fullEnv("gmail"));
+  assert.ok(gmailPrompt.includes("discovered actions classified as safe reads"));
+  assert.ok(gmailPrompt.includes("discovered non-destructive write actions"));
+  assert.ok(gmailPrompt.includes("exact action and validated arguments"));
+  assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), false);
+
+  const slackPrompt = executionSystemPrompt(fullEnv("slack"));
+  assert.ok(slackPrompt.includes("slack"));
+  assert.equal(slackPrompt.includes("gmail"), false);
 
   const tools = createExecutionTools({
     env: fullEnv("slack"),
@@ -1804,9 +1799,7 @@ test("the prompt advertises only allowlisted actions enabled by policy", () => {
     limiter: new ExecutionLimiter(),
     createClient: () => createFakeClient().client
   });
-  assert.ok(
-    JSON.stringify(tools).includes("No app action is approved to run right now")
-  );
+  assert.ok(JSON.stringify(tools).includes("discovered actions classified as safe reads"));
 });
 
 test("large mail text is bounded and marked truncated", () => {
