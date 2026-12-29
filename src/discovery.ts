@@ -349,7 +349,13 @@ export async function searchAppTools(
 
   let response: SearchResponse;
   try {
-    const { session } = await createUserSession(client, clerkUserId, env, {}, sessionStore);
+    const { session } = await createUserSession(
+      client,
+      clerkUserId,
+      env,
+      {},
+      sessionStore
+    );
     response = await session.search({ query: cleanQuery, toolkits });
   } catch (error) {
     if (error instanceof ComposioSetupError) throw error;
