@@ -879,6 +879,8 @@ export function projectGenericResult(data: unknown): unknown {
     "bearer",
     "cookie",
     "credential",
+    "session",
+    "otp",
     "header",
     "headers",
     "raw",
@@ -893,6 +895,7 @@ export function projectGenericResult(data: unknown): unknown {
     "connected_account_id",
     "connection_id",
     "session_id",
+    "verification_code",
     "user_id",
     "owner_id",
     "organization_id",
@@ -916,8 +919,10 @@ export function projectGenericResult(data: unknown): unknown {
     for (const [key, child] of Object.entries(record).slice(0, 40)) {
       const normalizedKey = key
         .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-        .toLowerCase();
-      const keyParts = normalizedKey.split(/[_-]+/);
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+      const keyParts = normalizedKey.split("_").filter(Boolean);
       const sensitive =
         sensitiveCompoundKeys.has(normalizedKey) ||
         keyParts.some((part) => sensitiveParts.has(part));

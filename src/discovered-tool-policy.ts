@@ -44,7 +44,6 @@ const WRITE_VERBS = new Set([
   "invite",
   "subscribe",
   "enable",
-  "archive",
   "restore",
   "draft"
 ]);
@@ -61,12 +60,12 @@ const DESTRUCTIVE_VERBS = new Set([
   "drop",
   "cancel",
   "close",
+  "archive",
   "merge",
   "shutdown",
   "deactivate",
   "disable",
   "ban",
-  "block",
   "suspend",
   "uninstall",
   "unlink",
@@ -139,6 +138,11 @@ export function isReadCandidateSlug(slug: unknown): boolean {
     typeof slug !== "string" ||
     !/^[A-Za-z][A-Za-z0-9_-]{0,127}$/.test(slug)
   ) {
+    return false;
+  }
+  const normalized = slug.toUpperCase();
+  // Meta-router and local tools are never app actions, even during recovery.
+  if (normalized.startsWith("COMPOSIO_") || normalized.startsWith("LOCAL_")) {
     return false;
   }
   const parts = words(slug.replace(/[-_]+/g, " "));

@@ -21,7 +21,11 @@ import {
   classifyDiscoveredTool,
   discoveredToolMatchesToolkit
 } from "./discovered-tool-policy";
-import { type ExecutionLimiter, runAppTool } from "./execution";
+import {
+  type ExecutionLimiter,
+  runAppTool,
+  validateToolArguments
+} from "./execution";
 
 export interface ExecutionToolDeps {
   env: Env;
@@ -35,6 +39,8 @@ export interface ExecutionToolDeps {
   sessionStore?: ComposioSessionStore;
   /** Replaced in tests. */
   createClient?: (env: Env) => ComposioClient;
+  /** Clock for approval expiry. Replaced in tests. */
+  now?: () => number;
 }
 
 /**
@@ -181,6 +187,132 @@ function hintFor(code: string): string | undefined {
   }
 }
 
+/** How long one write approval stays valid before it must be asked again. */
+export const WRITE_APPROVAL_TTL_MS = 10 * 60_000;
+
+/** Most pending write approvals one agent keeps in memory. */
+export const MAX_PENDING_WRITE_APPROVALS = 100;
+
+/** Longest tool call ID accepted as an approval key. */
+const MAX_TOOL_CALL_ID = 200;
+
+/** JSON with sorted object keys, so equal arguments always match. */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => stableJson(entry)).join(",")}]`;
+  }
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+/** The exact action this approval covers: toolkit, slug and validated input. */
+function approvalBinding(
+  toolkit: string,
+  toolSlug: string,
+  args: unknown
+): string {
+  return stableJson([toolkit, toolSlug, args ?? {}]);
+}
+
+/**
+ * One-use write approvals, bound to one AI SDK tool call ID.
+ *
+ * The AI SDK calls `needsApproval` twice for an approved call: once when the
+ * model asks and once when the approval response is checked. Registering is
+ * therefore idempotent for one call ID, never a counter. That removes the
+ * leftover marker a counter would leave after one approval, which could have
+ * authorized a later replay.
+ *
+ * `execute` receives the same tool call ID only after the SDK accepts an
+ * approval response. The user approves the exact call and exact input, not a
+ * global flag. A different call ID, toolkit, action or argument cannot use
+ * the approval. A mismatched use consumes the entry, and every entry expires.
+ */
+export class WriteApprovalStore {
+  readonly ttlMs: number;
+  readonly maxEntries: number;
+  #entries = new Map<string, { binding: string; expiresAt: number }>();
+  #now: () => number;
+
+  constructor(
+    options: {
+      now?: () => number;
+      ttlMs?: number;
+      maxEntries?: number;
+    } = {}
+  ) {
+    this.#now = options.now ?? Date.now;
+    this.ttlMs = options.ttlMs ?? WRITE_APPROVAL_TTL_MS;
+    this.maxEntries = options.maxEntries ?? MAX_PENDING_WRITE_APPROVALS;
+  }
+
+  #prune(now: number): void {
+    for (const [id, entry] of this.#entries) {
+      if (entry.expiresAt <= now) this.#entries.delete(id);
+    }
+  }
+
+  /** Pending entries, after removing expired ones. */
+  get size(): number {
+    this.#prune(this.#now());
+    return this.#entries.size;
+  }
+
+  /**
+   * Record an approval request for one exact call. Returns false when the call
+   * ID is missing or already bound to a different action or input.
+   */
+  request(toolCallId: unknown, binding: string): boolean {
+    if (
+      typeof toolCallId !== "string" ||
+      !toolCallId ||
+      toolCallId.length > MAX_TOOL_CALL_ID
+    ) {
+      return false;
+    }
+    const now = this.#now();
+    this.#prune(now);
+    const existing = this.#entries.get(toolCallId);
+    if (existing) {
+      if (existing.binding !== binding) {
+        this.#entries.delete(toolCallId);
+        return false;
+      }
+      existing.expiresAt = now + this.ttlMs;
+      return true;
+    }
+    // Keep the store bounded. The oldest entry makes room; it fails closed.
+    if (this.#entries.size >= this.maxEntries) {
+      const oldest = this.#entries.keys().next().value;
+      if (oldest !== undefined) this.#entries.delete(oldest);
+    }
+    this.#entries.set(toolCallId, {
+      binding,
+      expiresAt: now + this.ttlMs
+    });
+    return true;
+  }
+
+  /**
+   * Take the approval for one exact call. An entry is always removed, so one
+   * approval never runs twice. Returns true only for the same binding.
+   */
+  consume(toolCallId: unknown, binding: string): boolean {
+    if (typeof toolCallId !== "string" || !toolCallId) return false;
+    this.#prune(this.#now());
+    const entry = this.#entries.get(toolCallId);
+    if (!entry) return false;
+    this.#entries.delete(toolCallId);
+    return entry.binding === binding;
+  }
+}
+
 /**
  * Build the generic execution tool for one verified user.
  *
@@ -189,10 +321,10 @@ function hintFor(code: string): string | undefined {
  */
 export function createExecutionTools(deps: ExecutionToolDeps) {
   const createClient = deps.createClient ?? createComposioClient;
-  // A one-use approval token is bound to toolkit, action and exact arguments.
-  const approvedWrites = new Map<string, number>();
-  const approvalKey = (toolkit: string, toolSlug: string, args: unknown) =>
-    JSON.stringify([toolkit, toolSlug, args ?? {}]);
+  // One-use approvals, bound to one tool call and its exact validated input.
+  const approvals = new WriteApprovalStore(
+    deps.now ? { now: deps.now } : undefined
+  );
 
   return {
     runAppTool: tool({
@@ -210,7 +342,10 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
             "Arguments for the tool. Use only the fields in its input schema."
           )
       }),
-      needsApproval: async ({ toolSlug, arguments: toolArguments }) => {
+      needsApproval: async (
+        { toolSlug, arguments: toolArguments },
+        options?: { toolCallId?: string }
+      ) => {
         try {
           const entry = deps.registry.get(toolSlug);
           if (
@@ -220,33 +355,47 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
             return false;
           }
           if (!discoveredToolMatchesToolkit(entry)) return false;
-          const kind = classifyDiscoveredTool(entry);
-          const required = kind === "write";
-          if (required) {
-            const key = approvalKey(entry.toolkit, toolSlug, toolArguments);
-            if (!approvedWrites.has(key) && approvedWrites.size >= 100) {
-              return false;
-            }
-            approvedWrites.set(key, (approvedWrites.get(key) ?? 0) + 1);
-          }
-          return required;
+          // Only a non-destructive write asks for approval. Reads run, and
+          // destructive or ambiguous actions are refused in `execute`.
+          if (classifyDiscoveredTool(entry) !== "write") return false;
+          // Without a schema the input cannot be bound to what the user sees.
+          // No approval is offered, and `execute` refuses the write.
+          if (!entry.inputSchema) return false;
+          const args = validateToolArguments(entry.inputSchema, toolArguments);
+          return approvals.request(
+            options?.toolCallId,
+            approvalBinding(entry.toolkit, toolSlug, args)
+          );
         } catch {
           return false;
         }
       },
-      execute: async ({ toolSlug, arguments: toolArguments }) => {
+      execute: async (
+        { toolSlug, arguments: toolArguments },
+        options?: { toolCallId?: string }
+      ) => {
         try {
           const discovered = deps.registry.get(toolSlug);
-          const key = approvalKey(
-            discovered?.toolkit ?? "",
-            toolSlug,
-            toolArguments
-          );
-          const pending = approvedWrites.get(key) ?? 0;
-          const approvedWrite = pending > 0;
-          if (approvedWrite) {
-            if (pending === 1) approvedWrites.delete(key);
-            else approvedWrites.set(key, pending - 1);
+          // The approval must match this exact call, action and validated
+          // input. A missing, reused, expired or changed approval runs nothing.
+          let approvedWrite = false;
+          if (
+            discovered &&
+            discovered.inputSchema &&
+            classifyDiscoveredTool(discovered) === "write"
+          ) {
+            try {
+              const args = validateToolArguments(
+                discovered.inputSchema,
+                toolArguments
+              );
+              approvedWrite = approvals.consume(
+                options?.toolCallId,
+                approvalBinding(discovered.toolkit, toolSlug, args)
+              );
+            } catch {
+              approvedWrite = false;
+            }
           }
           const result = await runAppTool(
             {
