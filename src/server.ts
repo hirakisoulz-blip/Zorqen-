@@ -101,6 +101,9 @@ export class ChatAgent extends AIChatAgent<Env> {
       put: async (key, sessionId) => {
         await this.ctx.storage.put(key, sessionId);
       },
+      delete: async (key) => {
+        await this.ctx.storage.delete(key);
+      },
       withLock: async <T>(key: string, operation: () => Promise<T>) => {
         const previous = this.#composioSessionLocks.get(key);
         let release!: () => void;
