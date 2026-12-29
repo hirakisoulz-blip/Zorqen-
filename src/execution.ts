@@ -51,6 +51,7 @@ import {
 } from "./discovery";
 import {
   classifyDiscoveredTool,
+  discoveredToolMatchesToolkit,
   isReadCandidateSlug
 } from "./discovered-tool-policy";
 import { projectToolResult } from "./tool-policy";
@@ -613,8 +614,11 @@ export async function runAppTool(
   }
   const toolkit = entry.toolkit;
 
-  // 4. The registry toolkit must be on the owner's server allowlist.
-  if (!toolkits.includes(toolkit)) throw notAllowed();
+  // 4. The registry toolkit must be owner-allowlisted and the action slug
+  //    must belong to that toolkit. Discovery is the source of this mapping.
+  if (!toolkits.includes(toolkit) || !discoveredToolMatchesToolkit(entry)) {
+    throw notAllowed();
+  }
 
   // 5. Classify the discovered action without a per-app execution catalogue.
   //    Reads can run; non-destructive writes require this exact call's approval;
@@ -623,7 +627,7 @@ export async function runAppTool(
   if (!toolKind || toolKind === "destructive") throw notAllowed();
   if (toolKind === "write" && !approvedWrite) throw notAllowed();
   // The provider session is narrowed to this one exact action, not the full
-  // toolkit allowlist. This prevents a draft session from exposing send tools.
+  // toolkit allowlist. A write session cannot expose sibling actions.
   const allowedTools = [toolSlug];
 
   // 6. Best-effort limit. A refused action never uses up the user's budget.
