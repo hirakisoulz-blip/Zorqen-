@@ -308,7 +308,7 @@ test("an invalid identity never reaches the API", async () => {
   assert.equal(calls.create.length, 0);
 });
 
-test("reuses a stored session for the same user and exact scope", async () => {
+test("reuses a session for the same user and scope", async () => {
   const { client, calls } = createFakeClient();
   const values = new Map<string, string>();
   const store = {
@@ -338,7 +338,7 @@ test("reuses a stored session for the same user and exact scope", async () => {
   assert.equal(first.session, second.session);
 });
 
-test("does not reuse a session across different action scopes", async () => {
+test("isolates sessions by action scope", async () => {
   const { client, calls } = createFakeClient();
   const values = new Map<string, string>();
   const store = {
@@ -373,7 +373,7 @@ test("does not reuse a session across different action scopes", async () => {
   assert.equal(calls.use.length, 0);
 });
 
-test("does not reuse a session after allowlist changes", async () => {
+test("isolates sessions after allowlist changes", async () => {
   const { client, calls } = createFakeClient();
   const values = new Map<string, string>();
   const store = {
