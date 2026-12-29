@@ -53,11 +53,7 @@ import {
   classifyDiscoveredTool,
   isReadCandidateSlug
 } from "./discovered-tool-policy";
-import {
-  classifyTool,
-  isApprovalGatedTool,
-  projectToolResult
-} from "./tool-policy";
+import { projectToolResult } from "./tool-policy";
 import { projectGenericResult } from "./result-projection";
 
 // ── Limits ────────────────────────────────────────────────────────────
@@ -620,19 +616,12 @@ export async function runAppTool(
   // 4. The registry toolkit must be on the owner's server allowlist.
   if (!toolkits.includes(toolkit)) throw notAllowed();
 
-  // 5. The central server policy is authoritative. Discovery metadata must
-  //    agree with that policy; only explicitly enabled reads or approved writes run.
-  const discoveredKind = classifyDiscoveredTool(entry);
-  const toolKind = classifyTool(toolkit, toolSlug);
-  if (!toolKind || discoveredKind !== toolKind) {
-    throw notAllowed();
-  }
-  const approvalRequiredWrite =
-    toolKind === "write" && isApprovalGatedTool(toolkit, toolSlug);
-  const approvedGenericWrite = approvalRequiredWrite && approvedWrite;
-  if (toolKind !== "read" && !approvedGenericWrite) {
-    throw notAllowed();
-  }
+  // 5. Classify the discovered action without a per-app execution catalogue.
+  //    Reads can run; non-destructive writes require this exact call's approval;
+  //    destructive and ambiguous actions always fail closed.
+  const toolKind = classifyDiscoveredTool(entry);
+  if (!toolKind || toolKind === "destructive") throw notAllowed();
+  if (toolKind === "write" && !approvedWrite) throw notAllowed();
   // The provider session is narrowed to this one exact action, not the full
   // toolkit allowlist. This prevents a draft session from exposing send tools.
   const allowedTools = [toolSlug];
@@ -687,8 +676,8 @@ export async function runAppTool(
     }
   }
 
-  // 9. A user-scoped session, narrowed to one toolkit and to the exact action
-  //    names that toolkit's policy allows.
+  // 9. A user-scoped session, narrowed to one toolkit and this exact
+  //    discovered action. The provider cannot widen the action scope.
   let session;
   try {
     const created = await createUserSession(
