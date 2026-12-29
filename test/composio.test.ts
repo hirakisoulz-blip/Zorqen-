@@ -338,6 +338,42 @@ test("reuses a session for the same user and scope", async () => {
   assert.equal(first.session, second.session);
 });
 
+test("concurrent requests create only one session for the same scope", async () => {
+  const { client, calls } = createFakeClient();
+  const values = new Map<string, string>();
+  const locks = new Map<string, Promise<void>>();
+  const store = {
+    get: async (key: string) => values.get(key),
+    put: async (key: string, sessionId: string) => {
+      values.set(key, sessionId);
+    },
+    withLock: async <T>(key: string, operation: () => Promise<T>) => {
+      const previous = locks.get(key);
+      let release!: () => void;
+      const current = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      locks.set(key, current);
+      await previous;
+      try {
+        return await operation();
+      } finally {
+        release();
+        if (locks.get(key) === current) locks.delete(key);
+      }
+    }
+  };
+
+  const results = await Promise.all([
+    createUserSession(client, "user_one", env("gmail"), {}, store),
+    createUserSession(client, "user_one", env("gmail"), {}, store)
+  ]);
+
+  assert.equal(calls.create.length, 1);
+  assert.deepEqual(calls.use, ["session_test"]);
+  assert.equal(results[0]?.session, results[1]?.session);
+});
+
 test("isolates sessions by action scope", async () => {
   const { client, calls } = createFakeClient();
   const values = new Map<string, string>();
