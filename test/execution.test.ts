@@ -648,10 +648,15 @@ test("meta-tools and local tools never reach the provider", async () => {
   assert.equal(calls.create.length, 0);
 });
 
-test("a newly allowlisted app runs a discovered read without a per-app policy profile", async () => {
+test(
+  "a newly allowlisted app runs a discovered read without a per-app policy profile",
+  async () => {
   const { client, calls } = createFakeClient({
     searchTools: [SLACK_TOOL],
-    accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_slack", toolkit: "slack" }]
+    accounts: [
+      ACCOUNT,
+      { ...ACCOUNT, id: "ca_slack", toolkit: "slack" }
+    ]
   });
   const registry = new DiscoveryRegistry("user_one");
   registry.remember([
@@ -697,11 +702,18 @@ test("a tool cannot run under the wrong toolkit", async () => {
 test("Drive reads use the same generic execution engine", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRIVE_TOOL],
-    accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_drive", toolkit: "googledrive" }]
+    accounts: [
+      ACCOUNT,
+      { ...ACCOUNT, id: "ca_drive", toolkit: "googledrive" }
+    ]
   });
   const registry = new DiscoveryRegistry("user_one");
   registry.remember([
-    discovered("GOOGLEDRIVE_LIST_FILES", "googledrive", DRIVE_TOOL.inputSchema)
+    discovered(
+      "GOOGLEDRIVE_LIST_FILES",
+      "googledrive",
+      DRIVE_TOOL.inputSchema
+    )
   ]);
 
   const result = await runAppTool(
@@ -1783,9 +1795,13 @@ test("only read actions are recovery candidates", () => {
   assert.equal(isReadActionAnywhere(42), false);
 });
 
-test("the prompt describes generic discovered actions for any allowlisted toolkit", () => {
+test(
+  "the prompt describes generic discovered actions for any allowlisted toolkit",
+  () => {
   const gmailPrompt = executionSystemPrompt(fullEnv("gmail"));
-  assert.ok(gmailPrompt.includes("discovered actions classified as safe reads"));
+  assert.ok(
+    gmailPrompt.includes("discovered actions classified as safe reads")
+  );
   assert.ok(gmailPrompt.includes("discovered non-destructive write actions"));
   assert.ok(gmailPrompt.includes("exact action and validated arguments"));
   assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), false);
@@ -1801,7 +1817,9 @@ test("the prompt describes generic discovered actions for any allowlisted toolki
     limiter: new ExecutionLimiter(),
     createClient: () => createFakeClient().client
   });
-  assert.ok(JSON.stringify(tools).includes("discovered actions classified as safe reads"));
+  assert.ok(
+    JSON.stringify(tools).includes("discovered actions classified as safe reads")
+  );
 });
 
 test("large mail text is bounded and marked truncated", () => {
@@ -1887,7 +1905,9 @@ test("the in-memory limit stops a loop after ten actions", async () => {
 
 // ── Config and static checks ──────────────────────────────────────────
 
-test("execution requires a key and at least one owner-allowlisted toolkit", () => {
+test(
+  "execution requires a key and at least one owner-allowlisted toolkit",
+  () => {
   assert.equal(isExecutionConfigured(fullEnv()), true);
   assert.equal(isExecutionConfigured(fullEnv("gmail,slack")), true);
   assert.equal(isExecutionConfigured(fullEnv("slack")), true);
@@ -1933,7 +1953,9 @@ test("the execution tool set is one generic tool", () => {
   }
 });
 
-test("every discovered non-destructive write requests approval; reads do not", async () => {
+test(
+  "every discovered non-destructive write requests approval; reads do not",
+  async () => {
   const registry = new DiscoveryRegistry("user_one");
   registry.remember([
     discovered("GMAIL_CREATE_EMAIL_DRAFT"),
