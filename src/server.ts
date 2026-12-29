@@ -18,6 +18,7 @@ import { z } from "zod";
 import { routeRequest, type RouteDeps } from "./routes";
 import { clerkUserIdFromAgentName } from "./auth";
 import { DiscoveryRegistry } from "./discovery";
+import type { ComposioSessionStore } from "./composio";
 import {
   DISCOVERY_SYSTEM_PROMPT,
   createDiscoveryTools,
@@ -92,6 +93,16 @@ export class ChatAgent extends AIChatAgent<Env> {
     return { userId, registry: this.#discovery };
   }
 
+  /** Durable Composio session IDs for this user's Agent instance. */
+  #composioSessionStore(): ComposioSessionStore {
+    return {
+      get: async (key) => this.ctx.storage.get<string>(key),
+      put: async (key, sessionId) => {
+        await this.ctx.storage.put(key, sessionId);
+      }
+    };
+  }
+
   /** The discovery tools for this agent's user, or an empty set. */
   #discoveryTools() {
     if (!isDiscoveryConfigured(this.env)) return {};
@@ -101,7 +112,8 @@ export class ChatAgent extends AIChatAgent<Env> {
     return createDiscoveryTools({
       env: this.env,
       clerkUserId: user.userId,
-      registry: user.registry
+      registry: user.registry,
+      sessionStore: this.#composioSessionStore()
     });
   }
 
@@ -121,7 +133,8 @@ export class ChatAgent extends AIChatAgent<Env> {
       env: this.env,
       clerkUserId: user.userId,
       registry: user.registry,
-      limiter: this.#executionLimiter
+      limiter: this.#executionLimiter,
+      sessionStore: this.#composioSessionStore()
     });
   }
 
