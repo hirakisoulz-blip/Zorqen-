@@ -651,7 +651,7 @@ test("meta-tools and local tools never reach the provider", async () => {
 test("a newly allowlisted app runs a discovered read without a per-app policy profile", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [SLACK_TOOL],
-    accounts: [ACCOUNT]
+    accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_slack", toolkit: "slack" }]
   });
   const registry = new DiscoveryRegistry("user_one");
   registry.remember([
@@ -697,7 +697,7 @@ test("a tool cannot run under the wrong toolkit", async () => {
 test("Drive reads use the same generic execution engine", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRIVE_TOOL],
-    accounts: [ACCOUNT]
+    accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_drive", toolkit: "googledrive" }]
   });
   const registry = new DiscoveryRegistry("user_one");
   registry.remember([
