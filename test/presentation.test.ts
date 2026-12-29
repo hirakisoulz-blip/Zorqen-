@@ -546,6 +546,13 @@ test("approval and execution policy remain intact", () => {
     )
   );
   assert.ok(prompt.includes("Never paste raw JSON"));
+  assert.ok(
+    prompt.includes("name the exact action") &&
+      prompt.includes("including the app and the specific change")
+  );
+  assert.ok(prompt.includes("Never call it only 'that action'"));
+  assert.ok(prompt.includes("Create a Gmail draft"));
+  assert.ok(prompt.includes("Keep the approval request conversational"));
   assert.ok(prompt.includes("count 0"));
   // Approval cards still name the action in plain words.
   assert.equal(
