@@ -35,7 +35,7 @@ import {
   usableToolApprovalSecret
 } from "./execution-tools";
 
-export class ChatAgent extends AIChatAgent<Env> {
+export class ChatAgent extends AIChatAgent<Env, unknown, { userId?: string; conversationId?: string }> {
   maxPersistedMessages = 100;
   chatRecovery = true;
   // Wait for MCP connections to be re-established after hibernation before
