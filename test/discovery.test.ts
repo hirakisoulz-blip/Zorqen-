@@ -434,12 +434,23 @@ test("falls back to the raw tool-list endpoint when single schema retrieval fail
   };
   const { client, calls } = createFakeClient({
     searchTools: [
-      { ...CALENDAR_TOOL, inputSchema: undefined, schemaRefOnly: true, fullSchema: full }
+      {
+        ...CALENDAR_TOOL,
+        inputSchema: undefined,
+        schemaRefOnly: true,
+        fullSchema: full
+      }
     ],
     fail: { retrieveTool: "single-tool schema endpoint unavailable" }
   });
   const registry = new DiscoveryRegistry("user_one");
-  await searchAppTools(client, "user_one", "create a calendar event", env(), registry);
+  await searchAppTools(
+    client,
+    "user_one",
+    "create a calendar event",
+    env(),
+    registry
+  );
 
   const result = await getAppToolSchemas(
     client,
@@ -507,7 +518,10 @@ test("a catalogue toolkit mismatch is refused", async () => {
 test("a catalogue read failure is safe and typed", async () => {
   const { client } = createFakeClient({
     searchTools: [{ ...GMAIL_TOOL, schemaRefOnly: true }],
-    fail: { retrieveTool: "upstream 500 token=ak_live_secret" }
+    fail: {
+      retrieveTool: "upstream 500 token=ak_live_secret",
+      retrieveTools: "upstream 500 token=ak_live_secret"
+    }
   });
   const registry = new DiscoveryRegistry("user_one");
   await searchAppTools(client, "user_one", "send an email", env(), registry);
