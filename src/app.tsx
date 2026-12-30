@@ -1043,13 +1043,8 @@ function Chat() {
     onClose: useCallback(() => setConnected(false), [])
   });
 
-  const {
-    messages,
-    sendMessage,
-    addToolApprovalResponse,
-    stop,
-    status
-  } = useAgentChat({
+  const { messages, sendMessage, addToolApprovalResponse, stop, status } =
+    useAgentChat({
     agent: conversationAgent,
     experimental_throttle: 100,
     onToolCall: async ({ toolCall, addToolOutput }) => {
@@ -1061,7 +1056,10 @@ function Chat() {
           output: {
             timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             localTime: now.toLocaleTimeString(),
-            localDateTime: formatLocalDateTimeWithOffset(now, utcOffsetMinutes),
+            localDateTime: formatLocalDateTimeWithOffset(
+              now,
+              utcOffsetMinutes
+            ),
             utcOffsetMinutes
           }
         });
@@ -1079,7 +1077,7 @@ function Chat() {
       setActiveConversationId((current) =>
         current && items.some((item) => item.id === current)
           ? current
-          : items[0]?.id ?? null
+          : (items[0]?.id ?? null)
       );
       setConversationsReady(true);
     } catch {
