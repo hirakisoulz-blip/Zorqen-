@@ -8,6 +8,7 @@ import {
 } from "react";
 import { SignIn, SignUp, UserButton, useAuth, useClerk } from "@clerk/react";
 import { useAgent } from "agents/react";
+import { formatLocalDateTimeWithOffset } from "./automations";
 import { useAgentChat } from "@cloudflare/ai-chat/react";
 import { isToolUIPart, type UIMessage } from "ai";
 import type { ChatAgent } from "./server";
@@ -1036,7 +1037,12 @@ function Chat() {
           toolCallId: toolCall.toolCallId,
           output: {
             timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-            localTime: new Date().toLocaleTimeString()
+            localTime: new Date().toLocaleTimeString(),
+            localDateTime: formatLocalDateTimeWithOffset(
+              new Date(),
+              -new Date().getTimezoneOffset()
+            ),
+            utcOffsetMinutes: -new Date().getTimezoneOffset()
           }
         });
       }
