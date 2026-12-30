@@ -359,7 +359,7 @@ test("the Gmail profile approves its exact reads and marks the draft write separ
   assert.equal(classifyTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), "write");
   assert.equal(classifyTool("gmail", "GMAIL_CREATE_LABEL"), "write");
   assert.equal(isApprovalGatedTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), true);
-  assert.equal(isApprovalGatedTool("gmail", "GMAIL_SEND_EMAIL"), false);
+  assert.equal(isApprovalGatedTool("gmail", "GMAIL_SEND_EMAIL"), true);
   assert.equal(isApprovalGatedTool("slack", "GMAIL_CREATE_EMAIL_DRAFT"), false);
   assert.equal(classifyTool("gmail", "GMAIL_DELETE_MESSAGE"), "destructive");
   assert.equal(
@@ -2183,7 +2183,7 @@ test("only exact approvalRequired writes request approval; reads do not", async 
       },
       { toolCallId: "call_send" }
     ),
-    false
+    true
   );
   assert.equal(
     await runTool.needsApproval(
