@@ -399,8 +399,27 @@ export async function getFullToolSchema(
   try {
     raw = await client.tools.getRawComposioToolBySlug(entry.slug);
   } catch {
-    // A provider error is a safe failure: the caller reports a retry.
-    return null;
+    // Some Composio catalogue responses fail on the single-tool endpoint.
+    // Retry through the documented raw list endpoint, constrained to this
+    // exact slug. This is metadata-only and cannot execute an app action.
+    try {
+      const result = await client.tools.getRawComposioTools({
+        tools: [entry.slug]
+      });
+      const tools = Array.isArray(result)
+        ? result
+        : (result as unknown as { items?: unknown }).items;
+      raw = Array.isArray(tools)
+        ? tools.find(
+            (candidate) =>
+              candidate &&
+              typeof candidate === "object" &&
+              (candidate as { slug?: unknown }).slug === entry.slug
+          )
+        : undefined;
+    } catch {
+      return null;
+    }
   }
 
   const tool = raw as
