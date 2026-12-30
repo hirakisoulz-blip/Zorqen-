@@ -46,9 +46,16 @@ test("GitHub PR creation requires approval while other writes remain blocked", (
     "GITHUB_ADD_A_REVIEW_TO_A_PULL_REQUEST",
     "GITHUB_NOT_A_REAL_ACTION"
   ];
-  assert.deepEqual(approvalRequiredToolSlugs("github"), ["GITHUB_CREATE_A_PULL_REQUEST"]);
-  assert.equal(isApprovalGatedTool("github", "GITHUB_CREATE_A_PULL_REQUEST"), true);
-  for (const slug of forbidden.filter((slug) => slug !== "GITHUB_CREATE_A_PULL_REQUEST")) {
+  assert.deepEqual(approvalRequiredToolSlugs("github"), [
+    "GITHUB_CREATE_A_PULL_REQUEST"
+  ]);
+  assert.equal(
+    isApprovalGatedTool("github", "GITHUB_CREATE_A_PULL_REQUEST"),
+    true
+  );
+  for (const slug of forbidden.filter(
+    (slug) => slug !== "GITHUB_CREATE_A_PULL_REQUEST"
+  )) {
     assert.equal(isExecutableTool("github", slug), false, slug);
     assert.equal(isReadActionAnywhere(slug), false, slug);
   }
