@@ -238,7 +238,7 @@ export class ChatAgent extends AIChatAgent<Env> {
     if (!this.#isAccountAgent() || !this.#accountUserId()) return null;
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) return null;
     const rows = this.sql<{ physical_name: string }>`SELECT physical_name FROM conversations WHERE id = ${id} LIMIT 1`;
-    return rows[0]?.physical_name ?? null;
+    return Array.from(rows)[0]?.physical_name ?? null;
   }
 
   @callable()
@@ -248,7 +248,7 @@ export class ChatAgent extends AIChatAgent<Env> {
     const title = text.trim().replace(/\s+/g, " ").slice(0, 64);
     if (!title) return false;
     const current = this.sql<{ title: string }>`SELECT title FROM conversations WHERE id = ${id} LIMIT 1`;
-    if (current[0]?.title !== "New chat") return false;
+    if (Array.from(current)[0]?.title !== "New chat") return false;
     this.sql`UPDATE conversations SET title = ${title}, updated_at = ${Date.now()} WHERE id = ${id}`;
     return true;
   }
