@@ -405,7 +405,9 @@ export async function getFullToolSchema(
   // A successful HTTP/SDK call is not necessarily a usable schema response.
   // Composio can return an empty or partial object without throwing. Treat
   // that exactly like a failed lookup and try the constrained list endpoint.
-  const usableSchema = (value: unknown): {
+  const usableSchema = (
+    value: unknown
+  ): {
     tool: RawTool;
     inputSchema: Record<string, unknown>;
   } | null => {
