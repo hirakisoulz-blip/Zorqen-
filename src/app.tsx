@@ -1047,7 +1047,7 @@ function Chat() {
     stop,
     status
   } = useAgentChat({
-    agent,
+    agent: conversationAgent,
     experimental_throttle: 100,
     onToolCall: async ({ toolCall, addToolOutput }) => {
       if (toolCall.toolName === "getUserTimezone") {
@@ -1272,10 +1272,18 @@ function Chat() {
             <Button
               variant="secondary"
               shape="square"
+              aria-label="Saved chats"
+              icon={<ListIcon size={16} />}
+              disabled={!conversationsReady}
+              onClick={() => setShowConversations((visible) => !visible)}
+            />
+            <Button
+              variant="secondary"
+              shape="square"
               aria-label="New chat"
               icon={<PlusIcon size={16} />}
-              disabled={isStreaming}
-              onClick={startNewChat}
+              disabled={isStreaming || !accountConnected}
+              onClick={() => void startNewChat()}
             />
             <Button
               variant="secondary"
@@ -1313,6 +1321,42 @@ function Chat() {
                 activeTab === "chat" ? "flex h-full flex-col" : "hidden"
               }
             >
+              {showConversations && (
+                <div className="border-b border-kumo-line bg-kumo-base">
+                  <div className="max-w-3xl mx-auto px-5 py-3 space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <Text size="sm" bold>Saved chats</Text>
+                      <Button variant="ghost" size="sm" onClick={() => setShowConversations(false)}>Close</Button>
+                    </div>
+                    {conversations.length === 0 ? (
+                      <Text size="sm" variant="secondary">Your conversations will appear here.</Text>
+                    ) : (
+                      <div className="max-h-48 overflow-y-auto space-y-1">
+                        {conversations.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            disabled={isStreaming}
+                            onClick={() => {
+                              setActiveConversationId(item.id);
+                              setShowConversations(false);
+                              setInput("");
+                              setAttachments((current) => {
+                                current.forEach((attachment) => URL.revokeObjectURL(attachment.preview));
+                                return [];
+                              });
+                            }}
+                            className={`w-full rounded-lg px-3 py-2 text-left text-sm transition-colors ${activeConversationId === item.id ? "bg-kumo-control text-kumo-default" : "text-kumo-subtle hover:bg-kumo-control hover:text-kumo-default"}`}
+                          >
+                            <span className="block truncate">{item.title}</span>
+                            <span className="block text-xs text-kumo-subtle">{new Date(item.updatedAt).toLocaleDateString()}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
               {/* Messages */}
               <div className="flex-1 overflow-y-auto">
                 <div className="max-w-3xl mx-auto px-5 py-6 space-y-5">
