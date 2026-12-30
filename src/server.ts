@@ -26,6 +26,7 @@ import {
   isDiscoveryConfigured
 } from "./discovery-tools";
 import { ExecutionLimiter } from "./execution";
+import { parseFutureScheduleDate, toAutomationView } from "./automations";
 import {
   createExecutionTools,
   executionSystemPrompt,
@@ -57,6 +58,15 @@ export class ChatAgent extends AIChatAgent<Env> {
   #approvalStoreUserId: string | null = null;
 
   onStart() {
+    // Keep a bounded, per-user record of scheduled reminder triggers.
+    this.sql`CREATE TABLE IF NOT EXISTS automation_runs (
+      id TEXT PRIMARY KEY,
+      schedule_id TEXT NOT NULL,
+      description TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('triggered', 'failed')),
+      executed_at INTEGER NOT NULL
+    )`;
+
     // Configure OAuth popup behavior for MCP servers that require authentication
     this.mcp.configureOAuthCallback({
       customHandler: (result) => {
@@ -82,6 +92,66 @@ export class ChatAgent extends AIChatAgent<Env> {
   @callable()
   async removeServer(serverId: string) {
     await this.removeMcpServer(serverId);
+  }
+
+  /** List only this user's scheduled reminder callbacks. */
+  @callable()
+  async listAutomations() {
+    if (!clerkUserIdFromAgentName(this.name)) {
+      throw new Error("Not authenticated");
+    }
+
+    const schedules = await this.listSchedules();
+    return schedules
+      .map((schedule) => toAutomationView(schedule))
+      .filter((schedule) => schedule !== null)
+      .sort((a, b) => a.time - b.time);
+  }
+
+  /** Cancel only a reminder schedule owned by this user's Agent instance. */
+  @callable()
+  async cancelAutomation(scheduleId: string) {
+    if (!clerkUserIdFromAgentName(this.name)) {
+      throw new Error("Not authenticated");
+    }
+    if (
+      typeof scheduleId !== "string" ||
+      scheduleId.length < 1 ||
+      scheduleId.length > 128
+    ) {
+      return false;
+    }
+
+    const schedules = await this.listSchedules();
+    const ownedReminder = schedules.some(
+      (schedule) =>
+        schedule.id === scheduleId && schedule.callback === "executeTask"
+    );
+    if (!ownedReminder) return false;
+
+    return await this.cancelSchedule(scheduleId);
+  }
+
+  /** Return a bounded history from this user's private Durable Object database. */
+  @callable()
+  async listAutomationHistory() {
+    if (!clerkUserIdFromAgentName(this.name)) {
+      throw new Error("Not authenticated");
+    }
+
+    const rows = this.sql<{
+      id: string;
+      schedule_id: string;
+      description: string;
+      status: "triggered" | "failed";
+      executed_at: number;
+    }>`SELECT id, schedule_id, description, status, executed_at
+      FROM automation_runs
+      ORDER BY executed_at DESC
+      LIMIT 100`;
+
+    // Materialize SQLite cursor rows before returning them over Agent RPC.
+    return Array.from(rows);
   }
 
   /**
@@ -209,7 +279,7 @@ export class ChatAgent extends AIChatAgent<Env> {
 
 ${getSchedulePrompt({ date: new Date() })}
 
-If the user asks to schedule a task, use the schedule tool to schedule the task.${hasDiscovery ? `\n\n${DISCOVERY_SYSTEM_PROMPT}` : ""}${hasExecution ? `\n\n${executionSystemPrompt(this.env)}` : ""}`,
+If the user asks to schedule a reminder, use the schedule tool. For a local clock time, first use getUserTimezone, then provide an ISO 8601 date-time with the user's explicit UTC offset. Never pass an ambiguous date-time without a timezone. Cron expressions run in UTC. Do not silently treat a cron expression as the user's local timezone; only use cron for UTC schedules or when the user has accepted a fixed UTC offset. If the user wants a local recurring clock time, explain this limitation and ask whether a UTC schedule is acceptable.${hasDiscovery ? `\n\n${DISCOVERY_SYSTEM_PROMPT}` : ""}${hasExecution ? `\n\n${executionSystemPrompt(this.env)}` : ""}`,
       // Prune old tool calls and reasoning to save tokens on long conversations
       messages: pruneMessages({
         messages: await convertToModelMessages(this.messages),
@@ -292,20 +362,38 @@ If the user asks to schedule a task, use the schedule tool to schedule the task.
             if (when.type === "no-schedule") {
               return "Not a valid schedule input";
             }
-            const input =
-              when.type === "scheduled"
-                ? when.date
-                : when.type === "delayed"
-                  ? when.delayInSeconds
-                  : when.type === "cron"
-                    ? when.cron
-                    : null;
-            if (!input) return "Invalid schedule type";
+            const safeDescription = description.trim().slice(0, 500);
+            if (!safeDescription)
+              return "Please provide a reminder description.";
+
+            let input: Date | number | string;
+            if (when.type === "scheduled") {
+              const date = parseFutureScheduleDate(when.date);
+              if (!date) {
+                return "Please provide a future date and time with an explicit timezone.";
+              }
+              input = date;
+            } else if (when.type === "delayed") {
+              if (
+                !Number.isFinite(when.delayInSeconds) ||
+                when.delayInSeconds <= 0
+              ) {
+                return "Please provide a positive reminder delay.";
+              }
+              input = when.delayInSeconds;
+            } else {
+              const cron = when.cron.trim();
+              if (!cron || cron.length > 100)
+                return "Please provide a valid recurring schedule.";
+              input = cron;
+            }
+
             try {
-              this.schedule(input, "executeTask", description, {
-                idempotent: true
-              });
-              return `Task scheduled: "${description}" (${when.type}: ${input})`;
+              // Explicit user requests may intentionally create identical
+              // one-time reminders, so do not deduplicate delayed/date schedules.
+              // Cron schedules retain the SDK's default idempotency behavior.
+              await this.schedule(input, "executeTask", safeDescription);
+              return `Reminder scheduled: "${safeDescription}" (${when.type})`;
             } catch (error) {
               return `Error scheduling task: ${error}`;
             }
@@ -316,7 +404,7 @@ If the user asks to schedule a task, use the schedule tool to schedule the task.
           description: "List all tasks that have been scheduled",
           inputSchema: z.object({}),
           execute: async () => {
-            const tasks = this.getSchedules();
+            const tasks = await this.listSchedules();
             return tasks.length > 0 ? tasks : "No scheduled tasks found.";
           }
         }),
@@ -328,8 +416,10 @@ If the user asks to schedule a task, use the schedule tool to schedule the task.
           }),
           execute: async ({ taskId }) => {
             try {
-              this.cancelSchedule(taskId);
-              return `Task ${taskId} cancelled.`;
+              const cancelled = await this.cancelSchedule(taskId);
+              return cancelled
+                ? `Task ${taskId} cancelled.`
+                : `Task ${taskId} was not found.`;
             } catch (error) {
               return `Error cancelling task: ${error}`;
             }
@@ -348,19 +438,30 @@ If the user asks to schedule a task, use the schedule tool to schedule the task.
     return result.toUIMessageStreamResponse();
   }
 
-  async executeTask(description: string, _task: Schedule<string>) {
-    // Do the actual work here (send email, call API, etc.)
-    console.log(`Executing scheduled task: ${description}`);
+  async executeTask(description: string, task: Schedule<string>) {
+    // Stage 4 currently supports scheduled reminders/notifications. It does
+    // not silently execute arbitrary app actions from a free-form description.
+    const executedAt = Date.now();
+    const runId = crypto.randomUUID();
 
-    // Notify connected clients via a broadcast event.
-    // We use broadcast() instead of saveMessages() to avoid injecting
-    // into chat history — that would cause the AI to see the notification
-    // as new context and potentially loop.
+    this.sql`INSERT INTO automation_runs
+      (id, schedule_id, description, status, executed_at)
+      VALUES (${runId}, ${task.id}, ${description.slice(0, 500)}, 'triggered', ${executedAt})`;
+
+    // Keep history bounded for privacy and predictable per-user storage.
+    this.sql`DELETE FROM automation_runs
+      WHERE id NOT IN (
+        SELECT id FROM automation_runs
+        ORDER BY executed_at DESC
+        LIMIT 500
+      )`;
+
+    // Notify connected clients without injecting a new chat message.
     this.broadcast(
       JSON.stringify({
         type: "scheduled-task",
-        description,
-        timestamp: new Date().toISOString()
+        description: description.slice(0, 500),
+        timestamp: new Date(executedAt).toISOString()
       })
     );
   }
