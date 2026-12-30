@@ -555,7 +555,10 @@ test("a tampered signature is rejected", async () => {
   assert.ok(ask);
   assert.ok(ask.signature);
 
-  const tampered = `${ask.signature.slice(0, -1)}${ask.signature.endsWith("A") ? "B" : "A"}`;
+    // Change the first base64url character, which always carries meaningful
+  // signature bits. Changing the final character can alter only unused
+  // padding bits for some signature lengths and make this test flaky.
+  const tampered = `${ask.signature.startsWith("A") ? "B" : "A"}${ask.signature.slice(1)}`;
   const answered = await answerApproval(request(), SECRET, {
     toolCallId: "call_tampered",
     toolSlug: "SLACK_SEND_MESSAGE",
