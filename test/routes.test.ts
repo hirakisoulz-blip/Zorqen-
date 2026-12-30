@@ -263,7 +263,9 @@ test("a saved conversation is routed only through its signed-in account", async 
   const { deps } = harness();
   const id = "11111111-1111-4111-8111-111111111111";
   deps.getConversationTarget = async (_env, agentName, conversationId) =>
-    agentName === "clerk_user_a" && conversationId === id ? "opaque-chat-a" : null;
+    agentName === "clerk_user_a" && conversationId === id
+      ? "opaque-chat-a"
+      : null;
   deps.getConversationAgent = async (_env, physicalName, userId) => ({
     async fetch() {
       return new Response(`conversation:${userId}:${physicalName}`);
@@ -289,6 +291,7 @@ test("a user cannot resolve another account's saved conversation", async () => {
   });
   assert.equal(response.status, 404);
 });
+
 test("an unknown saved conversation is not routed to the account chat", async () => {
   const { deps, namespaces } = harness();
   const { response } = await call(
@@ -296,7 +299,7 @@ test("an unknown saved conversation is not routed to the account chat", async ()
     testEnv(),
     deps,
     {
-    cookie: await cookieFor("user_a")
+      cookie: await cookieFor("user_a")
     }
   );
   assert.equal(response.status, 404);
