@@ -1376,12 +1376,15 @@ function Chat() {
                               key={prompt}
                               variant="outline"
                               size="sm"
-                              disabled={isStreaming}
+                              disabled={!connected || isStreaming}
                               onClick={() => {
                                 sendMessage({
                                   role: "user",
                                   parts: [{ type: "text", text: prompt }]
                                 });
+                                if (activeConversationId) {
+                                  void agent.call("setConversationTitleFromMessage", [activeConversationId, prompt]).then(() => refreshConversations()).catch(() => undefined);
+                                }
                               }}
                             >
                               {prompt}
