@@ -982,7 +982,9 @@ function Chat() {
   const [connected, setConnected] = useState(false);
   const [accountConnected, setAccountConnected] = useState(false);
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
-  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [activeConversationId, setActiveConversationId] = useState<
+    string | null
+  >(null);
   const [conversationsReady, setConversationsReady] = useState(false);
   const [showConversations, setShowConversations] = useState(false);
   const [input, setInput] = useState("");
@@ -1003,7 +1005,8 @@ function Chat() {
 
   const { signOut } = useClerk();
 
-  // This account-level connection owns the conversation directory and shared automations.
+  // This account-level connection owns the conversation directory and shared
+  // automations.
   const agent = useAgent<ChatAgent>({
     agent: "ChatAgent",
     basePath: "chat",
@@ -1112,15 +1115,24 @@ function Chat() {
   const startNewChat = useCallback(async () => {
     if (isStreaming || !accountConnected) return;
     try {
-      const created = (await agent.call("createConversation", ["New chat"])) as ConversationItem;
-      setConversations((current) => [created, ...current.filter((item) => item.id !== created.id)]);
+      const created = (await agent.call("createConversation", [
+        "New chat"
+      ])) as ConversationItem;
+      setConversations((current) => [
+        created,
+        ...current.filter((item) => item.id !== created.id)
+      ]);
       setActiveConversationId(created.id);
       setShowConversations(false);
       setInput("");
       for (const attachment of attachments) URL.revokeObjectURL(attachment.preview);
       setAttachments([]);
     } catch {
-      toasts.add({ title: "Could not start a new chat", description: "Please try again.", timeout: 5000 });
+      toasts.add({
+        title: "Could not start a new chat",
+        description: "Please try again.",
+        timeout: 5000
+      });
     }
   }, [accountConnected, agent, attachments, isStreaming, toasts]);
 
@@ -1211,7 +1223,10 @@ function Chat() {
 
     sendMessage({ role: "user", parts });
     if (text && activeConversationId) {
-      void agent.call("setConversationTitleFromMessage", [activeConversationId, text]).then(() => refreshConversations()).catch(() => undefined);
+      void agent
+        .call("setConversationTitleFromMessage", [activeConversationId, text])
+        .then(() => refreshConversations())
+        .catch(() => undefined);
     }
     if (textareaRef.current) textareaRef.current.style.height = "auto";
   }, [input, attachments, isStreaming, sendMessage, activeConversationId, agent, refreshConversations]);
@@ -1325,11 +1340,21 @@ function Chat() {
                 <div className="border-b border-kumo-line bg-kumo-base">
                   <div className="max-w-3xl mx-auto px-5 py-3 space-y-2">
                     <div className="flex items-center justify-between gap-3">
-                      <Text size="sm" bold>Saved chats</Text>
-                      <Button variant="ghost" size="sm" onClick={() => setShowConversations(false)}>Close</Button>
+                      <Text size="sm" bold>
+                        Saved chats
+                      </Text>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setShowConversations(false)}
+                      >
+                        Close
+                      </Button>
                     </div>
                     {conversations.length === 0 ? (
-                      <Text size="sm" variant="secondary">Your conversations will appear here.</Text>
+                      <Text size="sm" variant="secondary">
+                        Your conversations will appear here.
+                      </Text>
                     ) : (
                       <div className="max-h-48 overflow-y-auto space-y-1">
                         {conversations.map((item) => (
@@ -1342,14 +1367,22 @@ function Chat() {
                               setShowConversations(false);
                               setInput("");
                               setAttachments((current) => {
-                                current.forEach((attachment) => URL.revokeObjectURL(attachment.preview));
+                                current.forEach((attachment) =>
+                                  URL.revokeObjectURL(attachment.preview)
+                                );
                                 return [];
                               });
                             }}
-                            className={`w-full rounded-lg px-3 py-2 text-left text-sm transition-colors ${activeConversationId === item.id ? "bg-kumo-control text-kumo-default" : "text-kumo-subtle hover:bg-kumo-control hover:text-kumo-default"}`}
+                            className={`w-full rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                              activeConversationId === item.id
+                                ? "bg-kumo-control text-kumo-default"
+                                : "text-kumo-subtle hover:bg-kumo-control hover:text-kumo-default"
+                            }`}
                           >
                             <span className="block truncate">{item.title}</span>
-                            <span className="block text-xs text-kumo-subtle">{new Date(item.updatedAt).toLocaleDateString()}</span>
+                            <span className="block text-xs text-kumo-subtle">
+                              {new Date(item.updatedAt).toLocaleDateString()}
+                            </span>
                           </button>
                         ))}
                       </div>
@@ -1383,7 +1416,10 @@ function Chat() {
                                   parts: [{ type: "text", text: prompt }]
                                 });
                                 if (activeConversationId) {
-                                  void agent.call("setConversationTitleFromMessage", [activeConversationId, prompt]).then(() => refreshConversations()).catch(() => undefined);
+                                  void agent
+                                    .call("setConversationTitleFromMessage", [activeConversationId, prompt])
+                                    .then(() => refreshConversations())
+                                    .catch(() => undefined);
                                 }
                               }}
                             >
