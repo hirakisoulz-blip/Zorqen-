@@ -26,6 +26,7 @@ import {
   isDiscoveryConfigured
 } from "./discovery-tools";
 import { ExecutionLimiter } from "./execution";
+import { toAutomationView } from "./automations";
 import {
   createExecutionTools,
   executionSystemPrompt,
@@ -57,6 +58,15 @@ export class ChatAgent extends AIChatAgent<Env> {
   #approvalStoreUserId: string | null = null;
 
   onStart() {
+    // Keep a bounded, per-user record of scheduled reminder triggers.
+    this.sql`CREATE TABLE IF NOT EXISTS automation_runs (
+      id TEXT PRIMARY KEY,
+      schedule_id TEXT NOT NULL,
+      description TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('triggered', 'failed')),
+      executed_at INTEGER NOT NULL
+    )`;
+
     // Configure OAuth popup behavior for MCP servers that require authentication
     this.mcp.configureOAuthCallback({
       customHandler: (result) => {
@@ -82,6 +92,58 @@ export class ChatAgent extends AIChatAgent<Env> {
   @callable()
   async removeServer(serverId: string) {
     await this.removeMcpServer(serverId);
+  }
+
+  /** List only this user's scheduled reminder callbacks. */
+  @callable()
+  async listAutomations() {
+    if (!clerkUserIdFromAgentName(this.name)) {
+      throw new Error("Not authenticated");
+    }
+
+    const schedules = await this.listSchedules();
+    return schedules
+      .map((schedule) => toAutomationView(schedule))
+      .filter((schedule) => schedule !== null)
+      .sort((a, b) => a.time - b.time);
+  }
+
+  /** Cancel only a reminder schedule owned by this user's Agent instance. */
+  @callable()
+  async cancelAutomation(scheduleId: string) {
+    if (!clerkUserIdFromAgentName(this.name)) {
+      throw new Error("Not authenticated");
+    }
+    if (typeof scheduleId !== "string" || scheduleId.length < 1 || scheduleId.length > 128) {
+      return false;
+    }
+
+    const schedules = await this.listSchedules();
+    const ownedReminder = schedules.some(
+      (schedule) => schedule.id === scheduleId && schedule.callback === "executeTask"
+    );
+    if (!ownedReminder) return false;
+
+    return await this.cancelSchedule(scheduleId);
+  }
+
+  /** Return a bounded history from this user's private Durable Object database. */
+  @callable()
+  async listAutomationHistory() {
+    if (!clerkUserIdFromAgentName(this.name)) {
+      throw new Error("Not authenticated");
+    }
+
+    return this.sql<{
+      id: string;
+      schedule_id: string;
+      description: string;
+      status: "triggered" | "failed";
+      executed_at: number;
+    }>`SELECT id, schedule_id, description, status, executed_at
+      FROM automation_runs
+      ORDER BY executed_at DESC
+      LIMIT 100`;
   }
 
   /**
@@ -348,19 +410,30 @@ If the user asks to schedule a task, use the schedule tool to schedule the task.
     return result.toUIMessageStreamResponse();
   }
 
-  async executeTask(description: string, _task: Schedule<string>) {
-    // Do the actual work here (send email, call API, etc.)
-    console.log(`Executing scheduled task: ${description}`);
+  async executeTask(description: string, task: Schedule<string>) {
+    // Stage 4 currently supports scheduled reminders/notifications. It does
+    // not silently execute arbitrary app actions from a free-form description.
+    const executedAt = Date.now();
+    const runId = crypto.randomUUID();
 
-    // Notify connected clients via a broadcast event.
-    // We use broadcast() instead of saveMessages() to avoid injecting
-    // into chat history — that would cause the AI to see the notification
-    // as new context and potentially loop.
+    this.sql`INSERT INTO automation_runs
+      (id, schedule_id, description, status, executed_at)
+      VALUES (${runId}, ${task.id}, ${description.slice(0, 500)}, 'triggered', ${executedAt})`;
+
+    // Keep history bounded for privacy and predictable per-user storage.
+    this.sql`DELETE FROM automation_runs
+      WHERE id NOT IN (
+        SELECT id FROM automation_runs
+        ORDER BY executed_at DESC
+        LIMIT 500
+      )`;
+
+    // Notify connected clients without injecting a new chat message.
     this.broadcast(
       JSON.stringify({
         type: "scheduled-task",
-        description,
-        timestamp: new Date().toISOString()
+        description: description.slice(0, 500),
+        timestamp: new Date(executedAt).toISOString()
       })
     );
   }
