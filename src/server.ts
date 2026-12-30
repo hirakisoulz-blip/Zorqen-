@@ -581,6 +581,12 @@ export class ConversationAgent extends ChatAgent {}
 
 const defaultRouteDeps: RouteDeps = {
   getAgent: (env, agentName) => getAgentByName(env.ChatAgent, agentName),
+  getConversationTarget: async (env, agentName, conversationId) => {
+    const account = await getAgentByName(env.ChatAgent, agentName);
+    return account.resolveConversationTarget(conversationId);
+  },
+  getConversationAgent: (env, physicalName, userId, conversationId) =>
+    getAgentByName(env.ConversationAgent, physicalName, { props: { userId, conversationId } }),
   routeAgentRequest: (request, env, hooks) =>
     routeAgentRequest(request, env, hooks)
 };
