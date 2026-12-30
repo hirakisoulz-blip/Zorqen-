@@ -148,6 +148,9 @@ export class ChatAgent extends AIChatAgent<
     ) {
       throw new Error("Invalid reminder schedule");
     }
+    if (typeof description !== "string") {
+      throw new Error("A reminder description is required.");
+    }
     const safeDescription = description.trim().slice(0, 500);
     if (!safeDescription) throw new Error("A reminder description is required.");
     const parsedDate =
@@ -285,6 +288,9 @@ export class ChatAgent extends AIChatAgent<
     if (!this.#isAccountAgent() || !this.#accountUserId()) {
       throw new Error("Not authenticated");
     }
+    if (typeof title !== "string" || title.length > 500) {
+      throw new Error("Invalid conversation title");
+    }
     const row = await this.#createConversationRecord(title, true);
     return {
       id: row.id,
@@ -306,9 +312,14 @@ export class ChatAgent extends AIChatAgent<
     )`;
     const userId = this.#accountUserId();
     if (!userId) throw new Error("Not authenticated");
-    await getAgentByName(this.env.ConversationAgent, physicalName, {
-      props: { userId, conversationId: id }
-    });
+    try {
+      await getAgentByName(this.env.ConversationAgent, physicalName, {
+        props: { userId, conversationId: id }
+      });
+    } catch (error) {
+      this.sql`DELETE FROM conversations WHERE id = ${id}`;
+      throw error;
+    }
     return {
       id,
       physical_name: physicalName,
@@ -333,16 +344,24 @@ export class ChatAgent extends AIChatAgent<
   @callable()
   async setConversationTitleFromMessage(id: string, text: string) {
     if (!this.#isAccountAgent() || !this.#accountUserId()) return false;
-    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) return false;
+    if (
+      typeof id !== "string" ||
+      !/^[0-9a-f-]{36}$/i.test(id) ||
+      typeof text !== "string"
+    ) {
+      return false;
+    }
     const title = text.trim().replace(/\s+/g, " ").slice(0, 64);
     if (!title) return false;
     const current = this.sql<{ title: string }>`SELECT title
       FROM conversations
       WHERE id = ${id}
       LIMIT 1`;
-    if (Array.from(current)[0]?.title !== "New chat") return false;
+    const row = Array.from(current)[0];
+    if (!row) return false;
+    const nextTitle = row.title === "New chat" ? title : row.title;
     this.sql`UPDATE conversations
-      SET title = ${title}, updated_at = ${Date.now()}
+      SET title = ${nextTitle}, updated_at = ${Date.now()}
       WHERE id = ${id}`;
     return true;
   }
