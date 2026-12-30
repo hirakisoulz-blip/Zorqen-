@@ -10,7 +10,7 @@ import { SignIn, SignUp, UserButton, useAuth, useClerk } from "@clerk/react";
 import { useAgent } from "agents/react";
 import { useAgentChat } from "@cloudflare/ai-chat/react";
 import { isToolUIPart, type UIMessage } from "ai";
-import type { ChatAgent } from "./server";
+import type { ChatAgent, ConversationAgent } from "./server";
 import { formatLocalDateTimeWithOffset } from "./automations";
 import { ActivityCard, ApprovalCard } from "./chat-parts";
 import { cleanAnswer, isVisibleChatPart } from "./presentation";
@@ -42,7 +42,8 @@ import {
   LightningIcon,
   ClockCounterClockwiseIcon,
   GearIcon,
-  ArrowLeftIcon
+  ArrowLeftIcon,
+  ListIcon
 } from "@phosphor-icons/react";
 
 // ── Tabs ──────────────────────────────────────────────────────────────
@@ -213,6 +214,13 @@ interface AppItem {
 interface AppsNotice {
   result: string;
   slug: string;
+}
+
+interface ConversationItem {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 interface AutomationItem {
@@ -972,6 +980,11 @@ function SettingsPanel({ onBack }: { onBack: () => void }) {
 
 function Chat() {
   const [connected, setConnected] = useState(false);
+  const [accountConnected, setAccountConnected] = useState(false);
+  const [conversations, setConversations] = useState<ConversationItem[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [conversationsReady, setConversationsReady] = useState(false);
+  const [showConversations, setShowConversations] = useState(false);
   const [input, setInput] = useState("");
   const [showSettings, setShowSettings] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>(() => {
@@ -990,13 +1003,12 @@ function Chat() {
 
   const { signOut } = useClerk();
 
-  // The Worker picks the ChatAgent instance for the signed-in user. `basePath`
-  // sends the socket to /chat, and the Worker adds the verified user name.
+  // This account-level connection owns the conversation directory and shared automations.
   const agent = useAgent<ChatAgent>({
     agent: "ChatAgent",
     basePath: "chat",
-    onOpen: useCallback(() => setConnected(true), []),
-    onClose: useCallback(() => setConnected(false), []),
+    onOpen: useCallback(() => setAccountConnected(true), []),
+    onClose: useCallback(() => setAccountConnected(false), []),
     onError: useCallback(
       (error: Event) => console.error("WebSocket error:", error),
       []
@@ -1020,10 +1032,17 @@ function Chat() {
     )
   });
 
+  // Each selected conversation has its own AIChatAgent transcript.
+  const conversationAgent = useAgent<ConversationAgent>({
+    agent: "ConversationAgent",
+    basePath: `chat/${activeConversationId ?? "pending"}`,
+    onOpen: useCallback(() => setConnected(true), []),
+    onClose: useCallback(() => setConnected(false), [])
+  });
+
   const {
     messages,
     sendMessage,
-    clearHistory,
     addToolApprovalResponse,
     stop,
     status
@@ -1047,6 +1066,28 @@ function Chat() {
     }
   });
 
+  const refreshConversations = useCallback(async () => {
+    if (!accountConnected) return;
+    try {
+      const result = await agent.call("ensureConversations", []);
+      if (!Array.isArray(result)) throw new Error("Invalid conversation list");
+      const items = result as ConversationItem[];
+      setConversations(items);
+      setActiveConversationId((current) =>
+        current && items.some((item) => item.id === current)
+          ? current
+          : items[0]?.id ?? null
+      );
+      setConversationsReady(true);
+    } catch {
+      setConversationsReady(false);
+    }
+  }, [accountConnected, agent]);
+
+  useEffect(() => {
+    void refreshConversations();
+  }, [refreshConversations]);
+
   const loadAutomations = useCallback(async (): Promise<AutomationItem[]> => {
     const result = await agent.call("listAutomations", []);
     return Array.isArray(result) ? (result as AutomationItem[]) : [];
@@ -1068,15 +1109,20 @@ function Chat() {
 
   const isStreaming = status === "streaming" || status === "submitted";
 
-  const startNewChat = useCallback(() => {
-    if (isStreaming) return;
-    clearHistory();
-    setInput("");
-    for (const attachment of attachments) {
-      URL.revokeObjectURL(attachment.preview);
+  const startNewChat = useCallback(async () => {
+    if (isStreaming || !accountConnected) return;
+    try {
+      const created = (await agent.call("createConversation", ["New chat"])) as ConversationItem;
+      setConversations((current) => [created, ...current.filter((item) => item.id !== created.id)]);
+      setActiveConversationId(created.id);
+      setShowConversations(false);
+      setInput("");
+      for (const attachment of attachments) URL.revokeObjectURL(attachment.preview);
+      setAttachments([]);
+    } catch {
+      toasts.add({ title: "Could not start a new chat", description: "Please try again.", timeout: 5000 });
     }
-    setAttachments([]);
-  }, [attachments, clearHistory, isStreaming]);
+  }, [accountConnected, agent, attachments, isStreaming, toasts]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -1164,8 +1210,11 @@ function Chat() {
     setAttachments([]);
 
     sendMessage({ role: "user", parts });
+    if (text && activeConversationId) {
+      void agent.call("setConversationTitleFromMessage", [activeConversationId, text]).then(() => refreshConversations()).catch(() => undefined);
+    }
     if (textareaRef.current) textareaRef.current.style.height = "auto";
-  }, [input, attachments, isStreaming, sendMessage]);
+  }, [input, attachments, isStreaming, sendMessage, activeConversationId, agent, refreshConversations]);
 
   return (
     <div
