@@ -395,6 +395,35 @@ test("a real approval runs the write once and only after the response", async ()
   ]);
 });
 
+test("Gmail send executes only after its exact one-use approval", async () => {
+  const { tools, calls } = harness([SLACK_UPDATE]);
+  const args = {
+    recipient_email: "person@example.com",
+    body: "Approved message"
+  };
+  const request = await askApproval(
+    tools,
+    "call_gmail_send",
+    "GMAIL_SEND_EMAIL",
+    args
+  );
+  assert.equal(calls.execute.length, 0);
+
+  const answered = await answerApproval(tools, {
+    toolCallId: request.toolCallId,
+    toolSlug: "GMAIL_SEND_EMAIL",
+    args,
+    approvalId: request.approvalId,
+    signature: request.signature,
+    approved: true
+  });
+
+  assert.equal(answered.denied, false);
+  assert.equal(calls.execute.length, 1);
+  assert.equal(calls.execute[0]?.toolSlug, "GMAIL_SEND_EMAIL");
+  assert.deepEqual(calls.execute[0]?.arguments, args);
+});
+
 test("a real rejection never calls session.execute", async () => {
   const { tools, calls, events } = harness([SLACK_SEND]);
   const args = draftArgs("Do not send");

@@ -27,6 +27,7 @@ import {
   validateToolArguments
 } from "./execution";
 import type { WriteApprovalStore } from "./approval-store";
+import { approvalRequiredToolSlugs, executableToolSlugs } from "./tool-policy";
 
 /** Shortest signing secret accepted for write approvals. */
 export const MIN_TOOL_APPROVAL_SECRET_LENGTH = 32;
@@ -80,35 +81,32 @@ export interface ExecutionToolDeps {
 /**
  * Describe the generic read policy without maintaining per-app action lists.
  */
-function approvedActionLines(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
+function policyLines(
+  env: Pick<Env, "COMPOSIO_TOOLKITS">,
+  select: (toolkit: string) => string[]
+): string {
   try {
     const allowlist = readToolkitAllowlist(env);
-    return allowlist.length
-      ? `- All enabled toolkits (${allowlist.join(", ")}): ` +
-          "discovered actions classified as safe reads."
-      : "";
+    return allowlist
+      .map((toolkit) => {
+        const slugs = select(toolkit);
+        return slugs.length ? `- ${toolkit}: ${slugs.join(", ")}` : "";
+      })
+      .filter(Boolean)
+      .join("\n");
   } catch {
     return "";
   }
 }
 
-/**
- * Every discovered non-destructive write requires approval for its exact
- * payload.
- */
+/** Exact read actions the server policy permits without approval. */
+function approvedActionLines(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
+  return policyLines(env, executableToolSlugs);
+}
+
+/** Exact write actions the server policy permits only after approval. */
 function approvedWriteLines(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
-  try {
-    const allowlist = readToolkitAllowlist(env);
-    return allowlist.length
-      ? [
-          `- All enabled toolkits (${allowlist.join(", ")}):`,
-          "discovered non-destructive write actions;",
-          "approval is required each time."
-        ].join(" ")
-      : "";
-  } catch {
-    return "";
-  }
+  return policyLines(env, approvalRequiredToolSlugs);
 }
 
 function executionToolDescription(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
@@ -136,9 +134,9 @@ export function executionSystemPrompt(
   const writes = approvedWriteLines(env);
   const writeRule = writes
     ? [
-        "Every discovered non-destructive write requires explicit user",
-        "approval for the exact action and validated arguments. Never execute",
-        "before approval."
+        "Only the exact write actions listed above may run, and each requires",
+        "explicit user approval for the exact action and validated arguments.",
+        "Never execute before approval. All other writes are blocked."
       ].join(" ")
     : "No write action is enabled because no toolkit is allowlisted.";
   const approvalPreviewRule = writes
