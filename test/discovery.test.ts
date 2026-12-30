@@ -467,6 +467,47 @@ test("falls back to the raw tool-list endpoint when single schema retrieval fail
   assert.deepEqual(calls.retrieveTools, [["GOOGLECALENDAR_CREATE_EVENT"]]);
 });
 
+test("falls back when the single-tool endpoint returns metadata without a schema", async () => {
+  const full = {
+    type: "object",
+    properties: { summary: { type: "string" }, start: { type: "object" } },
+    required: ["summary", "start"]
+  };
+  const { client, calls } = createFakeClient({
+    searchTools: [
+      {
+        ...CALENDAR_TOOL,
+        inputSchema: undefined,
+        schemaRefOnly: true,
+        fullSchema: full,
+        emptySingleSchema: true
+      }
+    ]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await searchAppTools(
+    client,
+    "user_one",
+    "create a calendar event",
+    env(),
+    registry
+  );
+
+  const result = await getAppToolSchemas(
+    client,
+    "user_one",
+    ["GOOGLECALENDAR_CREATE_EVENT"],
+    env(),
+    registry
+  );
+
+  assert.deepEqual(result.failedSlugs, []);
+  assert.equal(result.schemas[0]?.schemaAvailable, true);
+  assert.deepEqual(result.schemas[0]?.inputSchema, full);
+  assert.deepEqual(calls.retrieveTool, ["GOOGLECALENDAR_CREATE_EVENT"]);
+  assert.deepEqual(calls.retrieveTools, [["GOOGLECALENDAR_CREATE_EVENT"]]);
+});
+
 test("a missing full schema is reported safely", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [

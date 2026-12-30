@@ -395,13 +395,43 @@ export async function getFullToolSchema(
     return null;
   }
 
-  let raw: unknown;
+  type RawTool = {
+    slug?: unknown;
+    toolkit?: { slug?: unknown };
+    description?: unknown;
+    inputParameters?: unknown;
+  };
+
+  // A successful HTTP/SDK call is not necessarily a usable schema response.
+  // Composio can return an empty or partial object without throwing. Treat
+  // that exactly like a failed lookup and try the constrained list endpoint.
+  const usableSchema = (
+    value: unknown
+  ): {
+    tool: RawTool;
+    inputSchema: Record<string, unknown>;
+  } | null => {
+    if (!value || typeof value !== "object") return null;
+    const tool = value as RawTool;
+    const toolkit = String(tool.toolkit?.slug ?? "")
+      .trim()
+      .toLowerCase();
+    if (tool.slug !== entry.slug) return null;
+    if (toolkit !== entry.toolkit || !toolkits.includes(toolkit)) return null;
+    const inputSchema = boundedSchema(tool.inputParameters);
+    return inputSchema ? { tool, inputSchema } : null;
+  };
+
+  let resolved = null as ReturnType<typeof usableSchema>;
   try {
-    raw = await client.tools.getRawComposioToolBySlug(entry.slug);
+    resolved = usableSchema(
+      await client.tools.getRawComposioToolBySlug(entry.slug)
+    );
   } catch {
-    // Some Composio catalogue responses fail on the single-tool endpoint.
-    // Retry through the documented raw list endpoint, constrained to this
-    // exact slug. This is metadata-only and cannot execute an app action.
+    // Fall through to the alternate metadata-only endpoint.
+  }
+
+  if (!resolved) {
     try {
       const result = await client.tools.getRawComposioTools({
         tools: [entry.slug]
@@ -409,7 +439,7 @@ export async function getFullToolSchema(
       const tools = Array.isArray(result)
         ? result
         : (result as unknown as { items?: unknown }).items;
-      raw = Array.isArray(tools)
+      const exact = Array.isArray(tools)
         ? tools.find(
             (candidate) =>
               candidate &&
@@ -417,31 +447,14 @@ export async function getFullToolSchema(
               (candidate as { slug?: unknown }).slug === entry.slug
           )
         : undefined;
+      resolved = usableSchema(exact);
     } catch {
       return null;
     }
   }
 
-  const tool = raw as
-    | {
-        slug?: unknown;
-        toolkit?: { slug?: unknown };
-        description?: unknown;
-        inputParameters?: unknown;
-      }
-    | null
-    | undefined;
-  if (!tool || typeof tool !== "object") return null;
-
-  const toolkit = String(tool.toolkit?.slug ?? "")
-    .trim()
-    .toLowerCase();
-  // The provider must confirm the same tool and the same allowlisted app.
-  if (tool.slug !== entry.slug) return null;
-  if (toolkit !== entry.toolkit || !toolkits.includes(toolkit)) return null;
-
-  const inputSchema = boundedSchema(tool.inputParameters);
-  if (!inputSchema) return null;
+  if (!resolved) return null;
+  const { tool, inputSchema } = resolved;
 
   return {
     ...entry,

@@ -22,6 +22,8 @@ export interface FakeSearchTool {
   fullSchema?: Record<string, unknown>;
   /** Override the toolkit the catalogue reports, to test a mismatch. */
   catalogueToolkit?: string;
+  /** Return metadata without the schema from the single-tool endpoint. */
+  emptySingleSchema?: boolean;
 }
 
 export interface FakeOptions {
@@ -361,7 +363,7 @@ export function createFakeClient(options: FakeOptions = {}) {
             slug: tool.catalogueToolkit ?? tool.toolkit,
             name: tool.catalogueToolkit ?? tool.toolkit
           },
-          inputParameters
+          ...(tool.emptySingleSchema ? {} : { inputParameters })
         };
       },
       getRawComposioTools: async (query: { tools?: string[] }) => {
