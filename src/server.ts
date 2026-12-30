@@ -161,7 +161,9 @@ export class ChatAgent extends AIChatAgent<
   /** List only this user's scheduled reminder callbacks. */
   @callable()
   async listAutomations() {
-    if (!this.#isAccountAgent()) return (await this.#accountAgent()).listAutomations();
+    if (!this.#isAccountAgent()) {
+      return (await this.#accountAgent()).listAutomations();
+    }
     if (!this.#accountUserId()) {
       throw new Error("Not authenticated");
     }
@@ -375,7 +377,9 @@ export class ChatAgent extends AIChatAgent<
     ) {
       throw new Error("Not a conversation agent");
     }
-    const imported = await this.ctx.storage.get<boolean>("zorqen:legacy-imported");
+    const imported = await this.ctx.storage.get<boolean>(
+      "zorqen:legacy-imported"
+    );
     if (imported) return false;
     if (!Array.isArray(messages) || messages.length > 100) {
       throw new Error("Invalid legacy conversation");
