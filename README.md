@@ -294,7 +294,6 @@ values for the two Zorqen secrets. Add `COMPOSIO_API_KEY` only if the preview
 needs live Composio integration tests. A preview without the Clerk and session
 secrets answers `503` on `/api/session` and `/api/apps`, which is expected.
 
-
 ### Local checks
 
 ```bash
