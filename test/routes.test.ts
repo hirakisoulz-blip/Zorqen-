@@ -281,7 +281,9 @@ test("a user cannot resolve another account's saved conversation", async () => {
   const id = "11111111-1111-4111-8111-111111111111";
   deps.getConversationTarget = async (_env, agentName) =>
     agentName === "clerk_user_a" ? "opaque-chat-a" : null;
-  deps.getConversationAgent = async () => ({ fetch: async () => new Response("unexpected") });
+  deps.getConversationAgent = async () => ({
+    fetch: async () => new Response("unexpected")
+  });
   const { response } = await call(`/chat/${id}`, testEnv(), deps, {
     cookie: await cookieFor("user_b")
   });
@@ -289,9 +291,14 @@ test("a user cannot resolve another account's saved conversation", async () => {
 });
 test("an unknown saved conversation is not routed to the account chat", async () => {
   const { deps, namespaces } = harness();
-  const { response } = await call("/chat/11111111-1111-4111-8111-111111111111", testEnv(), deps, {
+  const { response } = await call(
+    "/chat/11111111-1111-4111-8111-111111111111",
+    testEnv(),
+    deps,
+    {
     cookie: await cookieFor("user_a")
-  });
+    }
+  );
   assert.equal(response.status, 404);
   assert.deepEqual(namespaces, []);
 });
