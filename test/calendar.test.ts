@@ -267,9 +267,17 @@ test("the Google Calendar profile approves four read actions and marks the rest"
 });
 
 test("Calendar event creation requires exact user approval", () => {
-  assert.deepEqual(approvalRequiredToolSlugs("googlecalendar"), ["GOOGLECALENDAR_CREATE_EVENT"]);
-  assert.equal(isApprovalGatedTool("googlecalendar", "GOOGLECALENDAR_CREATE_EVENT"), true);
-  assert.equal(isApprovalGatedTool("googlecalendar", "GOOGLECALENDAR_UPDATE_EVENT"), false);
+  assert.deepEqual(approvalRequiredToolSlugs("googlecalendar"), [
+    "GOOGLECALENDAR_CREATE_EVENT"
+  ]);
+  assert.equal(
+    isApprovalGatedTool("googlecalendar", "GOOGLECALENDAR_CREATE_EVENT"),
+    true
+  );
+  assert.equal(
+    isApprovalGatedTool("googlecalendar", "GOOGLECALENDAR_UPDATE_EVENT"),
+    false
+  );
 });
 
 test("app profiles never lend each other's policy", () => {
