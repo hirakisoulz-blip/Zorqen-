@@ -65,7 +65,7 @@ const GMAIL_POLICY: ToolkitPolicy = {
   toolkit: "gmail",
   executionEnabled: true,
   projectResult: projectGmailResult,
-  approvalRequired: ["GMAIL_CREATE_EMAIL_DRAFT"],
+  approvalRequired: ["GMAIL_CREATE_EMAIL_DRAFT", "GMAIL_SEND_EMAIL"],
   tools: {
     // Read-only. Explicitly approved.
     GMAIL_FETCH_EMAILS: "read",
@@ -111,6 +111,7 @@ const GMAIL_POLICY: ToolkitPolicy = {
 const GOOGLECALENDAR_POLICY: ToolkitPolicy = {
   toolkit: "googlecalendar",
   executionEnabled: true,
+  approvalRequired: ["GOOGLECALENDAR_CREATE_EVENT"],
   projectResult: projectGoogleCalendarResult,
   tools: {
     // Read-only. Approved for Stage 3E.
@@ -164,6 +165,7 @@ const GOOGLECALENDAR_POLICY: ToolkitPolicy = {
 const GITHUB_POLICY: ToolkitPolicy = {
   toolkit: "github",
   executionEnabled: true,
+  approvalRequired: ["GITHUB_CREATE_A_PULL_REQUEST"],
   projectResult: projectGitHubResult,
   tools: {
     GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER: "read",
