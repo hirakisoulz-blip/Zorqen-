@@ -622,37 +622,15 @@ test("the UI never shows a Reasoning section", () => {
   assert.equal(isVisibleChatPart("tool-runAppTool" as string), true);
 });
 
-test("the Automations tab is honest about what it shows", () => {
+test("the Automations and History tabs manage scheduled reminders", () => {
   const app = readFileSync("src/app.tsx", "utf8");
-  // The empty state no longer promises that scheduled tasks appear here.
-  assert.equal(app.includes("New automations will show"), false);
-  assert.equal(app.includes("No automations yet"), false);
-  assert.ok(
-    app.includes("Automations aren't listed here yet"),
-    "the empty state must say the list is not ready"
-  );
-  assert.ok(
-    app.includes("not\n              shown or managed in this tab yet"),
-    "the empty state must say scheduled tasks are not shown here"
-  );
-  assert.ok(
-    app.includes("Scheduled tasks are not listed in this tab yet."),
-    "the section description must not overpromise"
-  );
-  assert.ok(
-    app.includes("still run as planned"),
-    "the empty state must say chat scheduling still works"
-  );
-  // Chat scheduling tools are still present and still named in the chat.
-  const server = readFileSync("src/server.ts", "utf8");
-  for (const tool of [
-    "scheduleTask",
-    "getScheduledTasks",
-    "cancelScheduledTask"
-  ]) {
-    assert.equal(server.includes(tool), true, tool);
-  }
-});
+  assert.ok(app.includes("Manage your scheduled reminders."));
+  assert.ok(app.includes('agent.call("listAutomations", [])'));
+  assert.ok(app.includes("Cancel reminder"));
+  assert.ok(app.includes("Your recent scheduled reminder activity."));
+  assert.ok(app.includes('agent.call("listAutomationHistory", [])'));
+  assert.ok(app.includes("Reminder triggered"));
+});;
 
 test("reasoning is hidden in every message state, answers stay visible", () => {
   const parts = [
