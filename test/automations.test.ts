@@ -80,3 +80,15 @@ test("rejects ambiguous, invalid and past scheduled dates", () => {
   assert.equal(parseFutureScheduleDate("not-a-date", now), null);
   assert.equal(parseFutureScheduleDate("2026-12-29T09:00:00Z", now), null);
 });
+
+test("formats browser-local date-time with an explicit UTC offset", async () => {
+  const { formatLocalDateTimeWithOffset } = await import("../src/automations");
+  const date = new Date("2027-01-02T09:04:05Z");
+
+  assert.match(
+    formatLocalDateTimeWithOffset(date, 180) ?? "",
+    /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+03:00$/
+  );
+  assert.equal(formatLocalDateTimeWithOffset(date, 900), null);
+  assert.equal(formatLocalDateTimeWithOffset(new Date("invalid"), 0), null);
+});
