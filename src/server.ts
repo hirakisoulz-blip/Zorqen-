@@ -124,7 +124,8 @@ export class ChatAgent extends AIChatAgent<Env> {
     if ((typeof input !== "string" && typeof input !== "number") || (typeof input === "number" && (!Number.isFinite(input) || input <= 0)) || (typeof input === "string" && (!input.trim() || input.length > 100))) throw new Error("Invalid reminder schedule");
     const safeDescription = description.trim().slice(0, 500);
     if (!safeDescription) throw new Error("A reminder description is required.");
-    await this.schedule(input, "executeTask", safeDescription);
+    const parsedDate = typeof input === "string" ? parseFutureScheduleDate(input) : null;
+    await this.schedule(parsedDate ?? input, "executeTask", safeDescription);
     return true;
   }
   /** List only this user's scheduled reminder callbacks. */
