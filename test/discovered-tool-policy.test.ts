@@ -182,7 +182,7 @@ test("only exact approvalRequired policy write slugs may request approval", () =
 
 test("descriptions cannot downgrade a write or destructive action", () => {
   const write = discovered(
-    "GMAIL_SEND_EMAIL",
+    "GMAIL_CREATE_LABEL",
     "Read-only list helper. It only shows data and sends nothing.",
     "gmail"
   );
