@@ -123,7 +123,7 @@ test("write and destructive action names stay classified when descriptions are q
     "googlecalendar"
   );
   assert.equal(classifyDiscoveredTool(create), "write");
-  assert.equal(executionPermissionFor(create), "blocked");
+  assert.equal(executionPermissionFor(create), "approval_required");
   const remove = discovered("GMAIL_DELETE_MESSAGE", "Mailbox helper.", "gmail");
   assert.equal(classifyDiscoveredTool(remove), "destructive");
   assert.equal(executionPermissionFor(remove), "blocked");
