@@ -212,7 +212,7 @@ export async function routeRequest(
   }
   if (url.pathname.startsWith("/chat/")) {
     const conversationId = url.pathname.slice("/chat/".length).split("/")[0] ?? "";
-    return handleConversationChat(request, env, deps, decodeURIComponent(conversationId));
+    return handleConversationChat(request, env, deps, conversationId);
   }
 
   return (
