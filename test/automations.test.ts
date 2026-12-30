@@ -63,3 +63,22 @@ test("bounds descriptions and preserves schedule timing metadata", () => {
   assert.equal(result.cron, "0 8 * * 1-5");
   assert.equal(result.intervalSeconds, 300);
 });
+
+import { parseFutureScheduleDate } from "../src/automations";
+
+test("accepts a future ISO date with an explicit timezone offset", () => {
+  const result = parseFutureScheduleDate(
+    "2027-01-02T09:00:00+03:00",
+    Date.parse("2026-12-30T00:00:00Z")
+  );
+
+  assert.ok(result);
+  assert.equal(result.toISOString(), "2027-01-02T06:00:00.000Z");
+});
+
+test("rejects ambiguous, invalid and past scheduled dates", () => {
+  const now = Date.parse("2026-12-30T00:00:00Z");
+  assert.equal(parseFutureScheduleDate("2027-01-02T09:00:00", now), null);
+  assert.equal(parseFutureScheduleDate("not-a-date", now), null);
+  assert.equal(parseFutureScheduleDate("2026-12-29T09:00:00Z", now), null);
+});
