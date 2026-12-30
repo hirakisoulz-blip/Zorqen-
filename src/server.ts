@@ -51,6 +51,13 @@ interface AutomationHistoryRecord {
   executed_at: number;
 }
 
+interface AccountAgentRpc {
+  listAutomations(): Promise<AutomationView[]>;
+  cancelAutomation(scheduleId: string): Promise<boolean>;
+  listAutomationHistory(): Promise<AutomationHistoryRecord[]>;
+  scheduleReminder(input: string | number, description: string): Promise<boolean>;
+}
+
 export class ChatAgent extends AIChatAgent<
   Env,
   unknown,
@@ -158,7 +165,10 @@ export class ChatAgent extends AIChatAgent<
   }
 
   @callable()
-  async scheduleReminder(input: string | number, description: string) {
+  async scheduleReminder(
+    input: string | number,
+    description: string
+  ): Promise<boolean> {
     if (!this.#isAccountAgent() || !this.#accountUserId()) {
       throw new Error("Not authenticated");
     }
@@ -425,7 +435,7 @@ export class ChatAgent extends AIChatAgent<
     return clerkUserIdFromAgentName(this.name) !== null;
   }
 
-  async #accountAgent() {
+  async #accountAgent(): Promise<AccountAgentRpc> {
     const userId = this.#accountUserId();
     if (!userId) throw new Error("Not authenticated");
     return getAgentByName(this.env.ChatAgent, agentNameForUser(userId));
