@@ -1125,7 +1125,9 @@ function Chat() {
       setActiveConversationId(created.id);
       setShowConversations(false);
       setInput("");
-      for (const attachment of attachments) URL.revokeObjectURL(attachment.preview);
+      for (const attachment of attachments) {
+        URL.revokeObjectURL(attachment.preview);
+      }
       setAttachments([]);
     } catch {
       toasts.add({
