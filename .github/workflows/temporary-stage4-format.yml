@@ -1,0 +1,33 @@
+name: Temporary Stage 4 formatter
+
+on:
+  push:
+    branches:
+      - feat/stage-4-automations
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    if: "!contains(github.event.head_commit.message, '[skip stage4 formatter]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/stage-4-automations
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npx oxfmt --write src/app.tsx src/server.ts src/automations.ts test/automations.test.ts test/presentation.test.ts
+      - name: Commit formatted files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/app.tsx src/server.ts src/automations.ts test/automations.test.ts test/presentation.test.ts
+          if ! git diff --cached --quiet; then
+            git commit -m "[skip stage4 formatter] Format Stage 4 changes"
+            git push
+          fi
