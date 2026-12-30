@@ -17,7 +17,11 @@ import {
 } from "ai";
 import { z } from "zod";
 import { routeRequest, type RouteDeps } from "./routes";
-import { agentNameForUser, clerkUserIdFromAgentName, isVerifiedClerkUserId } from "./auth";
+import {
+  agentNameForUser,
+  clerkUserIdFromAgentName,
+  isVerifiedClerkUserId
+} from "./auth";
 import { DiscoveryRegistry } from "./discovery";
 import type { ComposioSessionStore } from "./composio";
 import { DurableWriteApprovalStore } from "./approval-store";
@@ -35,7 +39,11 @@ import {
   usableToolApprovalSecret
 } from "./execution-tools";
 
-export class ChatAgent extends AIChatAgent<Env, unknown, { userId?: string; conversationId?: string }> {
+export class ChatAgent extends AIChatAgent<
+  Env,
+  unknown,
+  { userId?: string; conversationId?: string }
+> {
   maxPersistedMessages = 100;
   chatRecovery = true;
   // Wait for MCP connections to be re-established after hibernation before
@@ -64,15 +72,25 @@ export class ChatAgent extends AIChatAgent<Env, unknown, { userId?: string; conv
     const namedUserId = clerkUserIdFromAgentName(this.name);
     const storedUserId = await this.ctx.storage.get<string>("zorqen:owner-user-id");
     const candidateUserId = namedUserId ?? props?.userId ?? storedUserId;
-    if (!candidateUserId || !isVerifiedClerkUserId(candidateUserId)) throw new Error("Conversation owner is not authenticated.");
-    if (storedUserId && storedUserId !== candidateUserId) throw new Error("Conversation owner cannot be changed.");
+    if (!candidateUserId || !isVerifiedClerkUserId(candidateUserId)) {
+      throw new Error("Conversation owner is not authenticated.");
+    }
+    if (storedUserId && storedUserId !== candidateUserId) {
+      throw new Error("Conversation owner cannot be changed.");
+    }
     this.#ownerUserId = candidateUserId;
-    if (!storedUserId) await this.ctx.storage.put("zorqen:owner-user-id", candidateUserId);
-    const storedConversationId = await this.ctx.storage.get<string>("zorqen:conversation-id");
+    if (!storedUserId) {
+      await this.ctx.storage.put("zorqen:owner-user-id", candidateUserId);
+    }
+    const storedConversationId = await this.ctx.storage.get<string>(
+      "zorqen:conversation-id"
+    );
     const candidateConversationId = props?.conversationId ?? storedConversationId;
     if (candidateConversationId && /^[0-9a-f-]{36}$/i.test(candidateConversationId)) {
       this.#conversationId = candidateConversationId;
-      if (!storedConversationId) await this.ctx.storage.put("zorqen:conversation-id", candidateConversationId);
+      if (!storedConversationId) {
+        await this.ctx.storage.put("zorqen:conversation-id", candidateConversationId);
+      }
     }
     this.sql`CREATE TABLE IF NOT EXISTS conversations (
       id TEXT PRIMARY KEY,
@@ -120,11 +138,20 @@ export class ChatAgent extends AIChatAgent<Env, unknown, { userId?: string; conv
 
   @callable()
   async scheduleReminder(input: string | number, description: string) {
-    if (!this.#isAccountAgent() || !this.#accountUserId()) throw new Error("Not authenticated");
-    if ((typeof input !== "string" && typeof input !== "number") || (typeof input === "number" && (!Number.isFinite(input) || input <= 0)) || (typeof input === "string" && (!input.trim() || input.length > 100))) throw new Error("Invalid reminder schedule");
+    if (!this.#isAccountAgent() || !this.#accountUserId()) {
+      throw new Error("Not authenticated");
+    }
+    if (
+      (typeof input !== "string" && typeof input !== "number") ||
+      (typeof input === "number" && (!Number.isFinite(input) || input <= 0)) ||
+      (typeof input === "string" && (!input.trim() || input.length > 100))
+    ) {
+      throw new Error("Invalid reminder schedule");
+    }
     const safeDescription = description.trim().slice(0, 500);
     if (!safeDescription) throw new Error("A reminder description is required.");
-    const parsedDate = typeof input === "string" ? parseFutureScheduleDate(input) : null;
+    const parsedDate =
+      typeof input === "string" ? parseFutureScheduleDate(input) : null;
     await this.schedule(parsedDate ?? input, "executeTask", safeDescription);
     return true;
   }
@@ -146,7 +173,9 @@ export class ChatAgent extends AIChatAgent<Env, unknown, { userId?: string; conv
   /** Cancel only a reminder schedule owned by this user's Agent instance. */
   @callable()
   async cancelAutomation(scheduleId: string) {
-    if (!this.#isAccountAgent()) return (await this.#accountAgent()).cancelAutomation(scheduleId);
+    if (!this.#isAccountAgent()) {
+      return (await this.#accountAgent()).cancelAutomation(scheduleId);
+    }
     if (!this.#accountUserId()) {
       throw new Error("Not authenticated");
     }
@@ -171,7 +200,9 @@ export class ChatAgent extends AIChatAgent<Env, unknown, { userId?: string; conv
   /** Return a bounded history from this user's private Durable Object database. */
   @callable()
   async listAutomationHistory() {
-    if (!this.#isAccountAgent()) return (await this.#accountAgent()).listAutomationHistory();
+    if (!this.#isAccountAgent()) {
+      return (await this.#accountAgent()).listAutomationHistory();
+    }
     if (!this.#accountUserId()) {
       throw new Error("Not authenticated");
     }
@@ -193,32 +224,64 @@ export class ChatAgent extends AIChatAgent<Env, unknown, { userId?: string; conv
 
   @callable()
   async ensureConversations() {
-    if (!this.#isAccountAgent() || !this.#accountUserId()) throw new Error("Not authenticated");
+    if (!this.#isAccountAgent() || !this.#accountUserId()) {
+      throw new Error("Not authenticated");
+    }
     const existing = this.sql<{ id: string; physical_name: string; title: string; created_at: number; updated_at: number; legacy_migrated: number }>`SELECT id, physical_name, title, created_at, updated_at, legacy_migrated FROM conversations ORDER BY updated_at DESC`;
     let rows = Array.from(existing);
-    if (rows.length === 0) rows = [await this.#createConversationRecord("New chat", false)];
+    if (rows.length === 0) {
+      rows = [await this.#createConversationRecord("New chat", false)];
+    }
     const legacy = rows.find((row) => row.legacy_migrated === 0);
     if (legacy) {
       const userId = this.#accountUserId()!;
-      const child = await getAgentByName(this.env.ConversationAgent, legacy.physical_name, { props: { userId, conversationId: legacy.id } });
+      const child = await getAgentByName(
+        this.env.ConversationAgent,
+        legacy.physical_name,
+        { props: { userId, conversationId: legacy.id } }
+      );
       await child.importLegacyMessages(this.messages.slice(-100));
-      this.sql`UPDATE conversations SET legacy_migrated = 1, updated_at = ${Date.now()} WHERE id = ${legacy.id}`;
+      this.sql`UPDATE conversations
+        SET legacy_migrated = 1, updated_at = ${Date.now()}
+        WHERE id = ${legacy.id}`;
     }
     return this.listConversations();
   }
 
   @callable()
   async listConversations() {
-    if (!this.#isAccountAgent() || !this.#accountUserId()) throw new Error("Not authenticated");
-    const rows = this.sql<{ id: string; title: string; created_at: number; updated_at: number }>`SELECT id, title, created_at, updated_at FROM conversations ORDER BY updated_at DESC LIMIT 100`;
-    return Array.from(rows).map((row) => ({ id: row.id, title: row.title, createdAt: row.created_at, updatedAt: row.updated_at }));
+    if (!this.#isAccountAgent() || !this.#accountUserId()) {
+      throw new Error("Not authenticated");
+    }
+    const rows = this.sql<{
+      id: string;
+      title: string;
+      created_at: number;
+      updated_at: number;
+    }>`SELECT id, title, created_at, updated_at
+      FROM conversations
+      ORDER BY updated_at DESC
+      LIMIT 100`;
+    return Array.from(rows).map((row) => ({
+      id: row.id,
+      title: row.title,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    }));
   }
 
   @callable()
   async createConversation(title = "New chat") {
-    if (!this.#isAccountAgent() || !this.#accountUserId()) throw new Error("Not authenticated");
+    if (!this.#isAccountAgent() || !this.#accountUserId()) {
+      throw new Error("Not authenticated");
+    }
     const row = await this.#createConversationRecord(title, true);
-    return { id: row.id, title: row.title, createdAt: row.created_at, updatedAt: row.updated_at };
+    return {
+      id: row.id,
+      title: row.title,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    };
   }
 
   async #createConversationRecord(title: string, migrated: boolean) {
@@ -226,18 +289,34 @@ export class ChatAgent extends AIChatAgent<Env, unknown, { userId?: string; conv
     const physicalName = crypto.randomUUID();
     const now = Date.now();
     const safeTitle = title.trim().slice(0, 80) || "New chat";
-    this.sql`INSERT INTO conversations (id, physical_name, title, created_at, updated_at, legacy_migrated) VALUES (${id}, ${physicalName}, ${safeTitle}, ${now}, ${now}, ${migrated ? 1 : 0})`;
+    this.sql`INSERT INTO conversations (
+      id, physical_name, title, created_at, updated_at, legacy_migrated
+    ) VALUES (
+      ${id}, ${physicalName}, ${safeTitle}, ${now}, ${now}, ${migrated ? 1 : 0}
+    )`;
     const userId = this.#accountUserId();
     if (!userId) throw new Error("Not authenticated");
-    await getAgentByName(this.env.ConversationAgent, physicalName, { props: { userId, conversationId: id } });
-    return { id, physical_name: physicalName, title: safeTitle, created_at: now, updated_at: now, legacy_migrated: migrated ? 1 : 0 };
+    await getAgentByName(this.env.ConversationAgent, physicalName, {
+      props: { userId, conversationId: id }
+    });
+    return {
+      id,
+      physical_name: physicalName,
+      title: safeTitle,
+      created_at: now,
+      updated_at: now,
+      legacy_migrated: migrated ? 1 : 0
+    };
   }
 
   @callable()
   async resolveConversationTarget(id: string) {
     if (!this.#isAccountAgent() || !this.#accountUserId()) return null;
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) return null;
-    const rows = this.sql<{ physical_name: string }>`SELECT physical_name FROM conversations WHERE id = ${id} LIMIT 1`;
+    const rows = this.sql<{ physical_name: string }>`SELECT physical_name
+      FROM conversations
+      WHERE id = ${id}
+      LIMIT 1`;
     return Array.from(rows)[0]?.physical_name ?? null;
   }
 
@@ -247,20 +326,37 @@ export class ChatAgent extends AIChatAgent<Env, unknown, { userId?: string; conv
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) return false;
     const title = text.trim().replace(/\s+/g, " ").slice(0, 64);
     if (!title) return false;
-    const current = this.sql<{ title: string }>`SELECT title FROM conversations WHERE id = ${id} LIMIT 1`;
+    const current = this.sql<{ title: string }>`SELECT title
+      FROM conversations
+      WHERE id = ${id}
+      LIMIT 1`;
     if (Array.from(current)[0]?.title !== "New chat") return false;
-    this.sql`UPDATE conversations SET title = ${title}, updated_at = ${Date.now()} WHERE id = ${id}`;
+    this.sql`UPDATE conversations
+      SET title = ${title}, updated_at = ${Date.now()}
+      WHERE id = ${id}`;
     return true;
   }
 
   @callable()
   async importLegacyMessages(messages: UIMessage[]) {
-    if (this.#isAccountAgent() || !this.#accountUserId() || !this.#conversationId) throw new Error("Not a conversation agent");
+    if (
+      this.#isAccountAgent() ||
+      !this.#accountUserId() ||
+      !this.#conversationId
+    ) {
+      throw new Error("Not a conversation agent");
+    }
     const imported = await this.ctx.storage.get<boolean>("zorqen:legacy-imported");
     if (imported) return false;
-    if (!Array.isArray(messages) || messages.length > 100) throw new Error("Invalid legacy conversation");
+    if (!Array.isArray(messages) || messages.length > 100) {
+      throw new Error("Invalid legacy conversation");
+    }
     if (this.messages.length === 0 && messages.length > 0) {
-      const safeMessages = messages.filter((message) => message && (message.role === "user" || message.role === "assistant"));
+      const safeMessages = messages.filter(
+        (message) =>
+          message &&
+          (message.role === "user" || message.role === "assistant")
+      );
       await this.persistMessages(safeMessages);
     }
     await this.ctx.storage.put("zorqen:legacy-imported", true);
@@ -518,8 +614,13 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
               // Explicit user requests may intentionally create identical
               // one-time reminders, so do not deduplicate delayed/date schedules.
               // Cron schedules retain the SDK's default idempotency behavior.
-              const scheduler = this.#isAccountAgent() ? this : await this.#accountAgent();
-              await scheduler.scheduleReminder(input instanceof Date ? input.toISOString() : input, safeDescription);
+              const scheduler = this.#isAccountAgent()
+                ? this
+                : await this.#accountAgent();
+              await scheduler.scheduleReminder(
+                input instanceof Date ? input.toISOString() : input,
+                safeDescription
+              );
               return `Reminder scheduled: "${safeDescription}" (${when.type})`;
             } catch (error) {
               return `Error scheduling task: ${error}`;
@@ -606,7 +707,9 @@ const defaultRouteDeps: RouteDeps = {
     return account.resolveConversationTarget(conversationId);
   },
   getConversationAgent: (env, physicalName, userId, conversationId) =>
-    getAgentByName(env.ConversationAgent, physicalName, { props: { userId, conversationId } }),
+    getAgentByName(env.ConversationAgent, physicalName, {
+      props: { userId, conversationId }
+    }),
   routeAgentRequest: (request, env, hooks) =>
     routeAgentRequest(request, env, hooks)
 };
