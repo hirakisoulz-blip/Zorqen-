@@ -555,7 +555,7 @@ test("a tampered signature is rejected", async () => {
   assert.ok(ask);
   assert.ok(ask.signature);
 
-    const firstCharacter = ask.signature[0] === "A" ? "B" : "A";
+  const firstCharacter = ask.signature[0] === "A" ? "B" : "A";
   const tampered = firstCharacter + ask.signature.slice(1);
   const answered = await answerApproval(request(), SECRET, {
     toolCallId: "call_tampered",
