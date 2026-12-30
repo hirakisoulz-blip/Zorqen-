@@ -40,7 +40,9 @@ import {
   SignOutIcon,
   AppWindowIcon,
   LightningIcon,
-  ClockCounterClockwiseIcon
+  ClockCounterClockwiseIcon,
+  GearIcon,
+  ArrowLeftIcon
 } from "@phosphor-icons/react";
 
 // ── Tabs ──────────────────────────────────────────────────────────────
@@ -714,11 +716,83 @@ function HistoryPanel() {
   );
 }
 
+// ── Settings ───────────────────────────────────────────────────────────
+
+function SettingsPanel({ onBack }: { onBack: () => void }) {
+  const sections = [
+    {
+      title: "Account",
+      description: "Your sign-in and profile are managed securely through your account provider.",
+      status: "Use the profile menu in the header to manage your account."
+    },
+    {
+      title: "Security",
+      description: "Account sign-in and security settings.",
+      status: "Security controls are managed by your sign-in provider."
+    },
+    {
+      title: "Execution permissions",
+      description: "Control how Zorqen handles actions that affect your connected apps.",
+      status: "Sensitive write actions remain protected. Permission controls will appear here when available."
+    },
+    {
+      title: "Notifications",
+      description: "Automation updates and important account notices.",
+      status: "Notification preferences are not available yet."
+    },
+    {
+      title: "Usage & credits",
+      description: "Keep track of AI messages, execution credits, connected apps and automations.",
+      status: "Usage tracking is not available yet."
+    },
+    {
+      title: "Pricing & plans",
+      description: "Review your plan and available limits.",
+      status: "Plan management is coming soon."
+    },
+    {
+      title: "Help & support",
+      description: "Find help or report a problem with Zorqen.",
+      status: "Support options are coming soon."
+    }
+  ];
+
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="max-w-3xl mx-auto px-5 py-6 space-y-5">
+        <div className="flex items-center gap-3">
+          <Button
+            variant="secondary"
+            shape="square"
+            aria-label="Back to Zorqen"
+            icon={<ArrowLeftIcon size={16} />}
+            onClick={onBack}
+          />
+          <div className="min-w-0">
+            <Text variant="heading3" as="h2">Settings</Text>
+            <Text size="sm" variant="secondary">Manage your Zorqen account and preferences.</Text>
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {sections.map((section) => (
+            <Surface key={section.title} className="rounded-xl ring ring-kumo-line p-4 flex flex-col gap-2">
+              <Text size="sm" bold as="h3">{section.title}</Text>
+              <Text size="sm" variant="secondary">{section.description}</Text>
+              <Text size="xs" variant="secondary">{section.status}</Text>
+            </Surface>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Main chat ─────────────────────────────────────────────────────────
 
 function Chat() {
   const [connected, setConnected] = useState(false);
   const [input, setInput] = useState("");
+  const [showSettings, setShowSettings] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     // A sign-in return trip lands on the Apps tab.
     const params = new URLSearchParams(window.location.search);
@@ -947,12 +1021,23 @@ function Chat() {
               }}
             />
             <UserButton />
+            <Button
+              variant="secondary"
+              shape="square"
+              aria-label="Settings"
+              icon={<GearIcon size={16} />}
+              onClick={() => setShowSettings(true)}
+            />
           </div>
         </div>
         <TopNavigation active={activeTab} onChange={setActiveTab} />
       </header>
 
       <main className="flex-1 min-h-0">
+        {showSettings ? (
+          <SettingsPanel onBack={() => setShowSettings(false)} />
+        ) : (
+          <>
         <section
           className={activeTab === "chat" ? "flex h-full flex-col" : "hidden"}
         >
@@ -1205,6 +1290,8 @@ function Chat() {
           <AutomationsPanel onOpenChat={() => setActiveTab("chat")} />
         )}
         {activeTab === "history" && <HistoryPanel />}
+          </>
+        )}
       </main>
     </div>
   );
