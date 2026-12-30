@@ -1045,27 +1045,27 @@ function Chat() {
 
   const { messages, sendMessage, addToolApprovalResponse, stop, status } =
     useAgentChat({
-    agent: conversationAgent,
-    experimental_throttle: 100,
-    onToolCall: async ({ toolCall, addToolOutput }) => {
-      if (toolCall.toolName === "getUserTimezone") {
-        const now = new Date();
-        const utcOffsetMinutes = -now.getTimezoneOffset();
-        addToolOutput({
-          toolCallId: toolCall.toolCallId,
-          output: {
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-            localTime: now.toLocaleTimeString(),
-            localDateTime: formatLocalDateTimeWithOffset(
-              now,
+      agent: conversationAgent,
+      experimental_throttle: 100,
+      onToolCall: async ({ toolCall, addToolOutput }) => {
+        if (toolCall.toolName === "getUserTimezone") {
+          const now = new Date();
+          const utcOffsetMinutes = -now.getTimezoneOffset();
+          addToolOutput({
+            toolCallId: toolCall.toolCallId,
+            output: {
+              timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+              localTime: now.toLocaleTimeString(),
+              localDateTime: formatLocalDateTimeWithOffset(
+                now,
+                utcOffsetMinutes
+              ),
               utcOffsetMinutes
-            ),
-            utcOffsetMinutes
-          }
-        });
+            }
+          });
+        }
       }
-    }
-  });
+    });
 
   const refreshConversations = useCallback(async () => {
     if (!accountConnected) return;
