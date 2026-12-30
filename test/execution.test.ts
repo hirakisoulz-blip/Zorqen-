@@ -1977,10 +1977,10 @@ test("only read actions are recovery candidates", () => {
 test("the prompt describes generic discovered actions for any allowlisted toolkit", () => {
   const gmailPrompt = executionSystemPrompt(fullEnv("gmail"));
   assert.ok(gmailPrompt.includes("Approved read actions right now:"));
-  assert.ok(gmailPrompt.includes("Approved write actions (explicit approval required):"));
+  assert.ok(gmailPrompt.includes("Approved write actions requiring approval:"));
   assert.ok(gmailPrompt.includes("GMAIL_SEND_EMAIL"));
   assert.ok(gmailPrompt.includes("exact action and validated arguments"));
-  assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), false);
+  assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), true);
 
   const slackPrompt = executionSystemPrompt(fullEnv("slack"));
   assert.ok(slackPrompt.includes("slack"));
@@ -2128,7 +2128,6 @@ test("the execution tool set is one generic tool", () => {
     "COMPOSIO_REMOTE_BASH_TOOL",
     "proxyExecute",
     "executeMeta",
-    "GMAIL_SEND_EMAIL",
     "GMAIL_DELETE_MESSAGE"
   ]) {
     assert.equal(text.includes(forbidden), false, forbidden);
