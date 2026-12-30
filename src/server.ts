@@ -279,7 +279,7 @@ export class ChatAgent extends AIChatAgent<Env> {
 
 ${getSchedulePrompt({ date: new Date() })}
 
-If the user asks to schedule a reminder, use the schedule tool. For a local clock time, first use getUserTimezone, then provide an ISO 8601 date-time with the user's explicit UTC offset. Never pass an ambiguous date-time without a timezone.${hasDiscovery ? `\n\n${DISCOVERY_SYSTEM_PROMPT}` : ""}${hasExecution ? `\n\n${executionSystemPrompt(this.env)}` : ""}`,
+If the user asks to schedule a reminder, use the schedule tool. For a local clock time, first use getUserTimezone, then provide an ISO 8601 date-time with the user's explicit UTC offset. Never pass an ambiguous date-time without a timezone. Cron expressions run in UTC. Do not silently treat a cron expression as the user's local timezone; only use cron for UTC schedules or when the user has accepted a fixed UTC offset. If the user wants a local recurring clock time, explain this limitation and ask whether a UTC schedule is acceptable.${hasDiscovery ? `\n\n${DISCOVERY_SYSTEM_PROMPT}` : ""}${hasExecution ? `\n\n${executionSystemPrompt(this.env)}` : ""}`,
       // Prune old tool calls and reasoning to save tokens on long conversations
       messages: pruneMessages({
         messages: await convertToModelMessages(this.messages),
