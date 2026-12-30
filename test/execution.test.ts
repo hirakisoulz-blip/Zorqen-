@@ -2000,7 +2000,9 @@ test(
       createClient: () => createFakeClient().client
     });
     assert.ok(
-      JSON.stringify(tools).includes("Approved read actions right now:")
+      JSON.stringify(tools).includes(
+        "No app action is approved to run right now."
+      )
     );
   }
 );
