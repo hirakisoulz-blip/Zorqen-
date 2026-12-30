@@ -18,8 +18,8 @@ import {
 } from "./composio";
 import { type DiscoveryRegistry } from "./discovery";
 import {
-  classifyDiscoveredTool,
-  discoveredToolMatchesToolkit
+  discoveredToolMatchesToolkit,
+  executionPermissionFor
 } from "./discovered-tool-policy";
 import {
   type ExecutionLimiter,
@@ -354,9 +354,11 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
             return false;
           }
           if (!discoveredToolMatchesToolkit(entry)) return false;
-          // Only a non-destructive write asks for approval. Reads run, and
-          // destructive or ambiguous actions are refused in `execute`.
-          if (classifyDiscoveredTool(entry) !== "write") return false;
+          // Only an allowed non-destructive write asks for approval. Approved
+          // reads run, and blocked actions are refused in `execute`.
+          if (executionPermissionFor(entry) !== "approval_required") {
+            return false;
+          }
           // Without the server signing secret no write may run. No approval
           // is offered; `execute` refuses the write before any app call.
           if (!signingConfigured || !approvalsBoundToUser) return false;
@@ -391,7 +393,10 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
           // input. A missing, reused, expired or changed approval runs
           // nothing. Validation happens before a Composio client or session
           // exists, so no provider call occurs before it.
-          if (discovered && classifyDiscoveredTool(discovered) === "write") {
+          if (
+            discovered &&
+            executionPermissionFor(discovered) === "approval_required"
+          ) {
             if (!signingConfigured || !approvalsBoundToUser) {
               return { ...WRITE_NOT_APPROVED };
             }

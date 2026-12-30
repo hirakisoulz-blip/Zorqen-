@@ -1,17 +1,31 @@
-// Generic risk classification for Composio-discovered actions.
-// This classifies risk only; it never grants execution permission. Provider
-// metadata is untrusted and ambiguous signals fail closed.
+// Generic risk classification and execution permission for discovered actions.
+// Provider metadata is untrusted and ambiguous signals fail closed.
 //
 // Risk comes from the provider action slug only. Composio descriptions are
 // written for an AI agent and regularly mention related actions, cautions and
 // field names (for example "label filtering" on GMAIL_FETCH_EMAILS or
 // "update-time" on GOOGLECALENDAR_EVENTS_LIST). Scanning that prose denied
 // real read actions. The slug is the stable action identity, so only its
-// words decide read/write/destructive. A description can never grant or widen
-// permission.
+// words decide read/write/destructive. A description can never grant, widen
+// or downgrade permission.
+//
+// Risk is not permission. Only an exact read action listed in the server
+// policy (`src/tool-policy.ts`) may run as a read. A read-looking slug from a
+// new or unlisted action is denied until the owner adds it to policy. Writes
+// need the separate signed, one-use approval flow. Destructive, ambiguous and
+// unknown actions are blocked.
 import type { DiscoveredTool } from "./discovery";
+import {
+  TOOL_POLICIES,
+  type ToolkitPolicy,
+  classifyTool,
+  isReadActionAnywhere
+} from "./tool-policy";
 
 export type DiscoveredToolKind = "read" | "write" | "destructive";
+
+/** What the server allows for one discovered action. */
+export type ExecutionPermission = "read" | "approval_required" | "blocked";
 
 const READ_VERBS = new Set([
   "get",
@@ -131,27 +145,42 @@ export function classifyDiscoveredTool(
 }
 
 /**
- * A slug-only hint used solely to decide whether a read-only recovery search
- * is safe.
+ * Decide whether one discovered action may run, and how.
+ *
+ * - Explicitly listed read actions on an enabled profile may run as reads.
+ * - Non-destructive writes need the exact approval flow.
+ * - Destructive actions, conflicting signals, unlisted read-looking actions,
+ *   ambiguous slugs and unknown actions are blocked.
+ *
+ * Descriptions are never read here either. Only the slug and the server
+ * policy decide. A policy read that the slug classifier sees as a write is a
+ * conflict and fails closed.
+ */
+export function executionPermissionFor(
+  tool: Pick<DiscoveredTool, "slug" | "toolkit" | "description">,
+  policies: readonly ToolkitPolicy[] = TOOL_POLICIES
+): ExecutionPermission {
+  const risk = classifyDiscoveredTool(tool);
+  const explicit = classifyTool(tool.toolkit, tool.slug, policies);
+  if (risk === "destructive" || explicit === "destructive") return "blocked";
+  if (explicit === "read") return risk === "write" ? "blocked" : "read";
+  if (explicit === "write") {
+    return risk === "read" ? "blocked" : "approval_required";
+  }
+  // Unlisted read-looking slugs are not trusted. Unlisted writes still need
+  // the exact approval flow. Everything else fails closed.
+  if (risk === "write") return "approval_required";
+  return "blocked";
+}
+
+/**
+ * Recovery may search only for an exact read action approved by policy.
+ *
+ * This is a provider-call gate, not a permission grant. The full policy gate
+ * still runs after recovery.
  */
 export function isReadCandidateSlug(slug: unknown): boolean {
-  if (
-    typeof slug !== "string" ||
-    !/^[A-Za-z][A-Za-z0-9_-]{0,127}$/.test(slug)
-  ) {
-    return false;
-  }
-  const normalized = slug.toUpperCase();
-  // Meta-router and local tools are never app actions, even during recovery.
-  if (normalized.startsWith("COMPOSIO_") || normalized.startsWith("LOCAL_")) {
-    return false;
-  }
-  const parts = words(slug.replace(/[-_]+/g, " "));
-  if (
-    parts.some((word) => DESTRUCTIVE_VERBS.has(word) || WRITE_VERBS.has(word))
-  )
-    return false;
-  return parts.some((word) => READ_VERBS.has(word));
+  return isReadActionAnywhere(slug);
 }
 
 /**

@@ -346,12 +346,13 @@ function depsFor(
 
 // ── Policy registry ───────────────────────────────────────────────────
 
-test("the Gmail profile approves four read actions and marks the draft write separately", () => {
+test("the Gmail profile approves its exact reads and marks the draft write separately", () => {
   assert.deepEqual(executableToolSlugs("gmail").sort(), [
     "GMAIL_FETCH_EMAILS",
     "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
     "GMAIL_GET_PROFILE",
-    "GMAIL_LIST_LABELS"
+    "GMAIL_LIST_LABELS",
+    "GMAIL_LIST_THREADS"
   ]);
   assert.equal(classifyTool("gmail", "GMAIL_FETCH_EMAILS"), "read");
   assert.equal(classifyTool("gmail", "GMAIL_SEND_EMAIL"), "write");
@@ -741,7 +742,7 @@ test("meta-tools and local tools never reach the provider", async () => {
   assert.equal(calls.create.length, 0);
 });
 
-test("a newly allowlisted app runs a discovered read without a per-app policy profile", async () => {
+test("a newly allowlisted read-looking action is refused until policy approves it", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [SLACK_TOOL],
     accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_slack", toolkit: "slack" }]
@@ -751,19 +752,23 @@ test("a newly allowlisted app runs a discovered read without a per-app policy pr
     discovered("SLACK_FETCH_MESSAGES", "slack", SLACK_TOOL.inputSchema)
   ]);
 
-  const result = await runAppTool(
-    depsFor(
-      client,
-      registry,
-      new ExecutionLimiter(),
-      "gmail,googlecalendar,slack"
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(
+        depsFor(
+          client,
+          registry,
+          new ExecutionLimiter(),
+          "gmail,googlecalendar,slack"
+        ),
+        "SLACK_FETCH_MESSAGES",
+        { channel: "general" }
+      )
     ),
-    "SLACK_FETCH_MESSAGES",
-    { channel: "general" }
+    "not_allowed_action"
   );
-  assert.equal(result.toolkit, "slack");
-  assert.equal(calls.execute.length, 1);
-  assert.equal(calls.execute[0]?.toolSlug, "SLACK_FETCH_MESSAGES");
+  assert.equal(calls.create.length, 0);
+  assert.equal(calls.execute.length, 0);
 });
 
 test("a tool cannot run under the wrong toolkit", async () => {
@@ -787,7 +792,7 @@ test("a tool cannot run under the wrong toolkit", async () => {
   assert.equal(calls.execute.length, 0);
 });
 
-test("Drive reads use the same generic execution engine", async () => {
+test("a newly discovered read-looking Drive slug is not trusted automatically", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRIVE_TOOL],
     accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_drive", toolkit: "googledrive" }]
@@ -797,14 +802,38 @@ test("Drive reads use the same generic execution engine", async () => {
     discovered("GOOGLEDRIVE_LIST_FILES", "googledrive", DRIVE_TOOL.inputSchema)
   ]);
 
-  const result = await runAppTool(
-    depsFor(client, registry, new ExecutionLimiter(), "googledrive"),
-    "GOOGLEDRIVE_LIST_FILES",
-    { query: "quarterly report" }
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(
+        depsFor(client, registry, new ExecutionLimiter(), "googledrive"),
+        "GOOGLEDRIVE_LIST_FILES",
+        { query: "quarterly report" }
+      )
+    ),
+    "not_allowed_action"
   );
-  assert.equal(result.toolkit, "googledrive");
+  assert.equal(calls.create.length, 0);
+  assert.equal(calls.execute.length, 0);
+});
+
+test("GMAIL_LIST_THREADS runs as an explicitly approved Gmail read", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [THREAD_TOOL],
+    accounts: [ACCOUNT]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([
+    discovered("GMAIL_LIST_THREADS", "gmail", THREAD_TOOL.inputSchema)
+  ]);
+
+  const result = await runAppTool(
+    depsFor(client, registry),
+    "GMAIL_LIST_THREADS",
+    { thread_id: "thread_1" }
+  );
+  assert.equal(result.toolkit, "gmail");
   assert.equal(calls.execute.length, 1);
-  assert.equal(calls.execute[0]?.toolSlug, "GOOGLEDRIVE_LIST_FILES");
+  assert.equal(calls.execute[0]?.toolSlug, "GMAIL_LIST_THREADS");
 });
 
 test("Gmail reads with catalogue descriptions that mention labels run through the generic engine", async () => {

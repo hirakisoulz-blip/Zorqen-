@@ -17,27 +17,27 @@ import { ExecutionLimiter, runAppTool } from "../src/execution.ts";
 import { createFakeClient, type FakeSearchTool } from "./fake-composio.ts";
 
 const TOOL: FakeSearchTool = {
-  slug: "SLACK_FETCH_MESSAGES",
-  toolkit: "slack",
-  description: "Read messages from a Slack channel.",
+  slug: "GMAIL_FETCH_EMAILS",
+  toolkit: "gmail",
+  description: "Search emails in the mailbox.",
   inputSchema: {
     type: "object",
-    properties: { channel: { type: "string" } },
-    required: ["channel"],
+    properties: { query: { type: "string" } },
+    required: ["query"],
     additionalProperties: false
   }
 };
 
 const ENV = {
   COMPOSIO_API_KEY: "ak_test_key",
-  COMPOSIO_TOOLKITS: "slack"
+  COMPOSIO_TOOLKITS: "gmail"
 } as unknown as Env;
 
 function discoveredTool(): DiscoveredTool {
   return {
     slug: TOOL.slug,
     toolkit: TOOL.toolkit,
-    description: TOOL.description ?? "Slack test action",
+    description: TOOL.description ?? "Gmail test action",
     inputSchema: TOOL.inputSchema,
     knownPitfalls: [],
     schemaAvailable: true
@@ -75,9 +75,9 @@ test("two Clerk users receive distinct Composio identities and execute in their 
     searchTools: [TOOL],
     accounts: [
       {
-        id: "ca_alpha_slack",
+        id: "ca_alpha_gmail",
         userId: composioUserId(userA),
-        toolkit: "slack",
+        toolkit: "gmail",
         status: "ACTIVE"
       }
     ]
@@ -86,9 +86,9 @@ test("two Clerk users receive distinct Composio identities and execute in their 
     searchTools: [TOOL],
     accounts: [
       {
-        id: "ca_beta_slack",
+        id: "ca_beta_gmail",
         userId: composioUserId(userB),
-        toolkit: "slack",
+        toolkit: "gmail",
         status: "ACTIVE"
       }
     ]
@@ -99,10 +99,10 @@ test("two Clerk users receive distinct Composio identities and execute in their 
   registryB.remember([discoveredTool()]);
 
   await runAppTool(dependencies(userA, clientA.client, registryA), TOOL.slug, {
-    channel: "general"
+    query: "inbox"
   });
   await runAppTool(dependencies(userB, clientB.client, registryB), TOOL.slug, {
-    channel: "general"
+    query: "inbox"
   });
 
   assert.equal(clientA.calls.create.length, 1);
@@ -115,8 +115,8 @@ test("two Clerk users receive distinct Composio identities and execute in their 
   );
   assert.equal(clientA.calls.execute.length, 1);
   assert.equal(clientB.calls.execute.length, 1);
-  assert.deepEqual(clientA.calls.create[0]?.config.toolkits, ["slack"]);
-  assert.deepEqual(clientB.calls.create[0]?.config.toolkits, ["slack"]);
+  assert.deepEqual(clientA.calls.create[0]?.config.toolkits, ["gmail"]);
+  assert.deepEqual(clientB.calls.create[0]?.config.toolkits, ["gmail"]);
 });
 
 test("a user cannot execute using another Clerk user's connected account", async () => {
@@ -126,9 +126,9 @@ test("a user cannot execute using another Clerk user's connected account", async
     searchTools: [TOOL],
     accounts: [
       {
-        id: "ca_beta_slack",
+        id: "ca_beta_gmail",
         userId: composioUserId(userB),
-        toolkit: "slack",
+        toolkit: "gmail",
         status: "ACTIVE"
       }
     ]
@@ -138,7 +138,7 @@ test("a user cannot execute using another Clerk user's connected account", async
 
   const code = await errorCode(() =>
     runAppTool(dependencies(userA, clientA.client, registryA), TOOL.slug, {
-      channel: "general"
+      query: "inbox"
     })
   );
 
@@ -154,9 +154,9 @@ test("a registry owned by another Clerk user blocks execution before Composio is
     searchTools: [TOOL],
     accounts: [
       {
-        id: "ca_alpha_slack",
+        id: "ca_alpha_gmail",
         userId: composioUserId(userA),
-        toolkit: "slack",
+        toolkit: "gmail",
         status: "ACTIVE"
       }
     ]
@@ -166,7 +166,7 @@ test("a registry owned by another Clerk user blocks execution before Composio is
 
   const code = await errorCode(() =>
     runAppTool(dependencies(userA, client.client, registryB), TOOL.slug, {
-      channel: "general"
+      query: "inbox"
     })
   );
 

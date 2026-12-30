@@ -9,6 +9,7 @@ import { ComposioSetupError } from "../src/composio.ts";
 import {
   DiscoveryRegistry,
   MAX_QUERY_LENGTH,
+  MAX_REGISTRY_ENTRIES,
   MAX_SEARCH_TOOLS,
   getAppToolSchemas,
   isSafeToolSlug,
@@ -738,6 +739,25 @@ test("search results and schemas are capped", async () => {
     result.tools.every((tool) => tool.description.length <= 300),
     true
   );
+});
+
+test("the discovery registry never keeps more than its configured cap", () => {
+  const registry = new DiscoveryRegistry("user_one");
+  const total = MAX_REGISTRY_ENTRIES + 5;
+  for (let index = 0; index < total; index += 1) {
+    registry.remember([
+      {
+        slug: `GMAIL_CAP_${index}`,
+        toolkit: "gmail",
+        description: "a test tool",
+        knownPitfalls: [],
+        schemaAvailable: false
+      }
+    ]);
+  }
+  assert.equal(registry.size, MAX_REGISTRY_ENTRIES);
+  assert.equal(registry.get("GMAIL_CAP_0"), undefined);
+  assert.ok(registry.get(`GMAIL_CAP_${total - 1}`));
 });
 
 test("a search that returns exactly the cap is not marked as truncated", async () => {

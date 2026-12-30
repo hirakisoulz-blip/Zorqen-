@@ -40,6 +40,13 @@ const SLACK_ACCOUNT: FakeAccount = {
   status: "ACTIVE"
 };
 
+const GMAIL_ACCOUNT: FakeAccount = {
+  id: "ca_gmail",
+  userId: "zorqen_user_one",
+  toolkit: "gmail",
+  status: "ACTIVE"
+};
+
 const SLACK_SEND: FakeSearchTool = {
   slug: "SLACK_SEND_MESSAGE",
   toolkit: "slack",
@@ -71,14 +78,14 @@ const SLACK_UPDATE: FakeSearchTool = {
   }
 };
 
-const SLACK_READ: FakeSearchTool = {
-  slug: "SLACK_FETCH_MESSAGES",
-  toolkit: "slack",
-  description: "Read messages from a channel.",
+const GMAIL_READ: FakeSearchTool = {
+  slug: "GMAIL_FETCH_EMAILS",
+  toolkit: "gmail",
+  description: "Search emails in the mailbox.",
   inputSchema: {
     type: "object",
-    properties: { channel: { type: "string" } },
-    required: ["channel"],
+    properties: { query: { type: "string" } },
+    required: ["query"],
     additionalProperties: false
   }
 };
@@ -130,7 +137,7 @@ function harness(
   options: { now?: () => number } = {}
 ) {
   const { client, calls } = createFakeClient({
-    accounts: [SLACK_ACCOUNT],
+    accounts: [SLACK_ACCOUNT, GMAIL_ACCOUNT],
     executeResult: { data: { ok: true } }
   });
   const registry = new DiscoveryRegistry("user_one");
@@ -138,7 +145,7 @@ function harness(
   const tools = createExecutionTools({
     env: {
       COMPOSIO_API_KEY: "ak_test_key",
-      COMPOSIO_TOOLKITS: "slack"
+      COMPOSIO_TOOLKITS: "slack,gmail"
     } as unknown as Env,
     clerkUserId: "user_one",
     registry,
@@ -635,13 +642,13 @@ test("concurrent approvals cannot exchange or reuse each other", async () => {
 });
 
 test("a read action follows the read policy without approval", async () => {
-  const { tools, calls, events } = harness([SLACK_READ]);
+  const { tools, calls, events } = harness([GMAIL_READ]);
   const result = streamText({
-    model: actionModel("call_read", "SLACK_FETCH_MESSAGES", {
-      channel: "C1"
+    model: actionModel("call_read", "GMAIL_FETCH_EMAILS", {
+      query: "inbox"
     }),
     tools,
-    messages: [{ role: "user", content: "Read the channel." }]
+    messages: [{ role: "user", content: "Read the inbox." }]
   });
   await result.consumeStream();
   const content = await result.content;
@@ -651,7 +658,7 @@ test("a read action follows the read policy without approval", async () => {
     false
   );
   assert.equal(calls.execute.length, 1);
-  assert.equal(calls.execute[0]?.toolSlug, "SLACK_FETCH_MESSAGES");
+  assert.equal(calls.execute[0]?.toolSlug, "GMAIL_FETCH_EMAILS");
   assert.deepEqual(events, [
     { name: "needsApproval", toolCallId: "call_read" },
     { name: "execute", toolCallId: "call_read" }

@@ -151,10 +151,12 @@ signed-in user, and only that user's own account activates.
 ### App actions
 
 The chat has one generic execution tool, `runAppTool`. It runs only a
-discovered action for an owner-allowlisted toolkit. Risk is classified from
-the action slug: safe reads run, non-destructive writes need exact user
-approval, and destructive, ambiguous or unknown actions are refused. The core,
-the tool and the wording are shared by every app.
+discovered action for an owner-allowlisted toolkit. Read access is an explicit
+server allowlist: only the exact read slugs listed in `src/tool-policy.ts` run
+without approval. A read-looking slug that is not listed is refused.
+Non-destructive writes need exact user approval, and destructive, ambiguous or
+unknown actions are refused. The core, the tool and the wording are shared by
+every app.
 
 For chat, Composio session IDs are stored in the user's Durable Object storage
 and resumed across turns. Discovery sessions and execution sessions use
@@ -162,10 +164,10 @@ separate, scope-specific keys: an execution session is limited to its exact
 toolkit and action, so reusing a session never widens its permissions. A new
 session is created only when that exact scope has no stored session yet.
 
-- **Gmail**: reads such as search emails, read one message, read the profile
-  and list labels run normally. Writes such as create a draft or send an
-  email need exact approval each time. Deletion and other destructive actions
-  are refused.
+- **Gmail**: the exact approved reads are search emails, read one message, read
+  the profile, list labels and list threads. Writes such as create a draft or
+  send an email need exact approval each time. Deletion and other destructive
+  actions are refused.
 - **Google Calendar**: reads such as list calendars, list events, read one
   event and read the connected account run normally. Creating or editing an
   event needs exact approval each time. Deleting, clearing or removing
@@ -191,15 +193,17 @@ Each call is checked before it runs:
   names its profile allows;
 - the user must have an active connection for that app.
 
-`src/discovered-tool-policy.ts` classifies every discovered action from its
-slug as `read`, `write`, `destructive` or `null` (ambiguous or unknown).
-Reads run normally. Non-destructive writes require explicit, signed, one-use
-approval for the exact action and validated arguments. Destructive, ambiguous
-and unknown actions are always refused. Tool descriptions are untrusted prose
-and never grant or change a risk level. `src/tool-policy.ts` keeps optional
-app-specific result projectors. To add a new app, add its toolkit to
-`COMPOSIO_TOOLKITS`; add a projector and tests only when the generic result
-sanitizer cannot keep the useful shape.
+`src/discovered-tool-policy.ts` classifies an action's risk from its slug as
+`read`, `write`, `destructive` or `null` (ambiguous or unknown), then asks
+`src/tool-policy.ts` for permission. Only an exact slug listed as `read` on an
+enabled profile may run as a read. Non-destructive writes require explicit,
+signed, one-use approval for the exact action and validated arguments.
+Destructive, ambiguous, unlisted read-looking and unknown actions are always
+refused. Tool descriptions are untrusted prose and never grant, widen or
+change a risk level. `src/tool-policy.ts` also keeps optional app-specific
+result projectors. To add a new app read, add its exact slug to the profile,
+then add its toolkit to `COMPOSIO_TOOLKITS`; add a projector and tests only
+when the generic result sanitizer cannot keep the useful shape.
 
 **Result projection.** Provider output is untrusted and often carries more
 than a chat needs. Before any data reaches the model, the toolkit's projector
@@ -505,12 +509,12 @@ MIT
 
 ### GitHub (Stage 3F — read-only)
 
-GitHub reads include the authenticated user's repositories, repository
-metadata, issues, pull requests, commits, branches and a repository tree.
-Reads run normally. Non-destructive writes such as creating an issue, comment
-or pull request need exact approval each time. Merging, closing and deleting
-are refused. Unknown actions are refused. Repository file contents are not
-exposed by the tree read.
+GitHub's exact approved reads are the authenticated user's repositories,
+repository metadata, issues, pull requests, commits, branches and a repository
+tree. These reads run normally. Non-destructive writes such as creating an
+issue, comment or pull request need exact approval each time. Merging, closing
+and deleting are refused. Unknown actions are refused. Repository file contents
+are not exposed by the tree read.
 
 GitHub results pass through `src/github-projection.ts` before reaching the
 model. It keeps bounded display fields and drops provider metadata, email

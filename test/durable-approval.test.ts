@@ -50,6 +50,18 @@ const ACCOUNTS: FakeAccount[] = [
     userId: `zorqen_${OTHER_USER}`,
     toolkit: "slack",
     status: "ACTIVE"
+  },
+  {
+    id: "ca_one_gmail",
+    userId: `zorqen_${USER}`,
+    toolkit: "gmail",
+    status: "ACTIVE"
+  },
+  {
+    id: "ca_two_gmail",
+    userId: `zorqen_${OTHER_USER}`,
+    toolkit: "gmail",
+    status: "ACTIVE"
   }
 ];
 
@@ -84,14 +96,14 @@ const SLACK_UPDATE: FakeSearchTool = {
   }
 };
 
-const SLACK_READ: FakeSearchTool = {
-  slug: "SLACK_FETCH_MESSAGES",
-  toolkit: "slack",
-  description: "Read messages from a channel.",
+const GMAIL_READ: FakeSearchTool = {
+  slug: "GMAIL_FETCH_EMAILS",
+  toolkit: "gmail",
+  description: "Search emails in the mailbox.",
   inputSchema: {
     type: "object",
-    properties: { channel: { type: "string" } },
-    required: ["channel"],
+    properties: { query: { type: "string" } },
+    required: ["query"],
     additionalProperties: false
   }
 };
@@ -117,7 +129,7 @@ function discovered(tool: FakeSearchTool): DiscoveredTool {
   };
 }
 
-const TOOLS = [SLACK_SEND, SLACK_UPDATE, SLACK_READ].map(discovered);
+const TOOLS = [SLACK_SEND, SLACK_UPDATE, GMAIL_READ].map(discovered);
 
 // ── One chat request ─────────────────────────────────────────────────
 
@@ -141,7 +153,7 @@ function chatRequest(options: ChatRequestOptions): ToolSet {
   const tools = createExecutionTools({
     env: {
       COMPOSIO_API_KEY: "ak_test_key",
-      COMPOSIO_TOOLKITS: "slack"
+      COMPOSIO_TOOLKITS: "slack,gmail"
     } as unknown as Env,
     clerkUserId: userId,
     registry,
@@ -424,13 +436,13 @@ test("a missing signing secret blocks writes and keeps reads working", async () 
 
   // A read follows the read policy without a secret.
   const read = streamText({
-    model: actionModel("call_read", "SLACK_FETCH_MESSAGES", { channel: "C1" }),
+    model: actionModel("call_read", "GMAIL_FETCH_EMAILS", { query: "inbox" }),
     tools: request({ secret: "" }),
     messages: [{ role: "user", content: "Read it." }]
   });
   await read.consumeStream();
   assert.equal(calls.execute.length, 1);
-  assert.equal(calls.execute[0]?.toolSlug, "SLACK_FETCH_MESSAGES");
+  assert.equal(calls.execute[0]?.toolSlug, "GMAIL_FETCH_EMAILS");
 });
 
 test("missing, empty, whitespace-only and short secrets block writes and keep reads", async () => {
@@ -475,15 +487,15 @@ test("missing, empty, whitespace-only and short secrets block writes and keep re
 
     // A safe read follows the read policy with the same weak secret.
     const read = streamText({
-      model: actionModel(`read_${label}`, "SLACK_FETCH_MESSAGES", {
-        channel: "C1"
+      model: actionModel(`read_${label}`, "GMAIL_FETCH_EMAILS", {
+        query: "inbox"
       }),
       tools,
       messages: [{ role: "user", content: "Read it." }]
     });
     await read.consumeStream();
     assert.equal(calls.execute.length, 1, `${label}: safe reads still run`);
-    assert.equal(calls.execute[0]?.toolSlug, "SLACK_FETCH_MESSAGES");
+    assert.equal(calls.execute[0]?.toolSlug, "GMAIL_FETCH_EMAILS");
   }
 });
 

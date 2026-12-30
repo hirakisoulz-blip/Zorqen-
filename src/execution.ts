@@ -48,8 +48,8 @@ import {
   recoverDiscoveredTool
 } from "./discovery";
 import {
-  classifyDiscoveredTool,
   discoveredToolMatchesToolkit,
+  executionPermissionFor,
   isReadCandidateSlug
 } from "./discovered-tool-policy";
 import { projectToolResult } from "./tool-policy";
@@ -617,12 +617,13 @@ export async function runAppTool(
     throw notAllowed();
   }
 
-  // 5. Classify the discovered action without a per-app execution catalogue.
-  //    Reads can run; non-destructive writes require this exact call's approval;
-  //    destructive and ambiguous actions always fail closed.
-  const toolKind = classifyDiscoveredTool(entry);
-  if (!toolKind || toolKind === "destructive") throw notAllowed();
-  if (toolKind === "write" && !approvedWrite) throw notAllowed();
+  // 5. Apply the server policy. Only an explicitly approved read action may
+  //    run as a read; non-destructive writes require this exact call's signed
+  //    approval; destructive, ambiguous, unlisted read-looking and unknown
+  //    actions fail closed. Descriptions are never trusted for permission.
+  const permission = executionPermissionFor(entry);
+  if (permission === "blocked") throw notAllowed();
+  if (permission === "approval_required" && !approvedWrite) throw notAllowed();
   // The provider session is narrowed to this one exact action, not the full
   // toolkit allowlist. A write session cannot expose sibling actions.
   const allowedTools = [toolSlug];
@@ -648,7 +649,7 @@ export async function runAppTool(
     !entry.inputSchema ||
     entry.toolkit !== toolkit ||
     entry.slug !== toolSlug ||
-    classifyDiscoveredTool(entry) !== toolKind
+    executionPermissionFor(entry) !== permission
   ) {
     throw new ComposioSetupError(
       "schema_unavailable",
@@ -690,7 +691,7 @@ export async function runAppTool(
         tools: { [toolkit]: { enable: allowedTools } },
         // Read sessions disable write hints. A write session is possible only
         // after the AI SDK approval gate and exposes this exact action alone.
-        blockWriteHints: toolKind === "read"
+        blockWriteHints: permission === "read"
       },
       deps.sessionStore
     );

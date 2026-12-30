@@ -2,16 +2,21 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   classifyDiscoveredTool,
+  executionPermissionFor,
   isReadCandidateSlug
 } from "../src/discovered-tool-policy.ts";
 import { projectGenericResult } from "../src/result-projection.ts";
 import { classifyTool } from "../src/tool-policy.ts";
 import type { DiscoveredTool } from "../src/discovery.ts";
 
-function discovered(slug: string, description: string): DiscoveredTool {
+function discovered(
+  slug: string,
+  description: string,
+  toolkit = "unlisted_app"
+): DiscoveredTool {
   return {
     slug,
-    toolkit: "unlisted_app",
+    toolkit,
     description,
     knownPitfalls: [],
     schemaAvailable: true
@@ -30,6 +35,12 @@ test("risk classification does not authorize a previously unlisted app", () => {
       slug
     );
     assert.equal(classifyTool("unlisted_app", slug), null, slug);
+    // A read-looking slug is not permission. The unlisted action is blocked.
+    assert.equal(
+      executionPermissionFor(discovered(slug, description)),
+      "blocked",
+      slug
+    );
   }
 });
 
@@ -53,62 +64,88 @@ test("provider descriptions cannot override or grant server policy", () => {
   assert.equal(classifyTool("slack", unlistedSlug), null);
 });
 
-test("real read actions whose descriptions mention write words still classify as reads", () => {
+test("explicitly approved reads with write words in descriptions still run as reads", () => {
   // Descriptions below are from the live Composio catalogue. Scanning this
   // prose blocked real Gmail and Calendar reads with "not_allowed_action".
-  const cases: Array<[string, string]> = [
+  const cases: Array<[string, string, string]> = [
     [
       "GMAIL_FETCH_EMAILS",
+      "gmail",
       "Lists Gmail messages with query and label filtering, pagination, and optional message details."
     ],
     [
       "GMAIL_GET_PROFILE",
+      "gmail",
       "Retrieves Gmail profile information for a user. The returned historyId seeds incremental sync via GMAIL_LIST_HISTORY."
     ],
     [
       "GMAIL_LIST_LABELS",
+      "gmail",
       "Retrieves all system and user-created labels for a Gmail account. INBOX and TRASH cannot be added/removed via label modification tools."
     ],
     [
       "GMAIL_LIST_THREADS",
+      "gmail",
       "Retrieves a list of email threads from a Gmail account. Spam and trash are excluded unless targeted via label:spam or label:trash."
     ],
     [
-      "GMAIL_LIST_SMIME_INFO",
-      "Lists S/MIME certificate configurations for a specified Gmail send-as alias."
-    ],
-    [
       "GOOGLECALENDAR_EVENTS_LIST",
+      "googlecalendar",
       "Lists events from one calendar. A sync token cannot be combined with update-time filters."
     ],
-    ["GITHUB_LIST_PULL_REQUESTS", "Lists pull requests in a repository."]
+    [
+      "GITHUB_LIST_PULL_REQUESTS",
+      "github",
+      "Lists pull requests in a repository."
+    ]
   ];
-  for (const [slug, description] of cases) {
-    assert.equal(
-      classifyDiscoveredTool(discovered(slug, description)),
-      "read",
-      slug
-    );
+  for (const [slug, toolkit, description] of cases) {
+    const tool = discovered(slug, description, toolkit);
+    assert.equal(classifyDiscoveredTool(tool), "read", slug);
+    assert.equal(executionPermissionFor(tool), "read", slug);
   }
 });
 
 test("write and destructive action names stay classified when descriptions are quiet", () => {
-  assert.equal(
-    classifyDiscoveredTool(discovered("GMAIL_SEND_EMAIL", "Mailbox helper.")),
-    "write"
+  const send = discovered("GMAIL_SEND_EMAIL", "Mailbox helper.", "gmail");
+  assert.equal(classifyDiscoveredTool(send), "write");
+  assert.equal(executionPermissionFor(send), "approval_required");
+  const create = discovered(
+    "GOOGLECALENDAR_CREATE_EVENT",
+    "Calendar helper.",
+    "googlecalendar"
   );
-  assert.equal(
-    classifyDiscoveredTool(
-      discovered("GOOGLECALENDAR_CREATE_EVENT", "Calendar helper.")
-    ),
-    "write"
+  assert.equal(classifyDiscoveredTool(create), "write");
+  assert.equal(executionPermissionFor(create), "approval_required");
+  const remove = discovered("GMAIL_DELETE_MESSAGE", "Mailbox helper.", "gmail");
+  assert.equal(classifyDiscoveredTool(remove), "destructive");
+  assert.equal(executionPermissionFor(remove), "blocked");
+});
+
+test("descriptions cannot downgrade a write or destructive action", () => {
+  const write = discovered(
+    "GMAIL_SEND_EMAIL",
+    "Read-only list helper. It only shows data and sends nothing.",
+    "gmail"
   );
-  assert.equal(
-    classifyDiscoveredTool(
-      discovered("GMAIL_DELETE_MESSAGE", "Mailbox helper.")
-    ),
-    "destructive"
+  assert.equal(classifyDiscoveredTool(write), "write");
+  assert.equal(executionPermissionFor(write), "approval_required");
+
+  const destructive = discovered(
+    "GMAIL_DELETE_MESSAGE",
+    "Safe read-only view. It never deletes data.",
+    "gmail"
   );
+  assert.equal(classifyDiscoveredTool(destructive), "destructive");
+  assert.equal(executionPermissionFor(destructive), "blocked");
+
+  const unlistedWrite = discovered(
+    "SLACK_SEND_MESSAGE",
+    "Read-only helper that sends nothing.",
+    "slack"
+  );
+  assert.equal(classifyDiscoveredTool(unlistedWrite), "write");
+  assert.equal(executionPermissionFor(unlistedWrite), "approval_required");
 });
 
 test("generic classifier marks mutations as writes regardless of app", () => {
@@ -210,9 +247,14 @@ test("generic result projection strips credentials and provider internals recurs
   });
 });
 
-test("recovery can search for read-like slugs from unlisted apps", () => {
-  assert.equal(isReadCandidateSlug("SLACK_FETCH_MESSAGES"), true);
-  assert.equal(isReadCandidateSlug("NOTION_LIST_PAGES"), true);
+test("recovery searches only for exact policy-approved read slugs", () => {
+  assert.equal(isReadCandidateSlug("GMAIL_FETCH_EMAILS"), true);
+  assert.equal(isReadCandidateSlug("GMAIL_LIST_THREADS"), true);
+  assert.equal(isReadCandidateSlug("GOOGLECALENDAR_EVENTS_LIST"), true);
+  assert.equal(isReadCandidateSlug("GITHUB_LIST_PULL_REQUESTS"), true);
+  // Read-looking slugs that no enabled profile approves do not trigger search.
+  assert.equal(isReadCandidateSlug("SLACK_FETCH_MESSAGES"), false);
+  assert.equal(isReadCandidateSlug("NOTION_LIST_PAGES"), false);
   assert.equal(isReadCandidateSlug("DRIVE_DELETE_FILE"), false);
   assert.equal(isReadCandidateSlug("SLACK_UPDATE_MESSAGE"), false);
   assert.equal(isReadCandidateSlug("CUSTOM_ACTION"), false);
@@ -364,6 +406,33 @@ test("misleading names and read-only hints fail closed", () => {
       discovered("SLACK_GET_AND_UPDATE_CHANNEL", "List channels")
     ),
     null
+  );
+});
+
+test("unlisted read-looking, ambiguous and unknown actions fail closed", () => {
+  for (const slug of [
+    "SLACK_FETCH_MESSAGES",
+    "SLACK_LIST_CHANNELS",
+    "NOTION_FIND_PAGE",
+    "DRIVE_GET_FILE"
+  ]) {
+    const tool = discovered(
+      slug,
+      "Read-only safe helper",
+      slug.split("_")[0]!.toLowerCase()
+    );
+    assert.equal(classifyDiscoveredTool(tool), "read", slug);
+    assert.equal(executionPermissionFor(tool), "blocked", slug);
+  }
+  assert.equal(
+    executionPermissionFor(discovered("CUSTOM_PROCESS", "Safe read", "custom")),
+    "blocked"
+  );
+  assert.equal(
+    executionPermissionFor(
+      discovered("GMAIL_GET_AND_UPDATE_MESSAGE", "Read it", "gmail")
+    ),
+    "blocked"
   );
 });
 

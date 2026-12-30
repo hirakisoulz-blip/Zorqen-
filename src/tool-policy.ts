@@ -1,19 +1,21 @@
-// Server-controlled tool policy for Zorqen execution (Stage 3C, Stage 3E).
+// Server-controlled app action policy for Zorqen execution.
 //
-// One policy profile per app toolkit. The profile says which actions exist and
-// how risky each one is. It is the only place that grants execution permission:
-// discovery finds tools, but discovery never grants permission to run them.
+// One policy profile per app toolkit. The profile says which read actions are
+// explicitly approved, and which other actions are known writes or
+// destructive actions. It grants read execution permission: discovery finds
+// tools, but discovery never grants permission to run them.
 //
 // Rules for this module:
 // - The table is a constant in code. It is not read from the environment, the
 //   browser, the model or provider data.
-// - Every action is classified as `read`, `write` or `destructive`. An action
-//   that is not listed is unknown and is refused.
-// - Read actions run normally. The single Gmail draft action is the only
-//   write exception and must pass the chat's explicit approval gate.
-// - All other write and destructive actions remain blocked.
-// - Adding an app means adding a profile here and its tests. The execution
-//   core does not change.
+// - Only an action listed here as `read` on an enabled profile may run as a
+//   read. A read-looking slug that is not listed is not trusted.
+// - Non-destructive writes require the exact per-call, signed, one-use
+//   approval flow. A write listed here as `write` is still gated by it.
+// - Destructive actions have no enabled path. They stay blocked.
+// - Unlisted, ambiguous or unknown actions are refused.
+// - Adding a new app read means adding its exact slug here and its tests. The
+//   execution core does not change.
 // - The profile may name a result projector. Projection is the privacy
 //   boundary for provider output, so it lives with the app policy and is
 //   chosen by the server, never by the model.
@@ -53,9 +55,9 @@ export interface ToolkitPolicy {
 /**
  * Gmail: the first approved profile.
  *
- * Four read actions run normally. Creating a draft is the sole write action
- * enabled by Stage 3I and is guarded by the AI SDK approval flow. Sending,
- * replying, forwarding and all other mailbox changes remain disabled.
+ * Five exact read actions run without approval. Non-destructive writes need
+ * the per-call, signed, one-use approval flow. Sending, replying, forwarding,
+ * deleting and all other mailbox changes without approval remain blocked.
  */
 const GMAIL_POLICY: ToolkitPolicy = {
   toolkit: "gmail",
@@ -63,11 +65,12 @@ const GMAIL_POLICY: ToolkitPolicy = {
   projectResult: projectGmailResult,
   approvalRequired: ["GMAIL_CREATE_EMAIL_DRAFT"],
   tools: {
-    // Read-only. Approved for Stage 3C.
+    // Read-only. Explicitly approved.
     GMAIL_FETCH_EMAILS: "read",
     GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID: "read",
     GMAIL_GET_PROFILE: "read",
     GMAIL_LIST_LABELS: "read",
+    GMAIL_LIST_THREADS: "read",
 
     // Other write-capable actions remain disabled.
     GMAIL_SEND_EMAIL: "write",
@@ -94,14 +97,14 @@ const GMAIL_POLICY: ToolkitPolicy = {
 };
 
 /**
- * Google Calendar: the second approved profile (Stage 3E).
+ * Google Calendar: the second approved profile.
  *
- * Four read actions can run: list calendars, list events in one calendar, read
- * one event and read the connected account. Creating, editing, moving,
- * importing, sharing, clearing or deleting anything on a calendar stays off.
- * Other read-only Calendar actions (free/busy, settings, ACLs, colors) are
- * deliberately not listed, so they stay unknown and refused until a later
- * stage approves them with their own projector.
+ * Four exact read actions can run without approval: list calendars, list
+ * events in one calendar, read one event and read the connected account.
+ * Creating, editing, moving, importing, sharing, clearing or deleting anything
+ * on a calendar has no read path and stays blocked; non-destructive writes
+ * need the exact approval flow. Other read-only Calendar actions (free/busy,
+ * settings, ACLs, colors) are not listed, so they stay unknown and refused.
  */
 const GOOGLECALENDAR_POLICY: ToolkitPolicy = {
   toolkit: "googlecalendar",
@@ -149,10 +152,11 @@ const GOOGLECALENDAR_POLICY: ToolkitPolicy = {
 };
 
 /**
- * GitHub: Stage 3F read-only profile.
+ * GitHub: read-only profile.
  *
  * Only the exact repository, issue, pull-request, commit, branch and tree
- * reads below can execute. Unknown actions remain refused by default.
+ * reads below can execute without approval. Non-destructive writes need the
+ * exact approval flow. Destructive and unknown actions remain refused.
  */
 const GITHUB_POLICY: ToolkitPolicy = {
   toolkit: "github",
@@ -170,7 +174,7 @@ const GITHUB_POLICY: ToolkitPolicy = {
     GITHUB_LIST_BRANCHES: "read",
     GITHUB_GET_A_TREE: "read",
 
-    // Known writes remain disabled. Unlisted actions are also refused.
+    // Known writes require the exact approval flow. Unlisted actions fail closed.
     GITHUB_CREATE_AN_ISSUE: "write",
     GITHUB_CREATE_A_PULL_REQUEST: "write",
     GITHUB_CREATE_AN_ISSUE_COMMENT: "write",
@@ -219,7 +223,9 @@ export function classifyTool(
   policies: readonly ToolkitPolicy[] = TOOL_POLICIES
 ): ToolKind | null {
   const policy = policyForToolkit(toolkit, policies);
-  if (!policy || typeof slug !== "string") return null;
+  if (!policy || !policy.executionEnabled || typeof slug !== "string") {
+    return null;
+  }
   if (!Object.hasOwn(policy.tools, slug)) return null;
   return policy.tools[slug] ?? null;
 }
@@ -286,11 +292,10 @@ export function projectToolResult(
 }
 
 /**
- * True when any profile lists this exact slug as a read action.
+ * True when any enabled profile explicitly lists this exact slug as a read.
  *
- * Recovery uses this before it searches, so a write or unknown slug never
- * causes a provider search. It grants nothing: the full policy gate still
- * runs after recovery.
+ * Used before recovery, when the toolkit is not known yet. It grants nothing:
+ * the full policy gate still runs after recovery.
  */
 export function isReadActionAnywhere(
   slug: unknown,
@@ -299,7 +304,9 @@ export function isReadActionAnywhere(
   if (typeof slug !== "string") return false;
   return policies.some(
     (policy) =>
-      Object.hasOwn(policy.tools, slug) && policy.tools[slug] === "read"
+      policy.executionEnabled &&
+      Object.hasOwn(policy.tools, slug) &&
+      policy.tools[slug] === "read"
   );
 }
 
