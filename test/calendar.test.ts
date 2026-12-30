@@ -36,6 +36,8 @@ import {
   executableToolSlugs,
   isExecutableTool,
   isReadActionAnywhere,
+  isApprovalGatedTool,
+  approvalRequiredToolSlugs,
   projectToolResult
 } from "../src/tool-policy.ts";
 import { executionSystemPrompt } from "../src/execution-tools.ts";
@@ -262,6 +264,12 @@ test("the Google Calendar profile approves four read actions and marks the rest"
     assert.equal(classifyTool("googlecalendar", slug), null, slug);
     assert.equal(isExecutableTool("googlecalendar", slug), false, slug);
   }
+});
+
+test("Calendar event creation requires exact user approval", () => {
+  assert.deepEqual(approvalRequiredToolSlugs("googlecalendar"), ["GOOGLECALENDAR_CREATE_EVENT"]);
+  assert.equal(isApprovalGatedTool("googlecalendar", "GOOGLECALENDAR_CREATE_EVENT"), true);
+  assert.equal(isApprovalGatedTool("googlecalendar", "GOOGLECALENDAR_UPDATE_EVENT"), false);
 });
 
 test("app profiles never lend each other's policy", () => {
