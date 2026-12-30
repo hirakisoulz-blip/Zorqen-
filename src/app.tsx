@@ -722,7 +722,8 @@ function SettingsPanel({ onBack }: { onBack: () => void }) {
   const sections = [
     {
       title: "Account",
-      description: "Your sign-in and profile are managed securely through your account provider.",
+      description:
+        "Your sign-in and profile are managed securely through your account provider.",
       status: "Use the profile menu in the header to manage your account."
     },
     {
@@ -732,8 +733,10 @@ function SettingsPanel({ onBack }: { onBack: () => void }) {
     },
     {
       title: "Execution permissions",
-      description: "Control how Zorqen handles actions that affect your connected apps.",
-      status: "Sensitive write actions remain protected. Permission controls will appear here when available."
+      description:
+        "Control how Zorqen handles actions that affect your connected apps.",
+      status:
+        "Sensitive write actions remain protected. Permission controls will appear here when available."
     },
     {
       title: "Notifications",
@@ -742,7 +745,8 @@ function SettingsPanel({ onBack }: { onBack: () => void }) {
     },
     {
       title: "Usage & credits",
-      description: "Keep track of AI messages, execution credits, connected apps and automations.",
+      description:
+        "Keep track of AI messages, execution credits, connected apps and automations.",
       status: "Usage tracking is not available yet."
     },
     {
@@ -769,16 +773,29 @@ function SettingsPanel({ onBack }: { onBack: () => void }) {
             onClick={onBack}
           />
           <div className="min-w-0">
-            <Text variant="heading3" as="h2">Settings</Text>
-            <Text size="sm" variant="secondary">Manage your Zorqen account and preferences.</Text>
+            <Text variant="heading3" as="h2">
+              Settings
+            </Text>
+            <Text size="sm" variant="secondary">
+              Manage your Zorqen account and preferences.
+            </Text>
           </div>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           {sections.map((section) => (
-            <Surface key={section.title} className="rounded-xl ring ring-kumo-line p-4 flex flex-col gap-2">
-              <Text size="sm" bold as="h3">{section.title}</Text>
-              <Text size="sm" variant="secondary">{section.description}</Text>
-              <Text size="xs" variant="secondary">{section.status}</Text>
+            <Surface
+              key={section.title}
+              className="rounded-xl ring ring-kumo-line p-4 flex flex-col gap-2"
+            >
+              <Text size="sm" bold as="h3">
+                {section.title}
+              </Text>
+              <Text size="sm" variant="secondary">
+                {section.description}
+              </Text>
+              <Text size="xs" variant="secondary">
+                {section.status}
+              </Text>
             </Surface>
           ))}
         </div>
@@ -1039,7 +1056,9 @@ function Chat() {
         ) : (
           <>
             <section
-              className={activeTab === "chat" ? "flex h-full flex-col" : "hidden"}
+              className={
+                activeTab === "chat" ? "flex h-full flex-col" : "hidden"
+              }
             >
               {/* Messages */}
               <div className="flex-1 overflow-y-auto">
@@ -1079,7 +1098,8 @@ function Chat() {
                   {messages.map((message: UIMessage, index: number) => {
                     const isUser = message.role === "user";
                     const isLastAssistant =
-                      message.role === "assistant" && index === messages.length - 1;
+                      message.role === "assistant" &&
+                      index === messages.length - 1;
 
                     return (
                       <div key={message.id} className="space-y-2">
@@ -1104,7 +1124,9 @@ function Chat() {
                                 <ApprovalCard
                                   key={key}
                                   part={part}
-                                  addToolApprovalResponse={addToolApprovalResponse}
+                                  addToolApprovalResponse={
+                                    addToolApprovalResponse
+                                  }
                                 />
                               );
                             }
@@ -1271,7 +1293,8 @@ function Chat() {
                         shape="square"
                         aria-label="Send message"
                         disabled={
-                          (!input.trim() && attachments.length === 0) || !connected
+                          (!input.trim() && attachments.length === 0) ||
+                          !connected
                         }
                         icon={<PaperPlaneRightIcon size={18} />}
                         className="mb-0.5"
