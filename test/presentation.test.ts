@@ -540,9 +540,7 @@ test("approval and execution policy remain intact", () => {
   assert.ok(
     prompt.includes("Conservatively classified read actions can run normally")
   );
-  assert.ok(
-    prompt.includes("Approved write actions requiring approval:")
-  );
+  assert.ok(prompt.includes("Approved write actions requiring approval:"));
   assert.ok(
     prompt.includes(
       "All other writes, destructive actions and unknown actions are blocked."
