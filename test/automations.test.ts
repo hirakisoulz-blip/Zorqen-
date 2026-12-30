@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseFutureScheduleDate, toAutomationView } from "../src/automations";
+import {\n  formatLocalDateTimeWithOffset,\n  parseFutureScheduleDate,\n  toAutomationView\n} from "../src/automations";
 
 test("projects only this app's scheduled reminder callback", () => {
   const result = toAutomationView({
