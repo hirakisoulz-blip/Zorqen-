@@ -389,9 +389,10 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
             }
 
             try {
-              await this.schedule(input, "executeTask", safeDescription, {
-                idempotent: true
-              });
+              // Explicit user requests may intentionally create identical
+              // one-time reminders, so do not deduplicate delayed/date schedules.
+              // Cron schedules retain the SDK's default idempotency behavior.
+              await this.schedule(input, "executeTask", safeDescription);
               return `Reminder scheduled: "${safeDescription}" (${when.type})`;
             } catch (error) {
               return `Error scheduling task: ${error}`;
