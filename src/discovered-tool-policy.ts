@@ -1,6 +1,14 @@
 // Generic risk classification for Composio-discovered actions.
 // This classifies risk only; it never grants execution permission. Provider
 // metadata is untrusted and ambiguous signals fail closed.
+//
+// Risk comes from the provider action slug only. Composio descriptions are
+// written for an AI agent and regularly mention related actions, cautions and
+// field names (for example "label filtering" on GMAIL_FETCH_EMAILS or
+// "update-time" on GOOGLECALENDAR_EVENTS_LIST). Scanning that prose denied
+// real read actions. The slug is the stable action identity, so only its
+// words decide read/write/destructive. A description can never grant or widen
+// permission.
 import type { DiscoveredTool } from "./discovery";
 
 export type DiscoveredToolKind = "read" | "write" | "destructive";
@@ -27,6 +35,7 @@ const WRITE_VERBS = new Set([
   "forward",
   "post",
   "publish",
+  "write",
   "update",
   "edit",
   "modify",
@@ -81,9 +90,9 @@ function words(value: string): string[] {
 
 /**
  * Classify one discovered action without a per-app action catalogue.
- * Explicit destructive signals win; conflicting or missing signals deny.
- * Description phrases are considered alongside the action slug, but never
- * override a destructive slug or make an otherwise ambiguous action safe.
+ * Explicit destructive slug words win; conflicting or missing slug words
+ * deny. Description text is never read for risk, so it cannot deny a valid
+ * read action or grant permission to an unknown one.
  */
 export function classifyDiscoveredTool(
   tool: Pick<DiscoveredTool, "slug" | "description">
@@ -108,24 +117,16 @@ export function classifyDiscoveredTool(
     return null;
   }
   const slugWords = words(tool.slug.replace(/[-_]+/g, " "));
-  const descriptionWords = words(tool.description.slice(0, 2000));
   if (slugWords.some((word) => DESTRUCTIVE_VERBS.has(word))) {
     return "destructive";
   }
   const write = slugWords.some((word) => WRITE_VERBS.has(word));
   const read = slugWords.some((word) => READ_VERBS.has(word));
-  // The slug is the primary action identity. Description may veto a read if it
-  // clearly advertises a mutation, but cannot promote an unknown slug.
-  const descriptionWrite = descriptionWords.some((word) =>
-    WRITE_VERBS.has(word)
-  );
-  const descriptionDestructive = descriptionWords.some((word) =>
-    DESTRUCTIVE_VERBS.has(word)
-  );
-  if (descriptionDestructive) return "destructive";
+  // A slug with both read and write words is ambiguous and fails closed.
+  // An unknown slug fails closed even when its description sounds harmless.
   if (write && read) return null;
-  if (write || descriptionWrite) return write ? "write" : null;
-  if (read && !descriptionWrite) return "read";
+  if (write) return "write";
+  if (read) return "read";
   return null;
 }
 

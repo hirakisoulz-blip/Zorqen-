@@ -807,6 +807,66 @@ test("Drive reads use the same generic execution engine", async () => {
   assert.equal(calls.execute[0]?.toolSlug, "GOOGLEDRIVE_LIST_FILES");
 });
 
+test("Gmail reads with catalogue descriptions that mention labels run through the generic engine", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [
+      {
+        ...FETCH_EMAILS,
+        description:
+          "Lists Gmail messages with query and label filtering, pagination, and optional message details."
+      },
+      {
+        ...LIST_LABELS,
+        description:
+          "Retrieves all system and user-created labels for a Gmail account. INBOX and TRASH cannot be added/removed via label modification tools."
+      }
+    ],
+    accounts: [ACCOUNT]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  for (const [slug, args] of [
+    ["GMAIL_FETCH_EMAILS", { query: "label:inbox" }],
+    ["GMAIL_LIST_LABELS", {}]
+  ] as const) {
+    const result = await runAppTool(depsFor(client, registry), slug, {
+      ...args
+    });
+    assert.equal(result.toolkit, "gmail", slug);
+  }
+  assert.equal(calls.execute.length, 2);
+});
+
+test("Calendar list reads with catalogue descriptions that mention update filters run", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [
+      {
+        ...CALENDAR_TOOL,
+        description:
+          "Lists events from one calendar. A sync token cannot be combined with event, text, property, time, update-time, or ordering filters."
+      }
+    ],
+    accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_cal", toolkit: "googlecalendar" }]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([
+    discovered(
+      "GOOGLECALENDAR_EVENTS_LIST",
+      "googlecalendar",
+      CALENDAR_TOOL.inputSchema
+    )
+  ]);
+
+  const result = await runAppTool(
+    depsFor(client, registry, new ExecutionLimiter(), "gmail,googlecalendar"),
+    "GOOGLECALENDAR_EVENTS_LIST",
+    { calendar_id: "primary" }
+  );
+  assert.equal(result.toolkit, "googlecalendar");
+  assert.equal(calls.execute.length, 1);
+});
+
 test("a read action that is not connected does not run", async () => {
   const { client, calls } = createFakeClient({ searchTools: [FETCH_EMAILS] });
   const registry = new DiscoveryRegistry("user_one");

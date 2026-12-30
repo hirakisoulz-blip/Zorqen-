@@ -35,10 +35,12 @@ test("risk classification does not authorize a previously unlisted app", () => {
 
 test("provider descriptions cannot override or grant server policy", () => {
   const slug = "GMAIL_FETCH_EMAILS";
+  // The description is prose from the provider. It cannot change the risk of
+  // the action slug in either direction.
   const discoveredRisk = classifyDiscoveredTool(
     discovered(slug, "Fetch and delete messages from the mailbox")
   );
-  assert.equal(discoveredRisk, "destructive");
+  assert.equal(discoveredRisk, "read");
   assert.equal(classifyTool("gmail", slug), "read");
 
   const unlistedSlug = "SLACK_FETCH_MESSAGES";
@@ -49,6 +51,64 @@ test("provider descriptions cannot override or grant server policy", () => {
     "read"
   );
   assert.equal(classifyTool("slack", unlistedSlug), null);
+});
+
+test("real read actions whose descriptions mention write words still classify as reads", () => {
+  // Descriptions below are from the live Composio catalogue. Scanning this
+  // prose blocked real Gmail and Calendar reads with "not_allowed_action".
+  const cases: Array<[string, string]> = [
+    [
+      "GMAIL_FETCH_EMAILS",
+      "Lists Gmail messages with query and label filtering, pagination, and optional message details."
+    ],
+    [
+      "GMAIL_GET_PROFILE",
+      "Retrieves Gmail profile information for a user. The returned historyId seeds incremental sync via GMAIL_LIST_HISTORY."
+    ],
+    [
+      "GMAIL_LIST_LABELS",
+      "Retrieves all system and user-created labels for a Gmail account. INBOX and TRASH cannot be added/removed via label modification tools."
+    ],
+    [
+      "GMAIL_LIST_THREADS",
+      "Retrieves a list of email threads from a Gmail account. Spam and trash are excluded unless targeted via label:spam or label:trash."
+    ],
+    [
+      "GMAIL_LIST_SMIME_INFO",
+      "Lists S/MIME certificate configurations for a specified Gmail send-as alias."
+    ],
+    [
+      "GOOGLECALENDAR_EVENTS_LIST",
+      "Lists events from one calendar. A sync token cannot be combined with update-time filters."
+    ],
+    ["GITHUB_LIST_PULL_REQUESTS", "Lists pull requests in a repository."]
+  ];
+  for (const [slug, description] of cases) {
+    assert.equal(
+      classifyDiscoveredTool(discovered(slug, description)),
+      "read",
+      slug
+    );
+  }
+});
+
+test("write and destructive action names stay classified when descriptions are quiet", () => {
+  assert.equal(
+    classifyDiscoveredTool(discovered("GMAIL_SEND_EMAIL", "Mailbox helper.")),
+    "write"
+  );
+  assert.equal(
+    classifyDiscoveredTool(
+      discovered("GOOGLECALENDAR_CREATE_EVENT", "Calendar helper.")
+    ),
+    "write"
+  );
+  assert.equal(
+    classifyDiscoveredTool(
+      discovered("GMAIL_DELETE_MESSAGE", "Mailbox helper.")
+    ),
+    "destructive"
+  );
 });
 
 test("generic classifier marks mutations as writes regardless of app", () => {
@@ -96,11 +156,19 @@ test("description cannot make an ambiguous action safe", () => {
     ),
     null
   );
+  // A read slug stays a read: provider prose often mentions related actions.
   assert.equal(
     classifyDiscoveredTool(
       discovered("CUSTOM_LOOKUP", "Look up a record, then delete it")
     ),
-    "destructive"
+    "read"
+  );
+  // A description also cannot grant a risk to an unknown action slug.
+  assert.equal(
+    classifyDiscoveredTool(
+      discovered("CUSTOM_PROCESS", "Delete nothing; this is a safe read")
+    ),
+    null
   );
 });
 
@@ -276,16 +344,24 @@ test("misleading names and read-only hints fail closed", () => {
     ),
     null
   );
-  // A description that names a mutation vetoes a read slug.
+  // Description prose no longer vetoes a read slug. The slug is the stable
+  // action identity, and live catalogue prose mentions other actions often.
   assert.equal(
     classifyDiscoveredTool(
       discovered("SLACK_LIST_CHANNELS", "List channels and delete empty ones")
     ),
-    "destructive"
+    "read"
   );
   assert.equal(
     classifyDiscoveredTool(
       discovered("SLACK_LIST_CHANNELS", "List channels and update the cache")
+    ),
+    "read"
+  );
+  // An ambiguous slug still fails closed whatever the description says.
+  assert.equal(
+    classifyDiscoveredTool(
+      discovered("SLACK_GET_AND_UPDATE_CHANNEL", "List channels")
     ),
     null
   );

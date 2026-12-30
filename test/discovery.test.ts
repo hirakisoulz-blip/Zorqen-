@@ -740,6 +740,30 @@ test("search results and schemas are capped", async () => {
   );
 });
 
+test("a search that returns exactly the cap is not marked as truncated", async () => {
+  const exact: FakeSearchTool[] = Array.from(
+    { length: MAX_SEARCH_TOOLS },
+    (_, index) => ({
+      slug: `GMAIL_EXACT_${index}`,
+      toolkit: "gmail",
+      description: "a test tool",
+      inputSchema: { type: "object" }
+    })
+  );
+  const { client } = createFakeClient({ searchTools: exact });
+
+  const result = await searchAppTools(
+    client,
+    "user_one",
+    "tool",
+    env(),
+    new DiscoveryRegistry("user_one")
+  );
+
+  assert.equal(result.tools.length, MAX_SEARCH_TOOLS);
+  assert.equal(result.truncated, false);
+});
+
 test("an oversized schema or description is cut safely", async () => {
   const large: FakeSearchTool = {
     slug: "GMAIL_HUGE_SCHEMA",
