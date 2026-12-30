@@ -1974,39 +1974,33 @@ test("only read actions are recovery candidates", () => {
   assert.equal(isReadActionAnywhere(42), false);
 });
 
-test(
-  "the prompt describes generic discovered actions for any allowlisted toolkit",
-  () => {
-    const gmailPrompt = executionSystemPrompt(fullEnv("gmail"));
-    assert.ok(gmailPrompt.includes("Approved read actions right now:"));
-    assert.ok(
-      gmailPrompt.includes("Approved write actions requiring approval:")
-    );
-    assert.ok(gmailPrompt.includes("GMAIL_SEND_EMAIL"));
-    assert.ok(gmailPrompt.includes("exact action and validated arguments"));
-    assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), true);
+test("the prompt describes generic discovered actions for any allowlisted toolkit", () => {
+  const gmailPrompt = executionSystemPrompt(fullEnv("gmail"));
+  assert.ok(gmailPrompt.includes("Approved read actions right now:"));
+  assert.ok(gmailPrompt.includes("Approved write actions requiring approval:"));
+  assert.ok(gmailPrompt.includes("GMAIL_SEND_EMAIL"));
+  assert.ok(gmailPrompt.includes("exact action and validated arguments"));
+  assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), true);
 
-    const slackPrompt = executionSystemPrompt(fullEnv("slack"));
-    assert.ok(slackPrompt.includes("Approved read actions right now:"));
-    assert.equal(slackPrompt.includes("gmail"), false);
+  const slackPrompt = executionSystemPrompt(fullEnv("slack"));
+  assert.ok(slackPrompt.includes("Approved read actions right now:"));
+  assert.equal(slackPrompt.includes("gmail"), false);
 
-    const tools = createExecutionTools({
-      env: fullEnv("slack"),
-      clerkUserId: "user_one",
-      registry: new DiscoveryRegistry("user_one"),
-      limiter: new ExecutionLimiter(),
-      approvalStore: approvalStoreFor(),
-      toolApprovalSecret: APPROVAL_SECRET,
-      createClient: () => createFakeClient().client
-    });
-    assert.ok(
-      JSON.stringify(tools).includes(
-        "No app action is approved to run right now."
-      )
-    );
-  }
-);
-
+  const tools = createExecutionTools({
+    env: fullEnv("slack"),
+    clerkUserId: "user_one",
+    registry: new DiscoveryRegistry("user_one"),
+    limiter: new ExecutionLimiter(),
+    approvalStore: approvalStoreFor(),
+    toolApprovalSecret: APPROVAL_SECRET,
+    createClient: () => createFakeClient().client
+  });
+  assert.ok(
+    JSON.stringify(tools).includes(
+      "No app action is approved to run right now."
+    )
+  );
+});
 test("large mail text is bounded and marked truncated", () => {
   const data = {
     messages: Array.from({ length: 60 }, (_, index) => ({
