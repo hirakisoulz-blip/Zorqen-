@@ -101,10 +101,7 @@ export class ChatAgent extends AIChatAgent<Env> {
       throw new Error("Not authenticated");
     }
 
-    // getSchedules() is the synchronous API already used by this app's
-    // pinned Agents SDK version. Migrate to listSchedules() with the SDK
-    // upgrade rather than assuming a newer API exists here.
-    const schedules = this.getSchedules();
+    const schedules = await this.listSchedules();
     return schedules
       .map((schedule) => toAutomationView(schedule))
       .filter((schedule) => schedule !== null)
@@ -125,7 +122,7 @@ export class ChatAgent extends AIChatAgent<Env> {
       return false;
     }
 
-    const schedules = this.getSchedules();
+    const schedules = await this.listSchedules();
     const ownedReminder = schedules.some(
       (schedule) =>
         schedule.id === scheduleId && schedule.callback === "executeTask"
@@ -406,7 +403,7 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
           description: "List all tasks that have been scheduled",
           inputSchema: z.object({}),
           execute: async () => {
-            const tasks = this.getSchedules();
+            const tasks = await this.listSchedules();
             return tasks.length > 0 ? tasks : "No scheduled tasks found.";
           }
         }),
@@ -418,8 +415,10 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
           }),
           execute: async ({ taskId }) => {
             try {
-              this.cancelSchedule(taskId);
-              return `Task ${taskId} cancelled.`;
+              const cancelled = await this.cancelSchedule(taskId);
+              return cancelled
+                ? `Task ${taskId} cancelled.`
+                : `Task ${taskId} was not found.`;
             } catch (error) {
               return `Error cancelling task: ${error}`;
             }
