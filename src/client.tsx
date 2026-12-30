@@ -3,6 +3,17 @@ import { ClerkProvider } from "@clerk/react";
 import { createRoot } from "react-dom/client";
 import App from "./app";
 
+// Start with Zorqen's dark brand palette, while respecting a saved light-mode choice.
+const initialMode = (() => {
+  try {
+    return localStorage.getItem("theme") === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+})();
+document.documentElement.setAttribute("data-mode", initialMode);
+document.documentElement.style.colorScheme = initialMode;
+
 const PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 const root = createRoot(document.getElementById("root")!);
