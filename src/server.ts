@@ -26,7 +26,7 @@ import {
   isDiscoveryConfigured
 } from "./discovery-tools";
 import { ExecutionLimiter } from "./execution";
-import { toAutomationView } from "./automations";
+import { parseFutureScheduleDate, toAutomationView } from "./automations";
 import {
   createExecutionTools,
   executionSystemPrompt,
@@ -274,7 +274,7 @@ export class ChatAgent extends AIChatAgent<Env> {
 
 ${getSchedulePrompt({ date: new Date() })}
 
-If the user asks to schedule a task, use the schedule tool to schedule the task.${hasDiscovery ? `\n\n${DISCOVERY_SYSTEM_PROMPT}` : ""}${hasExecution ? `\n\n${executionSystemPrompt(this.env)}` : ""}`,
+If the user asks to schedule a reminder, use the schedule tool. For a local clock time, first use getUserTimezone, then provide an ISO 8601 date-time with the user's explicit UTC offset. Never pass an ambiguous date-time without a timezone.${hasDiscovery ? `\n\n${DISCOVERY_SYSTEM_PROMPT}` : ""}${hasExecution ? `\n\n${executionSystemPrompt(this.env)}` : ""}`,
       // Prune old tool calls and reasoning to save tokens on long conversations
       messages: pruneMessages({
         messages: await convertToModelMessages(this.messages),
@@ -357,20 +357,32 @@ If the user asks to schedule a task, use the schedule tool to schedule the task.
             if (when.type === "no-schedule") {
               return "Not a valid schedule input";
             }
-            const input =
-              when.type === "scheduled"
-                ? when.date
-                : when.type === "delayed"
-                  ? when.delayInSeconds
-                  : when.type === "cron"
-                    ? when.cron
-                    : null;
-            if (!input) return "Invalid schedule type";
+            const safeDescription = description.trim().slice(0, 500);
+            if (!safeDescription) return "Please provide a reminder description.";
+
+            let input: Date | number | string;
+            if (when.type === "scheduled") {
+              const date = parseFutureScheduleDate(when.date);
+              if (!date) {
+                return "Please provide a future date and time with an explicit timezone.";
+              }
+              input = date;
+            } else if (when.type === "delayed") {
+              if (!Number.isFinite(when.delayInSeconds) || when.delayInSeconds <= 0) {
+                return "Please provide a positive reminder delay.";
+              }
+              input = when.delayInSeconds;
+            } else {
+              const cron = when.cron.trim();
+              if (!cron || cron.length > 100) return "Please provide a valid recurring schedule.";
+              input = cron;
+            }
+
             try {
-              await this.schedule(input, "executeTask", description, {
+              await this.schedule(input, "executeTask", safeDescription, {
                 idempotent: true
               });
-              return `Task scheduled: "${description}" (${when.type}: ${input})`;
+              return `Reminder scheduled: "${safeDescription}" (${when.type})`;
             } catch (error) {
               return `Error scheduling task: ${error}`;
             }
