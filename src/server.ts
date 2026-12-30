@@ -367,7 +367,7 @@ If the user asks to schedule a task, use the schedule tool to schedule the task.
                     : null;
             if (!input) return "Invalid schedule type";
             try {
-              this.schedule(input, "executeTask", description, {
+              await this.schedule(input, "executeTask", description, {
                 idempotent: true
               });
               return `Task scheduled: "${description}" (${when.type}: ${input})`;
