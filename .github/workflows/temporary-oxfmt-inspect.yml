@@ -1,0 +1,16 @@
+name: Temporary formatter inspection
+
+on:
+  push:
+    branches:
+      - feat/stage-4a-composio-app-automations
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@3235b876344d2a9aa001b8d1453c930bba69e610
+      - run: npm install
+      - run: npx oxfmt --write test/execution.test.ts
+      - run: git diff -- test/execution.test.ts
