@@ -101,7 +101,10 @@ export class ChatAgent extends AIChatAgent<Env> {
       throw new Error("Not authenticated");
     }
 
-    const schedules = await this.listSchedules();
+    // getSchedules() is the synchronous API already used by this app's
+    // pinned Agents SDK version. Migrate to listSchedules() with the SDK
+    // upgrade rather than assuming a newer API exists here.
+    const schedules = this.getSchedules();
     return schedules
       .map((schedule) => toAutomationView(schedule))
       .filter((schedule) => schedule !== null)
@@ -118,7 +121,7 @@ export class ChatAgent extends AIChatAgent<Env> {
       return false;
     }
 
-    const schedules = await this.listSchedules();
+    const schedules = this.getSchedules();
     const ownedReminder = schedules.some(
       (schedule) => schedule.id === scheduleId && schedule.callback === "executeTask"
     );
