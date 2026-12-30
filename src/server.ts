@@ -70,7 +70,9 @@ export class ChatAgent extends AIChatAgent<
 
   async onStart(props?: { userId?: string; conversationId?: string }) {
     const namedUserId = clerkUserIdFromAgentName(this.name);
-    const storedUserId = await this.ctx.storage.get<string>("zorqen:owner-user-id");
+    const storedUserId = await this.ctx.storage.get<string>(
+      "zorqen:owner-user-id"
+    );
     const candidateUserId = namedUserId ?? props?.userId ?? storedUserId;
     if (!candidateUserId || !isVerifiedClerkUserId(candidateUserId)) {
       throw new Error("Conversation owner is not authenticated.");
@@ -85,11 +87,18 @@ export class ChatAgent extends AIChatAgent<
     const storedConversationId = await this.ctx.storage.get<string>(
       "zorqen:conversation-id"
     );
-    const candidateConversationId = props?.conversationId ?? storedConversationId;
-    if (candidateConversationId && /^[0-9a-f-]{36}$/i.test(candidateConversationId)) {
+    const candidateConversationId =
+      props?.conversationId ?? storedConversationId;
+    if (
+      candidateConversationId &&
+      /^[0-9a-f-]{36}$/i.test(candidateConversationId)
+    ) {
       this.#conversationId = candidateConversationId;
       if (!storedConversationId) {
-        await this.ctx.storage.put("zorqen:conversation-id", candidateConversationId);
+        await this.ctx.storage.put(
+          "zorqen:conversation-id",
+          candidateConversationId
+        );
       }
     }
     this.sql`CREATE TABLE IF NOT EXISTS conversations (
@@ -152,7 +161,8 @@ export class ChatAgent extends AIChatAgent<
       throw new Error("A reminder description is required.");
     }
     const safeDescription = description.trim().slice(0, 500);
-    if (!safeDescription) throw new Error("A reminder description is required.");
+    if (!safeDescription)
+      throw new Error("A reminder description is required.");
     const parsedDate =
       typeof input === "string" ? parseFutureScheduleDate(input) : null;
     await this.schedule(parsedDate ?? input, "executeTask", safeDescription);
@@ -387,8 +397,7 @@ export class ChatAgent extends AIChatAgent<
     if (this.messages.length === 0 && messages.length > 0) {
       const safeMessages = messages.filter(
         (message) =>
-          message &&
-          (message.role === "user" || message.role === "assistant")
+          message && (message.role === "user" || message.role === "assistant")
       );
       await this.persistMessages(safeMessages);
     }
