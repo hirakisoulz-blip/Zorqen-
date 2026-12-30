@@ -1180,8 +1180,8 @@ function Chat() {
       <header className="bg-kumo-base border-b border-kumo-line">
         <div className="max-w-3xl mx-auto px-5 py-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <h1 className="text-lg font-semibold text-kumo-default whitespace-nowrap">
-              <span className="mr-2">⛅</span>Zorqen
+            <h1 className="flex items-center" aria-label="Zorqen">
+              <img src="/zorqen-symbol.png" alt="Zorqen logo" width={40} height={40} className="h-10 w-10 rounded-md bg-black object-contain" />
             </h1>
             <Badge variant="secondary" className="hidden sm:inline-flex">
               <ChatCircleDotsIcon size={12} weight="bold" className="mr-1" />
@@ -1537,8 +1537,8 @@ function AuthScreen() {
     <div className="flex flex-col h-screen bg-kumo-elevated">
       <header className="px-5 py-4 bg-kumo-base border-b border-kumo-line">
         <div className="max-w-3xl mx-auto flex items-center gap-3">
-          <h1 className="text-lg font-semibold text-kumo-default">
-            <span className="mr-2">⛅</span>Zorqen
+          <h1 className="flex items-center" aria-label="Zorqen">
+            <img src="/zorqen-symbol.png" alt="Zorqen logo" width={40} height={40} className="h-10 w-10 rounded-md bg-black object-contain" />
           </h1>
           <Badge variant="secondary">
             <ChatCircleDotsIcon size={12} weight="bold" className="mr-1" />
