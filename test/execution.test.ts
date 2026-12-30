@@ -11,7 +11,7 @@ import { ComposioSetupError } from "../src/composio.ts";
 import {
   DiscoveryRegistry,
   searchAppTools,
-  type DiscoveredTool,
+  type DiscoveredTool
 } from "../src/discovery.ts";
 import {
   ExecutionLimiter,
