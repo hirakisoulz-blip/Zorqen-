@@ -17,7 +17,7 @@ import {
 } from "ai";
 import { z } from "zod";
 import { routeRequest, type RouteDeps } from "./routes";
-import { clerkUserIdFromAgentName, isVerifiedClerkUserId } from "./auth";
+import { agentNameForUser, clerkUserIdFromAgentName, isVerifiedClerkUserId } from "./auth";
 import { DiscoveryRegistry } from "./discovery";
 import type { ComposioSessionStore } from "./composio";
 import { DurableWriteApprovalStore } from "./approval-store";
@@ -118,10 +118,20 @@ export class ChatAgent extends AIChatAgent<Env> {
     await this.removeMcpServer(serverId);
   }
 
+  @callable()
+  async scheduleReminder(input: string | number, description: string) {
+    if (!this.#isAccountAgent() || !this.#accountUserId()) throw new Error("Not authenticated");
+    if ((typeof input !== "string" && typeof input !== "number") || (typeof input === "number" && (!Number.isFinite(input) || input <= 0)) || (typeof input === "string" && (!input.trim() || input.length > 100))) throw new Error("Invalid reminder schedule");
+    const safeDescription = description.trim().slice(0, 500);
+    if (!safeDescription) throw new Error("A reminder description is required.");
+    await this.schedule(input, "executeTask", safeDescription);
+    return true;
+  }
   /** List only this user's scheduled reminder callbacks. */
   @callable()
   async listAutomations() {
-    if (!clerkUserIdFromAgentName(this.name)) {
+    if (!this.#isAccountAgent()) return (await this.#accountAgent()).listAutomations();
+    if (!this.#accountUserId()) {
       throw new Error("Not authenticated");
     }
 
@@ -135,7 +145,8 @@ export class ChatAgent extends AIChatAgent<Env> {
   /** Cancel only a reminder schedule owned by this user's Agent instance. */
   @callable()
   async cancelAutomation(scheduleId: string) {
-    if (!clerkUserIdFromAgentName(this.name)) {
+    if (!this.#isAccountAgent()) return (await this.#accountAgent()).cancelAutomation(scheduleId);
+    if (!this.#accountUserId()) {
       throw new Error("Not authenticated");
     }
     if (
@@ -159,7 +170,8 @@ export class ChatAgent extends AIChatAgent<Env> {
   /** Return a bounded history from this user's private Durable Object database. */
   @callable()
   async listAutomationHistory() {
-    if (!clerkUserIdFromAgentName(this.name)) {
+    if (!this.#isAccountAgent()) return (await this.#accountAgent()).listAutomationHistory();
+    if (!this.#accountUserId()) {
       throw new Error("Not authenticated");
     }
 
@@ -266,6 +278,12 @@ export class ChatAgent extends AIChatAgent<Env> {
 
   #isAccountAgent(): boolean {
     return clerkUserIdFromAgentName(this.name) !== null;
+  }
+
+  async #accountAgent() {
+    const userId = this.#accountUserId();
+    if (!userId) throw new Error("Not authenticated");
+    return getAgentByName(this.env.ChatAgent, agentNameForUser(userId));
   }
 
   #appUser(): { userId: string; registry: DiscoveryRegistry } | null {
@@ -499,7 +517,8 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
               // Explicit user requests may intentionally create identical
               // one-time reminders, so do not deduplicate delayed/date schedules.
               // Cron schedules retain the SDK's default idempotency behavior.
-              await this.schedule(input, "executeTask", safeDescription);
+              const scheduler = this.#isAccountAgent() ? this : await this.#accountAgent();
+              await scheduler.scheduleReminder(input instanceof Date ? input.toISOString() : input, safeDescription);
               return `Reminder scheduled: "${safeDescription}" (${when.type})`;
             } catch (error) {
               return `Error scheduling task: ${error}`;
@@ -511,7 +530,7 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
           description: "List all tasks that have been scheduled",
           inputSchema: z.object({}),
           execute: async () => {
-            const tasks = await this.listSchedules();
+            const tasks = await this.listAutomations();
             return tasks.length > 0 ? tasks : "No scheduled tasks found.";
           }
         }),
@@ -523,7 +542,7 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
           }),
           execute: async ({ taskId }) => {
             try {
-              const cancelled = await this.cancelSchedule(taskId);
+              const cancelled = await this.cancelAutomation(taskId);
               return cancelled
                 ? `Task ${taskId} cancelled.`
                 : `Task ${taskId} was not found.`;
