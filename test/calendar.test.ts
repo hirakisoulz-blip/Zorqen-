@@ -1224,7 +1224,8 @@ test("the Calendar prompt uses the generic allowlisted-toolkit policy", () => {
   const combined = executionSystemPrompt({
     COMPOSIO_TOOLKITS: "gmail,googlecalendar"
   });
-  assert.ok(combined.includes("gmail, googlecalendar"));
+  assert.ok(combined.includes("- gmail:"));
+  assert.ok(combined.includes("- googlecalendar:"));
 });
 
 // ── Source-level guarantees ──────────────────────────────────────────
