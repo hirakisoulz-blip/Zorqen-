@@ -1974,7 +1974,9 @@ test("only read actions are recovery candidates", () => {
   assert.equal(isReadActionAnywhere(42), false);
 });
 
-test("the prompt describes generic discovered actions for any allowlisted toolkit", () => {
+test(
+  "the prompt describes generic discovered actions for any allowlisted toolkit",
+  () => {
   const gmailPrompt = executionSystemPrompt(fullEnv("gmail"));
   assert.ok(gmailPrompt.includes("Approved read actions right now:"));
   assert.ok(
@@ -1997,10 +1999,9 @@ test("the prompt describes generic discovered actions for any allowlisted toolki
     toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => createFakeClient().client
   });
-  assert.ok(
-    JSON.stringify(tools).includes("Approved read actions right now:")
-  );
-});
+  assert.ok(JSON.stringify(tools).includes("Approved read actions right now:"));
+  }
+);
 
 test("large mail text is bounded and marked truncated", () => {
   const data = {
