@@ -524,7 +524,8 @@ test("approval and execution policy remain intact", () => {
     "GMAIL_FETCH_EMAILS",
     "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
     "GMAIL_GET_PROFILE",
-    "GMAIL_LIST_LABELS"
+    "GMAIL_LIST_LABELS",
+    "GMAIL_LIST_THREADS"
   ]);
   for (const write of [
     "GMAIL_SEND_EMAIL",

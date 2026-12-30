@@ -263,6 +263,7 @@ function mapSearchResponse(
 } {
   const bySlug = new Map<string, DiscoveredTool>();
   const guidance: string[] = [];
+  let truncated = false;
 
   for (const result of response.results ?? []) {
     const resultToolkits = (result.toolkits ?? []).map((value) =>
@@ -275,7 +276,6 @@ function mapSearchResponse(
       ...(result.primaryToolSlugs ?? []),
       ...(result.relatedToolSlugs ?? [])
     ]) {
-      if (bySlug.size > MAX_SEARCH_TOOLS) break;
       if (!isSafeToolSlug(slug) || bySlug.has(slug)) continue;
 
       const entry = response.toolSchemas?.[slug];
@@ -283,6 +283,13 @@ function mapSearchResponse(
         .trim()
         .toLowerCase();
       if (!toolkits.includes(toolkit)) continue;
+
+      // Stop before adding an eleventh tool, and remember that more existed.
+      // A provider page with exactly the cap is not marked as truncated.
+      if (bySlug.size >= MAX_SEARCH_TOOLS) {
+        truncated = true;
+        break;
+      }
 
       const inputSchema = boundedSchema(entry?.inputSchema);
       const outputSchema = boundedSchema(entry?.outputSchema);
@@ -300,8 +307,8 @@ function mapSearchResponse(
           .filter(Boolean),
         schemaAvailable: Boolean(inputSchema)
       });
-      if (bySlug.size >= MAX_SEARCH_TOOLS) break;
     }
+    if (truncated) break;
   }
 
   const statuses: DiscoveredToolkit[] = [];
@@ -322,7 +329,7 @@ function mapSearchResponse(
     tools: [...bySlug.values()],
     statuses,
     guidance,
-    truncated: bySlug.size >= MAX_SEARCH_TOOLS
+    truncated
   };
 }
 

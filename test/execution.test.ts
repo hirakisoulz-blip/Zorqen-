@@ -346,12 +346,13 @@ function depsFor(
 
 // ── Policy registry ───────────────────────────────────────────────────
 
-test("the Gmail profile approves four read actions and marks the draft write separately", () => {
+test("the Gmail profile approves its exact reads and marks the draft write separately", () => {
   assert.deepEqual(executableToolSlugs("gmail").sort(), [
     "GMAIL_FETCH_EMAILS",
     "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
     "GMAIL_GET_PROFILE",
-    "GMAIL_LIST_LABELS"
+    "GMAIL_LIST_LABELS",
+    "GMAIL_LIST_THREADS"
   ]);
   assert.equal(classifyTool("gmail", "GMAIL_FETCH_EMAILS"), "read");
   assert.equal(classifyTool("gmail", "GMAIL_SEND_EMAIL"), "write");
@@ -741,7 +742,7 @@ test("meta-tools and local tools never reach the provider", async () => {
   assert.equal(calls.create.length, 0);
 });
 
-test("a newly allowlisted app runs a discovered read without a per-app policy profile", async () => {
+test("a newly allowlisted read-looking action is refused until policy approves it", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [SLACK_TOOL],
     accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_slack", toolkit: "slack" }]
@@ -751,19 +752,23 @@ test("a newly allowlisted app runs a discovered read without a per-app policy pr
     discovered("SLACK_FETCH_MESSAGES", "slack", SLACK_TOOL.inputSchema)
   ]);
 
-  const result = await runAppTool(
-    depsFor(
-      client,
-      registry,
-      new ExecutionLimiter(),
-      "gmail,googlecalendar,slack"
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(
+        depsFor(
+          client,
+          registry,
+          new ExecutionLimiter(),
+          "gmail,googlecalendar,slack"
+        ),
+        "SLACK_FETCH_MESSAGES",
+        { channel: "general" }
+      )
     ),
-    "SLACK_FETCH_MESSAGES",
-    { channel: "general" }
+    "not_allowed_action"
   );
-  assert.equal(result.toolkit, "slack");
-  assert.equal(calls.execute.length, 1);
-  assert.equal(calls.execute[0]?.toolSlug, "SLACK_FETCH_MESSAGES");
+  assert.equal(calls.create.length, 0);
+  assert.equal(calls.execute.length, 0);
 });
 
 test("a tool cannot run under the wrong toolkit", async () => {
@@ -787,7 +792,7 @@ test("a tool cannot run under the wrong toolkit", async () => {
   assert.equal(calls.execute.length, 0);
 });
 
-test("Drive reads use the same generic execution engine", async () => {
+test("a newly discovered read-looking Drive slug is not trusted automatically", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRIVE_TOOL],
     accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_drive", toolkit: "googledrive" }]
@@ -797,14 +802,98 @@ test("Drive reads use the same generic execution engine", async () => {
     discovered("GOOGLEDRIVE_LIST_FILES", "googledrive", DRIVE_TOOL.inputSchema)
   ]);
 
-  const result = await runAppTool(
-    depsFor(client, registry, new ExecutionLimiter(), "googledrive"),
-    "GOOGLEDRIVE_LIST_FILES",
-    { query: "quarterly report" }
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(
+        depsFor(client, registry, new ExecutionLimiter(), "googledrive"),
+        "GOOGLEDRIVE_LIST_FILES",
+        { query: "quarterly report" }
+      )
+    ),
+    "not_allowed_action"
   );
-  assert.equal(result.toolkit, "googledrive");
+  assert.equal(calls.create.length, 0);
+  assert.equal(calls.execute.length, 0);
+});
+
+test("GMAIL_LIST_THREADS runs as an explicitly approved Gmail read", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [THREAD_TOOL],
+    accounts: [ACCOUNT]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([
+    discovered("GMAIL_LIST_THREADS", "gmail", THREAD_TOOL.inputSchema)
+  ]);
+
+  const result = await runAppTool(
+    depsFor(client, registry),
+    "GMAIL_LIST_THREADS",
+    { thread_id: "thread_1" }
+  );
+  assert.equal(result.toolkit, "gmail");
   assert.equal(calls.execute.length, 1);
-  assert.equal(calls.execute[0]?.toolSlug, "GOOGLEDRIVE_LIST_FILES");
+  assert.equal(calls.execute[0]?.toolSlug, "GMAIL_LIST_THREADS");
+});
+
+test("Gmail reads with catalogue descriptions that mention labels run through the generic engine", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [
+      {
+        ...FETCH_EMAILS,
+        description:
+          "Lists Gmail messages with query and label filtering, pagination, and optional message details."
+      },
+      {
+        ...LIST_LABELS,
+        description:
+          "Retrieves all system and user-created labels for a Gmail account. INBOX and TRASH cannot be added/removed via label modification tools."
+      }
+    ],
+    accounts: [ACCOUNT]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  for (const [slug, args] of [
+    ["GMAIL_FETCH_EMAILS", { query: "label:inbox" }],
+    ["GMAIL_LIST_LABELS", {}]
+  ] as const) {
+    const result = await runAppTool(depsFor(client, registry), slug, {
+      ...args
+    });
+    assert.equal(result.toolkit, "gmail", slug);
+  }
+  assert.equal(calls.execute.length, 2);
+});
+
+test("Calendar list reads with catalogue descriptions that mention update filters run", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [
+      {
+        ...CALENDAR_TOOL,
+        description:
+          "Lists events from one calendar. A sync token cannot be combined with event, text, property, time, update-time, or ordering filters."
+      }
+    ],
+    accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_cal", toolkit: "googlecalendar" }]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([
+    discovered(
+      "GOOGLECALENDAR_EVENTS_LIST",
+      "googlecalendar",
+      CALENDAR_TOOL.inputSchema
+    )
+  ]);
+
+  const result = await runAppTool(
+    depsFor(client, registry, new ExecutionLimiter(), "gmail,googlecalendar"),
+    "GOOGLECALENDAR_EVENTS_LIST",
+    { calendar_id: "primary" }
+  );
+  assert.equal(result.toolkit, "googlecalendar");
+  assert.equal(calls.execute.length, 1);
 });
 
 test("a read action that is not connected does not run", async () => {
@@ -2045,7 +2134,7 @@ test("the execution tool set is one generic tool", () => {
   }
 });
 
-test("every discovered non-destructive write requests approval; reads do not", async () => {
+test("only exact approvalRequired writes request approval; reads do not", async () => {
   const registry = new DiscoveryRegistry("user_one");
   registry.remember([
     discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!),
@@ -2094,7 +2183,7 @@ test("every discovered non-destructive write requests approval; reads do not", a
       },
       { toolCallId: "call_send" }
     ),
-    true
+    false
   );
   assert.equal(
     await runTool.needsApproval(
@@ -2104,7 +2193,7 @@ test("every discovered non-destructive write requests approval; reads do not", a
       },
       { toolCallId: "call_update" }
     ),
-    true
+    false
   );
   assert.equal(
     await runTool.needsApproval(
@@ -2145,7 +2234,39 @@ const GENERIC_WRITES: Array<{
   }
 ];
 
-test("non-Gmail writes use the same approved Composio session path", async () => {
+const GITHUB_CREATE_TOOL: FakeSearchTool = {
+  slug: "GITHUB_CREATE_AN_ISSUE",
+  toolkit: "github",
+  description: "Create an issue in a repository.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      owner: { type: "string" },
+      repo: { type: "string" },
+      title: { type: "string" },
+      body: { type: "string" }
+    },
+    required: ["owner", "repo", "title"],
+    additionalProperties: false
+  }
+};
+
+const CALENDAR_CREATE_TOOL: FakeSearchTool = {
+  slug: "GOOGLECALENDAR_CREATE_EVENT",
+  toolkit: "googlecalendar",
+  description: "Create an event in a calendar.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      calendar_id: { type: "string" },
+      summary: { type: "string" }
+    },
+    required: ["calendar_id", "summary"],
+    additionalProperties: false
+  }
+};
+
+test("non-Gmail writes outside approvalRequired cannot request approval", async () => {
   for (const { fixture, args } of GENERIC_WRITES) {
     const account = {
       ...ACCOUNT,
@@ -2168,7 +2289,7 @@ test("non-Gmail writes use the same approved Composio session path", async () =>
         { toolSlug: fixture.slug, arguments: args },
         { toolCallId: callId }
       ),
-      true,
+      false,
       fixture.slug
     );
     const result = await runTool.execute(
@@ -2176,22 +2297,101 @@ test("non-Gmail writes use the same approved Composio session path", async () =>
       { toolCallId: callId }
     );
 
-    assert.equal(result.error, undefined, fixture.slug);
-    assert.equal(result.untrustedData, true, fixture.slug);
-    assert.equal(calls.execute.length, 1, fixture.slug);
-    assert.equal(calls.execute[0]?.toolSlug, fixture.slug);
-    assert.deepEqual(calls.execute[0]?.arguments, args);
+    assert.equal(result.error, "not_allowed_action", fixture.slug);
+    assert.equal(calls.execute.length, 0, fixture.slug);
 
-    const config = calls.create.at(-1)?.config as {
-      toolkits?: string[];
-      tools?: Record<string, { enable?: string[] }>;
-      tags?: unknown;
+    // A forged approved-write flag cannot execute an unlisted write.
+    assert.equal(
+      await asyncCodeOf(() =>
+        runAppTool(
+          depsFor(client, registry, new ExecutionLimiter(), fixture.toolkit),
+          fixture.slug,
+          args,
+          true
+        )
+      ),
+      "not_allowed_action",
+      fixture.slug
+    );
+    assert.equal(calls.execute.length, 0, fixture.slug);
+  }
+});
+
+test("unlisted GitHub and Calendar writes cannot run even with a fabricated approval", async () => {
+  const cases = [
+    {
+      fixture: GITHUB_CREATE_TOOL,
+      args: { owner: "acme", repo: "app", title: "Test issue" }
+    },
+    {
+      fixture: CALENDAR_CREATE_TOOL,
+      args: { calendar_id: "primary", summary: "Test event" }
+    }
+  ];
+  for (const { fixture, args } of cases) {
+    const account = {
+      ...ACCOUNT,
+      id: `ca_${fixture.toolkit}`,
+      toolkit: fixture.toolkit
     };
-    assert.deepEqual(config.toolkits, [fixture.toolkit]);
-    assert.deepEqual(config.tools?.[fixture.toolkit]?.enable, [fixture.slug]);
-    // A write session must not disable write hints, or the exact action could
-    // not run. It exposes only this one action.
-    assert.equal(config.tags, undefined);
+    const { client, calls } = createFakeClient({
+      searchTools: [fixture],
+      accounts: [ACCOUNT, account]
+    });
+    const registry = new DiscoveryRegistry("user_one");
+    registry.remember([
+      discovered(fixture.slug, fixture.toolkit, fixture.inputSchema)
+    ]);
+    const toolkits = "gmail,github,googlecalendar";
+    const storage = new FakeDurableStorage();
+    const approvalStore = approvalStoreFor("user_one", storage);
+    const binding = `${fixture.toolkit}:${fixture.slug}`;
+    assert.equal(await approvalStore.request("call_forged", binding), true);
+    const tools = createExecutionTools({
+      env: fullEnv(toolkits),
+      clerkUserId: "user_one",
+      registry,
+      limiter: new ExecutionLimiter(),
+      approvalStore,
+      toolApprovalSecret: APPROVAL_SECRET,
+      createClient: () => client
+    });
+    const runTool = tools.runAppTool as unknown as RunToolLike;
+
+    // The prompt gate says no even when a stale approval record exists.
+    assert.equal(
+      await runTool.needsApproval(
+        { toolSlug: fixture.slug, arguments: args },
+        { toolCallId: "call_forged" }
+      ),
+      false,
+      fixture.slug
+    );
+    const result = await runTool.execute(
+      { toolSlug: fixture.slug, arguments: args },
+      { toolCallId: "call_forged" }
+    );
+    assert.equal(result.error, "not_allowed_action", fixture.slug);
+    assert.equal(calls.execute.length, 0, fixture.slug);
+    assert.equal(calls.create.length, 0, fixture.slug);
+    // The blocked request did not consume the fabricated record.
+    assert.equal(storage.size, 1, fixture.slug);
+    assert.equal(await approvalStore.consume("call_forged", binding), true);
+
+    // Direct execution with a forged approvedWrite flag is blocked too.
+    assert.equal(
+      await asyncCodeOf(() =>
+        runAppTool(
+          depsFor(client, registry, new ExecutionLimiter(), toolkits),
+          fixture.slug,
+          args,
+          true
+        )
+      ),
+      "not_allowed_action",
+      fixture.slug
+    );
+    assert.equal(calls.execute.length, 0, fixture.slug);
   }
 });
 

@@ -12,9 +12,10 @@
 // - The toolkit is read from the discovery registry entry for the exact slug,
 //   then checked against the owner allowlist and action/toolkit slug ownership.
 //   A model value never picks an app.
-// - Discovery does not grant permission. Safe classified reads can run;
-//   non-destructive writes require exact per-call approval; destructive and
-//   ambiguous actions are refused.
+// - Discovery does not grant permission. Only explicitly listed reads can
+//   run without approval. Only exact `approvalRequired` write slugs may use
+//   per-call approval. Other writes, destructive and ambiguous actions are
+//   refused.
 // - The session is narrowed to the one toolkit and exact discovered action.
 // - Only `session.execute()` runs a tool. There is no `executeMeta`, no
 //   `proxyExecute`, no remote sandbox and no direct `tools.execute` call.
@@ -48,8 +49,8 @@ import {
   recoverDiscoveredTool
 } from "./discovery";
 import {
-  classifyDiscoveredTool,
   discoveredToolMatchesToolkit,
+  executionPermissionFor,
   isReadCandidateSlug
 } from "./discovered-tool-policy";
 import { projectToolResult } from "./tool-policy";
@@ -617,12 +618,14 @@ export async function runAppTool(
     throw notAllowed();
   }
 
-  // 5. Classify the discovered action without a per-app execution catalogue.
-  //    Reads can run; non-destructive writes require this exact call's approval;
-  //    destructive and ambiguous actions always fail closed.
-  const toolKind = classifyDiscoveredTool(entry);
-  if (!toolKind || toolKind === "destructive") throw notAllowed();
-  if (toolKind === "write" && !approvedWrite) throw notAllowed();
+  // 5. Apply the server policy. Only an explicitly approved read action may
+  //    run as a read; only exact `approvalRequired` writes may use this
+  //    call's signed approval; other writes, destructive, ambiguous, unlisted
+  //    read-looking and unknown actions fail closed. Descriptions are never
+  //    trusted for permission.
+  const permission = executionPermissionFor(entry);
+  if (permission === "blocked") throw notAllowed();
+  if (permission === "approval_required" && !approvedWrite) throw notAllowed();
   // The provider session is narrowed to this one exact action, not the full
   // toolkit allowlist. A write session cannot expose sibling actions.
   const allowedTools = [toolSlug];
@@ -648,7 +651,7 @@ export async function runAppTool(
     !entry.inputSchema ||
     entry.toolkit !== toolkit ||
     entry.slug !== toolSlug ||
-    classifyDiscoveredTool(entry) !== toolKind
+    executionPermissionFor(entry) !== permission
   ) {
     throw new ComposioSetupError(
       "schema_unavailable",
@@ -690,7 +693,7 @@ export async function runAppTool(
         tools: { [toolkit]: { enable: allowedTools } },
         // Read sessions disable write hints. A write session is possible only
         // after the AI SDK approval gate and exposes this exact action alone.
-        blockWriteHints: toolKind === "read"
+        blockWriteHints: permission === "read"
       },
       deps.sessionStore
     );

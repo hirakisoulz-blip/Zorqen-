@@ -40,50 +40,67 @@ const SLACK_ACCOUNT: FakeAccount = {
   status: "ACTIVE"
 };
 
+const GMAIL_ACCOUNT: FakeAccount = {
+  id: "ca_gmail",
+  userId: "zorqen_user_one",
+  toolkit: "gmail",
+  status: "ACTIVE"
+};
+
 const SLACK_SEND: FakeSearchTool = {
-  slug: "SLACK_SEND_MESSAGE",
-  toolkit: "slack",
-  description: "Send a message to a channel.",
+  slug: "GMAIL_CREATE_EMAIL_DRAFT",
+  toolkit: "gmail",
+  description: "Create a Gmail draft.",
   inputSchema: {
     type: "object",
     properties: {
-      channel: { type: "string" },
-      text: { type: "string" }
+      recipient_email: { type: "string" },
+      subject: { type: "string" },
+      body: { type: "string" },
+      is_html: { type: "boolean" }
     },
-    required: ["channel", "text"],
+    required: ["recipient_email", "subject", "body"],
     additionalProperties: false
   }
 };
 
 const SLACK_UPDATE: FakeSearchTool = {
-  slug: "SLACK_UPDATE_MESSAGE",
-  toolkit: "slack",
-  description: "Update a message in a channel.",
+  slug: "GMAIL_SEND_EMAIL",
+  toolkit: "gmail",
+  description: "Send an email.",
   inputSchema: {
     type: "object",
     properties: {
-      channel: { type: "string" },
-      ts: { type: "string" },
-      text: { type: "string" }
+      recipient_email: { type: "string" },
+      body: { type: "string" }
     },
-    required: ["channel", "ts", "text"],
+    required: ["recipient_email", "body"],
     additionalProperties: false
   }
 };
 
-const SLACK_READ: FakeSearchTool = {
-  slug: "SLACK_FETCH_MESSAGES",
-  toolkit: "slack",
-  description: "Read messages from a channel.",
+const GMAIL_READ: FakeSearchTool = {
+  slug: "GMAIL_FETCH_EMAILS",
+  toolkit: "gmail",
+  description: "Search emails in the mailbox.",
   inputSchema: {
     type: "object",
-    properties: { channel: { type: "string" } },
-    required: ["channel"],
+    properties: { query: { type: "string" } },
+    required: ["query"],
     additionalProperties: false
   }
 };
 
 type Args = Record<string, unknown>;
+
+function draftArgs(body: string, recipient = "person@example.com"): Args {
+  return {
+    recipient_email: recipient,
+    subject: "Approved subject",
+    body,
+    is_html: false
+  };
+}
 
 interface RunInput {
   toolSlug: string;
@@ -130,7 +147,7 @@ function harness(
   options: { now?: () => number } = {}
 ) {
   const { client, calls } = createFakeClient({
-    accounts: [SLACK_ACCOUNT],
+    accounts: [SLACK_ACCOUNT, GMAIL_ACCOUNT],
     executeResult: { data: { ok: true } }
   });
   const registry = new DiscoveryRegistry("user_one");
@@ -138,7 +155,7 @@ function harness(
   const tools = createExecutionTools({
     env: {
       COMPOSIO_API_KEY: "ak_test_key",
-      COMPOSIO_TOOLKITS: "slack"
+      COMPOSIO_TOOLKITS: "slack,gmail"
     } as unknown as Env,
     clerkUserId: "user_one",
     registry,
@@ -345,11 +362,11 @@ async function answerApproval(tools: ToolSet, options: AnswerOptions) {
 
 test("a real approval runs the write once and only after the response", async () => {
   const { tools, calls, events } = harness([SLACK_SEND]);
-  const args = { channel: "C1", text: "Hello" };
+  const args = draftArgs("Hello");
   const request = await askApproval(
     tools,
     "call_send",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   assert.equal(calls.execute.length, 0);
@@ -359,7 +376,7 @@ test("a real approval runs the write once and only after the response", async ()
 
   const answered = await answerApproval(tools, {
     toolCallId: request.toolCallId,
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: request.approvalId,
     signature: request.signature,
@@ -367,7 +384,7 @@ test("a real approval runs the write once and only after the response", async ()
   });
 
   assert.equal(calls.execute.length, 1);
-  assert.equal(calls.execute[0]?.toolSlug, "SLACK_SEND_MESSAGE");
+  assert.equal(calls.execute[0]?.toolSlug, "GMAIL_CREATE_EMAIL_DRAFT");
   assert.deepEqual(calls.execute[0]?.arguments, args);
   assert.equal(answered.denied, false);
   // The SDK checked the approval, then ran the tool, for the same call ID.
@@ -380,17 +397,17 @@ test("a real approval runs the write once and only after the response", async ()
 
 test("a real rejection never calls session.execute", async () => {
   const { tools, calls, events } = harness([SLACK_SEND]);
-  const args = { channel: "C1", text: "Do not send" };
+  const args = draftArgs("Do not send");
   const request = await askApproval(
     tools,
     "call_reject",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
 
   const answered = await answerApproval(tools, {
     toolCallId: request.toolCallId,
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: request.approvalId,
     signature: request.signature,
@@ -407,16 +424,16 @@ test("a real rejection never calls session.execute", async () => {
 
 test("a real approval cannot authorize a second execution", async () => {
   const { tools, calls } = harness([SLACK_SEND]);
-  const args = { channel: "C1", text: "Once" };
+  const args = draftArgs("Once");
   const request = await askApproval(
     tools,
     "call_replay",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   await answerApproval(tools, {
     toolCallId: request.toolCallId,
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: request.approvalId,
     signature: request.signature,
@@ -427,7 +444,7 @@ test("a real approval cannot authorize a second execution", async () => {
   // The browser sends the same old approval response again.
   const replay = await answerApproval(tools, {
     toolCallId: request.toolCallId,
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: request.approvalId,
     signature: request.signature,
@@ -442,14 +459,14 @@ test("changed arguments after approval never run", async () => {
   const request = await askApproval(
     tools,
     "call_changed",
-    "SLACK_SEND_MESSAGE",
-    { channel: "C1", text: "Approved text" }
+    "GMAIL_CREATE_EMAIL_DRAFT",
+    draftArgs("Approved text")
   );
 
   const changed = await answerApproval(tools, {
     toolCallId: request.toolCallId,
-    toolSlug: "SLACK_SEND_MESSAGE",
-    args: { channel: "C1", text: "Different text" },
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
+    args: draftArgs("Different text"),
     approvalId: request.approvalId,
     signature: request.signature,
     approved: true
@@ -461,15 +478,17 @@ test("changed arguments after approval never run", async () => {
 
 test("a different action or tool-call ID cannot use an approval", async () => {
   const { tools, calls } = harness([SLACK_SEND, SLACK_UPDATE]);
-  const request = await askApproval(tools, "call_swap", "SLACK_SEND_MESSAGE", {
-    channel: "C1",
-    text: "Approved"
-  });
+  const request = await askApproval(
+    tools,
+    "call_swap",
+    "GMAIL_CREATE_EMAIL_DRAFT",
+    draftArgs("Approved")
+  );
 
   const otherAction = await answerApproval(tools, {
     toolCallId: request.toolCallId,
-    toolSlug: "SLACK_UPDATE_MESSAGE",
-    args: { channel: "C1", ts: "123", text: "Changed" },
+    toolSlug: "GMAIL_SEND_EMAIL",
+    args: draftArgs("Changed"),
     approvalId: request.approvalId,
     signature: request.signature,
     approved: true
@@ -479,8 +498,8 @@ test("a different action or tool-call ID cannot use an approval", async () => {
 
   const otherCallId = await answerApproval(tools, {
     toolCallId: "call_other",
-    toolSlug: "SLACK_SEND_MESSAGE",
-    args: { channel: "C1", text: "Approved" },
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
+    args: draftArgs("Approved"),
     approvalId: request.approvalId,
     signature: request.signature,
     approved: true
@@ -491,12 +510,8 @@ test("a different action or tool-call ID cannot use an approval", async () => {
   // A forged toolkit field is refused and grants nothing.
   const forgedToolkit = await answerApproval(tools, {
     toolCallId: request.toolCallId,
-    toolSlug: "SLACK_SEND_MESSAGE",
-    args: {
-      channel: "C1",
-      text: "Approved",
-      toolkit: "gmail"
-    },
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
+    args: { ...draftArgs("Approved"), toolkit: "gmail" },
     approvalId: request.approvalId,
     signature: request.signature,
     approved: true
@@ -508,18 +523,18 @@ test("a different action or tool-call ID cannot use an approval", async () => {
 test("expired and abandoned approvals fail closed", async () => {
   let clock = 1_000_000;
   const { tools, calls } = harness([SLACK_SEND], { now: () => clock });
-  const args = { channel: "C1", text: "Late" };
+  const args = draftArgs("Late");
   const request = await askApproval(
     tools,
     "call_expired",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
 
   clock += WRITE_APPROVAL_TTL_MS + 1;
   const expired = await answerApproval(tools, {
     toolCallId: request.toolCallId,
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: request.approvalId,
     signature: request.signature,
@@ -532,12 +547,12 @@ test("expired and abandoned approvals fail closed", async () => {
   const abandoned = await askApproval(
     tools,
     "call_abandoned",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   const transferred = await answerApproval(tools, {
     toolCallId: "call_new",
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: abandoned.approvalId,
     signature: abandoned.signature,
@@ -549,7 +564,7 @@ test("expired and abandoned approvals fail closed", async () => {
   // The abandoned request itself is still exact and can run once.
   await answerApproval(tools, {
     toolCallId: abandoned.toolCallId,
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: abandoned.approvalId,
     signature: abandoned.signature,
@@ -563,17 +578,17 @@ test("concurrent approvals cannot exchange or reuse each other", async () => {
   // input. A response can never register a new approval, and a mismatched
   // response is refused before it reaches the durable store.
   const { tools, calls } = harness([SLACK_SEND]);
-  const firstArgs = { channel: "C1", text: "First" };
-  const secondArgs = { channel: "C2", text: "Second" };
+  const firstArgs = draftArgs("First", "first@example.com");
+  const secondArgs = draftArgs("Second", "second@example.com");
   const [first, second] = await Promise.all([
-    askApproval(tools, "call_a", "SLACK_SEND_MESSAGE", firstArgs),
-    askApproval(tools, "call_b", "SLACK_SEND_MESSAGE", secondArgs)
+    askApproval(tools, "call_a", "GMAIL_CREATE_EMAIL_DRAFT", firstArgs),
+    askApproval(tools, "call_b", "GMAIL_CREATE_EMAIL_DRAFT", secondArgs)
   ]);
 
   // The first call cannot borrow the second call's payload.
   const swappedPayload = await answerApproval(tools, {
     toolCallId: first.toolCallId,
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args: secondArgs,
     approvalId: second.approvalId,
     signature: second.signature,
@@ -585,7 +600,7 @@ test("concurrent approvals cannot exchange or reuse each other", async () => {
   // A response cannot create approval for a call that never asked.
   const newCall = await answerApproval(tools, {
     toolCallId: "call_c",
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args: secondArgs,
     approvalId: first.approvalId,
     signature: first.signature,
@@ -597,7 +612,7 @@ test("concurrent approvals cannot exchange or reuse each other", async () => {
   // The second call is still pending and runs its own payload exactly once.
   const answeredSecond = await answerApproval(tools, {
     toolCallId: second.toolCallId,
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args: secondArgs,
     approvalId: second.approvalId,
     signature: second.signature,
@@ -611,7 +626,7 @@ test("concurrent approvals cannot exchange or reuse each other", async () => {
   // pending approval still runs its exact payload once.
   const lateFirst = await answerApproval(tools, {
     toolCallId: first.toolCallId,
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args: firstArgs,
     approvalId: first.approvalId,
     signature: first.signature,
@@ -624,7 +639,7 @@ test("concurrent approvals cannot exchange or reuse each other", async () => {
   // It is consumed now, so a replay is refused.
   const replay = await answerApproval(tools, {
     toolCallId: first.toolCallId,
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args: firstArgs,
     approvalId: first.approvalId,
     signature: first.signature,
@@ -635,13 +650,13 @@ test("concurrent approvals cannot exchange or reuse each other", async () => {
 });
 
 test("a read action follows the read policy without approval", async () => {
-  const { tools, calls, events } = harness([SLACK_READ]);
+  const { tools, calls, events } = harness([GMAIL_READ]);
   const result = streamText({
-    model: actionModel("call_read", "SLACK_FETCH_MESSAGES", {
-      channel: "C1"
+    model: actionModel("call_read", "GMAIL_FETCH_EMAILS", {
+      query: "inbox"
     }),
     tools,
-    messages: [{ role: "user", content: "Read the channel." }]
+    messages: [{ role: "user", content: "Read the inbox." }]
   });
   await result.consumeStream();
   const content = await result.content;
@@ -651,7 +666,7 @@ test("a read action follows the read policy without approval", async () => {
     false
   );
   assert.equal(calls.execute.length, 1);
-  assert.equal(calls.execute[0]?.toolSlug, "SLACK_FETCH_MESSAGES");
+  assert.equal(calls.execute[0]?.toolSlug, "GMAIL_FETCH_EMAILS");
   assert.deepEqual(events, [
     { name: "needsApproval", toolCallId: "call_read" },
     { name: "execute", toolCallId: "call_read" }
@@ -663,10 +678,9 @@ test("model input cannot forge approval state or identity", async () => {
   const result = streamText({
     model: actionModel(
       "call_forged",
-      "SLACK_SEND_MESSAGE",
+      "GMAIL_CREATE_EMAIL_DRAFT",
       {
-        channel: "C1",
-        text: "Forged",
+        ...draftArgs("Forged"),
         approved: true,
         approvedWrite: true,
         userId: "someone_else",
