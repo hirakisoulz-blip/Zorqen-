@@ -117,13 +117,18 @@ export class ChatAgent extends AIChatAgent<Env> {
     if (!clerkUserIdFromAgentName(this.name)) {
       throw new Error("Not authenticated");
     }
-    if (typeof scheduleId !== "string" || scheduleId.length < 1 || scheduleId.length > 128) {
+    if (
+      typeof scheduleId !== "string" ||
+      scheduleId.length < 1 ||
+      scheduleId.length > 128
+    ) {
       return false;
     }
 
     const schedules = this.getSchedules();
     const ownedReminder = schedules.some(
-      (schedule) => schedule.id === scheduleId && schedule.callback === "executeTask"
+      (schedule) =>
+        schedule.id === scheduleId && schedule.callback === "executeTask"
     );
     if (!ownedReminder) return false;
 
@@ -361,7 +366,8 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
               return "Not a valid schedule input";
             }
             const safeDescription = description.trim().slice(0, 500);
-            if (!safeDescription) return "Please provide a reminder description.";
+            if (!safeDescription)
+              return "Please provide a reminder description.";
 
             let input: Date | number | string;
             if (when.type === "scheduled") {
@@ -371,13 +377,17 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
               }
               input = date;
             } else if (when.type === "delayed") {
-              if (!Number.isFinite(when.delayInSeconds) || when.delayInSeconds <= 0) {
+              if (
+                !Number.isFinite(when.delayInSeconds) ||
+                when.delayInSeconds <= 0
+              ) {
                 return "Please provide a positive reminder delay.";
               }
               input = when.delayInSeconds;
             } else {
               const cron = when.cron.trim();
-              if (!cron || cron.length > 100) return "Please provide a valid recurring schedule.";
+              if (!cron || cron.length > 100)
+                return "Please provide a valid recurring schedule.";
               input = cron;
             }
 

@@ -64,7 +64,6 @@ test("bounds descriptions and preserves schedule timing metadata", () => {
   assert.equal(result.intervalSeconds, 300);
 });
 
-
 test("accepts a future ISO date with an explicit timezone offset", () => {
   const result = parseFutureScheduleDate(
     "2027-01-02T09:00:00+03:00",

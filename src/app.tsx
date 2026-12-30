@@ -710,7 +710,9 @@ function AutomationsPanel({
     try {
       const cancelled = await onCancel(id);
       if (!cancelled) {
-        setError("This automation could not be cancelled. Refresh and try again.");
+        setError(
+          "This automation could not be cancelled. Refresh and try again."
+        );
         return;
       }
       await refresh();
@@ -743,7 +745,9 @@ function AutomationsPanel({
           </Text>
         )}
         {loading ? (
-          <Text size="sm" variant="secondary">Loading automations…</Text>
+          <Text size="sm" variant="secondary">
+            Loading automations…
+          </Text>
         ) : items.length === 0 ? (
           <EmptyCard
             icon={<LightningIcon size={30} />}
@@ -767,7 +771,9 @@ function AutomationsPanel({
                 className="rounded-xl ring ring-kumo-line p-4 flex flex-col gap-3"
               >
                 <div className="min-w-0 space-y-1">
-                  <Text size="sm" bold>{item.description}</Text>
+                  <Text size="sm" bold>
+                    {item.description}
+                  </Text>
                   <Text size="xs" variant="secondary">
                     Next run: {new Date(item.time * 1000).toLocaleString()}
                   </Text>
@@ -827,17 +833,22 @@ function HistoryPanel({ onLoad }: { onLoad: () => Promise<AutomationRun[]> }) {
           description="Your recent scheduled reminder activity."
         />
         {error && (
-          <Text size="sm" variant="secondary">{error}</Text>
+          <Text size="sm" variant="secondary">
+            {error}
+          </Text>
         )}
         {loading ? (
-          <Text size="sm" variant="secondary">Loading history…</Text>
+          <Text size="sm" variant="secondary">
+            Loading history…
+          </Text>
         ) : items.length === 0 ? (
           <EmptyCard
             icon={<ClockCounterClockwiseIcon size={30} />}
             title="No reminder activity yet"
           >
             <Text size="sm" variant="secondary">
-              When a scheduled reminder is triggered, its record will appear here.
+              When a scheduled reminder is triggered, its record will appear
+              here.
             </Text>
           </EmptyCard>
         ) : (
@@ -847,13 +858,17 @@ function HistoryPanel({ onLoad }: { onLoad: () => Promise<AutomationRun[]> }) {
                 key={item.id}
                 className="rounded-xl ring ring-kumo-line p-4 space-y-2"
               >
-                <Text size="sm" bold>{item.description}</Text>
+                <Text size="sm" bold>
+                  {item.description}
+                </Text>
                 <div className="flex items-center justify-between gap-3">
                   <Text size="xs" variant="secondary">
                     {new Date(item.executed_at).toLocaleString()}
                   </Text>
                   <Text size="xs" variant="secondary">
-                    {item.status === "triggered" ? "Reminder triggered" : "Failed"}
+                    {item.status === "triggered"
+                      ? "Reminder triggered"
+                      : "Failed"}
                   </Text>
                 </div>
               </Surface>
@@ -1033,11 +1048,16 @@ function Chat() {
     return Array.isArray(result) ? (result as AutomationItem[]) : [];
   }, [agent]);
 
-  const cancelAutomation = useCallback(async (id: string): Promise<boolean> => {
-    return (await agent.call("cancelAutomation", [id])) === true;
-  }, [agent]);
+  const cancelAutomation = useCallback(
+    async (id: string): Promise<boolean> => {
+      return (await agent.call("cancelAutomation", [id])) === true;
+    },
+    [agent]
+  );
 
-  const loadAutomationHistory = useCallback(async (): Promise<AutomationRun[]> => {
+  const loadAutomationHistory = useCallback(async (): Promise<
+    AutomationRun[]
+  > => {
     const result = await agent.call("listAutomationHistory", []);
     return Array.isArray(result) ? (result as AutomationRun[]) : [];
   }, [agent]);

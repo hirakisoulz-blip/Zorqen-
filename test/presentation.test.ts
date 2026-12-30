@@ -630,7 +630,7 @@ test("the Automations and History tabs manage scheduled reminders", () => {
   assert.ok(app.includes("Your recent scheduled reminder activity."));
   assert.ok(app.includes('agent.call("listAutomationHistory", [])'));
   assert.ok(app.includes("Reminder triggered"));
-});;
+});
 
 test("reasoning is hidden in every message state, answers stay visible", () => {
   const parts = [
