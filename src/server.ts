@@ -728,7 +728,10 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
   }
 }
 
-/** Each saved conversation has an isolated AIChatAgent transcript. */
+/**
+ * Each saved conversation has an isolated AIChatAgent transcript.
+ * The account agent remains the owner of shared identity and reminders.
+ */
 export class ConversationAgent extends ChatAgent {}
 
 // ── Worker entry point ────────────────────────────────────────────────
