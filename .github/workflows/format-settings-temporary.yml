@@ -1,0 +1,41 @@
+name: Temporary Settings formatter
+
+on:
+  push:
+    branches:
+      - feat/settings-header-panel
+    paths:
+      - "src/app.tsx"
+      - ".github/workflows/format-settings-temporary.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Settings branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: feat/settings-header-panel
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Apply repository formatter
+        run: npx oxfmt --write src/app.tsx
+      - name: Commit formatted file when needed
+        run: |
+          if git diff --quiet -- src/app.tsx; then
+            echo "src/app.tsx is already formatted"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/app.tsx
+          git commit -m "Format Settings screen with repository formatter"
+          git push origin HEAD:feat/settings-header-panel
