@@ -279,11 +279,21 @@ public/test value in production. If the secret is missing or fails validation,
 write actions stay blocked while permitted read actions continue. Rotating the
 secret invalidates approvals signed with the previous value.
 
-**Previews.** A preview build is a separate Worker version. Give it its own
-values, or leave it unconfigured and test with `npm run dev` and `.dev.vars`.
-Do not copy production secrets into a preview build, and do not commit any
-secret. A preview without `CLERK_SECRET_KEY` and `CHAT_SESSION_SECRET` answers
-`503` on `/api/session` and `/api/apps`, which is expected.
+**Previews.** A preview is an isolated Worker environment with its own
+variables and secrets. Never copy production secrets into a preview or commit
+any secret. Set preview-only secrets with Wrangler:
+
+```bash
+npx wrangler preview base-config secret put CLERK_SECRET_KEY
+npx wrangler preview base-config secret put CHAT_SESSION_SECRET
+npx wrangler preview base-config secret put TOOL_APPROVAL_SECRET
+```
+
+Use a matching Clerk test-instance secret key, and generate separate random
+values for the two Zorqen secrets. Add `COMPOSIO_API_KEY` only if the preview
+needs live Composio integration tests. A preview without the Clerk and session
+secrets answers `503` on `/api/session` and `/api/apps`, which is expected.
+
 
 ### Local checks
 
