@@ -56,16 +56,15 @@ export interface ToolkitPolicy {
 /**
  * Gmail: the first approved profile.
  *
- * Five exact read actions run without approval. Creating a draft is the only
- * write in `approvalRequired`, so only it may use the per-call, signed,
- * one-use approval flow. Sending, replying, forwarding, deleting and all
- * other mailbox changes remain blocked.
+ * Five exact read actions run without approval. Creating a draft and sending
+ * an email are the only writes in `approvalRequired`; both use the per-call,
+ * signed, one-use approval flow. Other mailbox changes remain blocked.
  */
 const GMAIL_POLICY: ToolkitPolicy = {
   toolkit: "gmail",
   executionEnabled: true,
   projectResult: projectGmailResult,
-  approvalRequired: ["GMAIL_CREATE_EMAIL_DRAFT"],
+  approvalRequired: ["GMAIL_CREATE_EMAIL_DRAFT", "GMAIL_SEND_EMAIL"],
   tools: {
     // Read-only. Explicitly approved.
     GMAIL_FETCH_EMAILS: "read",
@@ -103,14 +102,15 @@ const GMAIL_POLICY: ToolkitPolicy = {
  *
  * Four exact read actions can run without approval: list calendars, list
  * events in one calendar, read one event and read the connected account.
- * Creating, editing, moving, importing, sharing, clearing or deleting anything
- * on a calendar has no read path and stays blocked. No Calendar write is in
- * `approvalRequired`. Other read-only Calendar actions (free/busy, settings,
- * ACLs, colors) are not listed, so they stay unknown and refused.
+ * Creating one event is approval-gated. Editing, moving, importing, sharing,
+ * clearing or deleting anything on a calendar remains blocked. Other
+ * read-only Calendar actions (free/busy, settings, ACLs, colors) are not
+ * listed, so they stay unknown and refused.
  */
 const GOOGLECALENDAR_POLICY: ToolkitPolicy = {
   toolkit: "googlecalendar",
   executionEnabled: true,
+  approvalRequired: ["GOOGLECALENDAR_CREATE_EVENT"],
   projectResult: projectGoogleCalendarResult,
   tools: {
     // Read-only. Approved for Stage 3E.
@@ -157,13 +157,14 @@ const GOOGLECALENDAR_POLICY: ToolkitPolicy = {
  * GitHub: read-only profile.
  *
  * Only the exact repository, issue, pull-request, commit, branch and tree
- * reads below can execute without approval. No GitHub write is in
- * `approvalRequired`, so every GitHub write is refused. Destructive and
- * unknown actions remain refused.
+ * reads below can execute without approval. Creating a pull request is the
+ * sole approval-gated GitHub write. Other writes, destructive and unknown
+ * actions remain refused.
  */
 const GITHUB_POLICY: ToolkitPolicy = {
   toolkit: "github",
   executionEnabled: true,
+  approvalRequired: ["GITHUB_CREATE_A_PULL_REQUEST"],
   projectResult: projectGitHubResult,
   tools: {
     GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER: "read",

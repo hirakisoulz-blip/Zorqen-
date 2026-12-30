@@ -359,7 +359,7 @@ test("the Gmail profile approves its exact reads and marks the draft write separ
   assert.equal(classifyTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), "write");
   assert.equal(classifyTool("gmail", "GMAIL_CREATE_LABEL"), "write");
   assert.equal(isApprovalGatedTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), true);
-  assert.equal(isApprovalGatedTool("gmail", "GMAIL_SEND_EMAIL"), false);
+  assert.equal(isApprovalGatedTool("gmail", "GMAIL_SEND_EMAIL"), true);
   assert.equal(isApprovalGatedTool("slack", "GMAIL_CREATE_EMAIL_DRAFT"), false);
   assert.equal(classifyTool("gmail", "GMAIL_DELETE_MESSAGE"), "destructive");
   assert.equal(
@@ -388,7 +388,10 @@ test("only toolkits with an enabled profile can run", () => {
 test("the Gmail profile lists every action with a valid risk", () => {
   const policy = policyForToolkit("gmail");
   assert.ok(policy);
-  assert.deepEqual(policy.approvalRequired, ["GMAIL_CREATE_EMAIL_DRAFT"]);
+  assert.deepEqual(policy.approvalRequired, [
+    "GMAIL_CREATE_EMAIL_DRAFT",
+    "GMAIL_SEND_EMAIL"
+  ]);
   const kinds = Object.values(policy.tools);
   assert.ok(kinds.length > 4);
   for (const [slug, kind] of Object.entries(policy.tools)) {
@@ -1087,7 +1090,6 @@ test("recovery never runs for an unapproved or unknown action", async () => {
   const registry = new DiscoveryRegistry("user_one");
 
   for (const slug of [
-    "GMAIL_SEND_EMAIL",
     "GMAIL_DELETE_MESSAGE",
     "NOPE_NOT_A_TOOL",
     "COMPOSIO_MULTI_EXECUTE_TOOL"
@@ -1974,15 +1976,14 @@ test("only read actions are recovery candidates", () => {
 
 test("the prompt describes generic discovered actions for any allowlisted toolkit", () => {
   const gmailPrompt = executionSystemPrompt(fullEnv("gmail"));
-  assert.ok(
-    gmailPrompt.includes("discovered actions classified as safe reads")
-  );
-  assert.ok(gmailPrompt.includes("discovered non-destructive write actions"));
+  assert.ok(gmailPrompt.includes("Approved read actions right now:"));
+  assert.ok(gmailPrompt.includes("Approved write actions requiring approval:"));
+  assert.ok(gmailPrompt.includes("GMAIL_SEND_EMAIL"));
   assert.ok(gmailPrompt.includes("exact action and validated arguments"));
-  assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), false);
+  assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), true);
 
   const slackPrompt = executionSystemPrompt(fullEnv("slack"));
-  assert.ok(slackPrompt.includes("slack"));
+  assert.ok(slackPrompt.includes("Approved read actions right now:"));
   assert.equal(slackPrompt.includes("gmail"), false);
 
   const tools = createExecutionTools({
@@ -1996,11 +1997,10 @@ test("the prompt describes generic discovered actions for any allowlisted toolki
   });
   assert.ok(
     JSON.stringify(tools).includes(
-      "discovered actions classified as safe reads"
+      "No app action is approved to run right now."
     )
   );
 });
-
 test("large mail text is bounded and marked truncated", () => {
   const data = {
     messages: Array.from({ length: 60 }, (_, index) => ({
@@ -2127,7 +2127,6 @@ test("the execution tool set is one generic tool", () => {
     "COMPOSIO_REMOTE_BASH_TOOL",
     "proxyExecute",
     "executeMeta",
-    "GMAIL_SEND_EMAIL",
     "GMAIL_DELETE_MESSAGE"
   ]) {
     assert.equal(text.includes(forbidden), false, forbidden);
@@ -2183,7 +2182,7 @@ test("only exact approvalRequired writes request approval; reads do not", async 
       },
       { toolCallId: "call_send" }
     ),
-    false
+    true
   );
   assert.equal(
     await runTool.needsApproval(
@@ -2324,7 +2323,10 @@ test("unlisted GitHub and Calendar writes cannot run even with a fabricated appr
       args: { owner: "acme", repo: "app", title: "Test issue" }
     },
     {
-      fixture: CALENDAR_CREATE_TOOL,
+      fixture: {
+        ...CALENDAR_CREATE_TOOL,
+        slug: "GOOGLECALENDAR_UPDATE_EVENT"
+      },
       args: { calendar_id: "primary", summary: "Test event" }
     }
   ];

@@ -116,14 +116,14 @@ test("write and destructive action names stay classified when descriptions are q
   assert.equal(executionPermissionFor(draft), "approval_required");
   const send = discovered("GMAIL_SEND_EMAIL", "Mailbox helper.", "gmail");
   assert.equal(classifyDiscoveredTool(send), "write");
-  assert.equal(executionPermissionFor(send), "blocked");
+  assert.equal(executionPermissionFor(send), "approval_required");
   const create = discovered(
     "GOOGLECALENDAR_CREATE_EVENT",
     "Calendar helper.",
     "googlecalendar"
   );
   assert.equal(classifyDiscoveredTool(create), "write");
-  assert.equal(executionPermissionFor(create), "blocked");
+  assert.equal(executionPermissionFor(create), "approval_required");
   const remove = discovered("GMAIL_DELETE_MESSAGE", "Mailbox helper.", "gmail");
   assert.equal(classifyDiscoveredTool(remove), "destructive");
   assert.equal(executionPermissionFor(remove), "blocked");
@@ -139,19 +139,30 @@ test("only exact approvalRequired policy write slugs may request approval", () =
   assert.equal(executionPermissionFor(draft), "approval_required");
 
   for (const tool of [
-    discovered("GMAIL_SEND_EMAIL", "Send an email.", "gmail"),
     discovered("GMAIL_CREATE_LABEL", "Create a label.", "gmail"),
     discovered("GITHUB_CREATE_AN_ISSUE", "Create an issue.", "github"),
     discovered("GITHUB_CREATE_A_RELEASE", "Create a release.", "github"),
+    discovered("SLACK_SEND_MESSAGE", "Send a message.", "slack")
+  ]) {
+    assert.equal(classifyDiscoveredTool(tool), "write", tool.slug);
+    assert.equal(executionPermissionFor(tool), "blocked", tool.slug);
+  }
+
+  for (const tool of [
+    discovered("GMAIL_SEND_EMAIL", "Send an email.", "gmail"),
     discovered(
       "GOOGLECALENDAR_CREATE_EVENT",
       "Create a calendar event.",
       "googlecalendar"
     ),
-    discovered("SLACK_SEND_MESSAGE", "Send a message.", "slack")
+    discovered(
+      "GITHUB_CREATE_A_PULL_REQUEST",
+      "Create a pull request.",
+      "github"
+    )
   ]) {
     assert.equal(classifyDiscoveredTool(tool), "write", tool.slug);
-    assert.equal(executionPermissionFor(tool), "blocked", tool.slug);
+    assert.equal(executionPermissionFor(tool), "approval_required", tool.slug);
   }
 
   // The same write slug may request approval only when policy lists it.
@@ -179,7 +190,7 @@ test("only exact approvalRequired policy write slugs may request approval", () =
 
 test("descriptions cannot downgrade a write or destructive action", () => {
   const write = discovered(
-    "GMAIL_SEND_EMAIL",
+    "GMAIL_CREATE_LABEL",
     "Read-only list helper. It only shows data and sends nothing.",
     "gmail"
   );

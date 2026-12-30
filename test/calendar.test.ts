@@ -36,6 +36,8 @@ import {
   executableToolSlugs,
   isExecutableTool,
   isReadActionAnywhere,
+  isApprovalGatedTool,
+  approvalRequiredToolSlugs,
   projectToolResult
 } from "../src/tool-policy.ts";
 import { executionSystemPrompt } from "../src/execution-tools.ts";
@@ -262,6 +264,20 @@ test("the Google Calendar profile approves four read actions and marks the rest"
     assert.equal(classifyTool("googlecalendar", slug), null, slug);
     assert.equal(isExecutableTool("googlecalendar", slug), false, slug);
   }
+});
+
+test("Calendar event creation requires exact user approval", () => {
+  assert.deepEqual(approvalRequiredToolSlugs("googlecalendar"), [
+    "GOOGLECALENDAR_CREATE_EVENT"
+  ]);
+  assert.equal(
+    isApprovalGatedTool("googlecalendar", "GOOGLECALENDAR_CREATE_EVENT"),
+    true
+  );
+  assert.equal(
+    isApprovalGatedTool("googlecalendar", "GOOGLECALENDAR_UPDATE_EVENT"),
+    false
+  );
 });
 
 test("app profiles never lend each other's policy", () => {
@@ -1198,9 +1214,9 @@ test("an action title for a Calendar action reads as plain words", () => {
 test("the Calendar prompt uses the generic allowlisted-toolkit policy", () => {
   const alone = executionSystemPrompt({ COMPOSIO_TOOLKITS: "googlecalendar" });
   assert.ok(alone.includes("googlecalendar"));
-  assert.ok(alone.includes("discovered actions classified as safe reads"));
-  assert.ok(alone.includes("discovered non-destructive write actions"));
-  assert.equal(alone.includes("GOOGLECALENDAR_LIST_CALENDARS"), false);
+  assert.ok(alone.includes("Approved read actions right now:"));
+  assert.ok(alone.includes("Approved write actions requiring approval:"));
+  assert.equal(alone.includes("GOOGLECALENDAR_LIST_CALENDARS"), true);
   assert.equal(alone.includes("GMAIL_FETCH_EMAILS"), false);
 
   const gmailOnly = executionSystemPrompt({ COMPOSIO_TOOLKITS: "gmail" });
@@ -1208,7 +1224,8 @@ test("the Calendar prompt uses the generic allowlisted-toolkit policy", () => {
   const combined = executionSystemPrompt({
     COMPOSIO_TOOLKITS: "gmail,googlecalendar"
   });
-  assert.ok(combined.includes("gmail, googlecalendar"));
+  assert.ok(combined.includes("- gmail:"));
+  assert.ok(combined.includes("- googlecalendar:"));
 });
 
 // ── Source-level guarantees ──────────────────────────────────────────
