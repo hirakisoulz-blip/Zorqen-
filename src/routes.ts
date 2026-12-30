@@ -44,6 +44,10 @@ export interface AgentRouteHooks {
 export interface RouteDeps {
   /** Resolve the named ChatAgent instance. */
   getAgent: (env: Env, agentName: string) => Promise<AgentStub>;
+  /** Resolve a public conversation ID through the verified account agent. */
+  getConversationTarget?: (env: Env, agentName: string, conversationId: string) => Promise<string | null>;
+  /** Resolve the private conversation object with verified owner props. */
+  getConversationAgent?: (env: Env, physicalName: string, userId: string, conversationId: string) => Promise<AgentStub>;
   /** Hand `/agents/*` to the agents router, with the identity guards. */
   routeAgentRequest: (
     request: Request,
@@ -144,6 +148,19 @@ async function handleChat(request: Request, env: Env, deps: RouteDeps) {
   return agent.fetch(request);
 }
 
+/** Route a public conversation ID through the signed-in user's account directory. */
+async function handleConversationChat(request: Request, env: Env, deps: RouteDeps, conversationId: string) {
+  const missing = missingSecrets(env);
+  if (missing) return missing;
+  const userId = await getSessionUserId(request, env);
+  if (!userId) return unauthorized();
+  const agentName = safeAgentNameForUser(userId);
+  if (!agentName || !deps.getConversationTarget || !deps.getConversationAgent) return new Response("Not found", { status: 404 });
+  const physicalName = await deps.getConversationTarget(env, agentName, conversationId);
+  if (!physicalName) return new Response("Not found", { status: 404 });
+  const conversation = await deps.getConversationAgent(env, physicalName, userId, conversationId);
+  return conversation.fetch(request);
+}
 /**
  * Gate `/agents/*` too, so the browser cannot reach another user's agent by
  * guessing its name. The MCP OAuth callback (`.../callback`) is allowed for the
@@ -190,8 +207,12 @@ export async function routeRequest(
     if (appsResponse) return appsResponse;
     return new Response("Not found", { status: 404 });
   }
-  if (url.pathname === "/chat" || url.pathname.startsWith("/chat/")) {
+  if (url.pathname === "/chat") {
     return handleChat(request, env, deps);
+  }
+  if (url.pathname.startsWith("/chat/")) {
+    const conversationId = url.pathname.slice("/chat/".length).split("/")[0] ?? "";
+    return handleConversationChat(request, env, deps, decodeURIComponent(conversationId));
   }
 
   return (
