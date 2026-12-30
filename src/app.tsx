@@ -215,6 +215,23 @@ interface AppsNotice {
   slug: string;
 }
 
+interface AutomationItem {
+  id: string;
+  description: string;
+  type: string;
+  time: number;
+  cron?: string;
+  intervalSeconds?: number;
+}
+
+interface AutomationRun {
+  id: string;
+  schedule_id: string;
+  description: string;
+  status: "triggered" | "failed";
+  executed_at: number;
+}
+
 function appStatusText(app: AppItem): string {
   switch (app.state) {
     case "connected":
@@ -658,13 +675,58 @@ function AppsPanel() {
   );
 }
 
-function AutomationsPanel({ onOpenChat }: { onOpenChat: () => void }) {
+function AutomationsPanel({
+  onOpenChat,
+  onLoad,
+  onCancel
+}: {
+  onOpenChat: () => void;
+  onLoad: () => Promise<AutomationItem[]>;
+  onCancel: (id: string) => Promise<boolean>;
+}) {
+  const [items, setItems] = useState<AutomationItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      setItems(await onLoad());
+      setError("");
+    } catch {
+      setError("Automations could not be loaded. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }, [onLoad]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const cancel = async (id: string) => {
+    setBusyId(id);
+    try {
+      const cancelled = await onCancel(id);
+      if (!cancelled) {
+        setError("This automation could not be cancelled. Refresh and try again.");
+        return;
+      }
+      await refresh();
+    } catch {
+      setError("This automation could not be cancelled. Please try again.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div className="h-full overflow-y-auto">
       <div className="max-w-3xl mx-auto px-5 py-6 space-y-5">
         <SectionHeader
           title="Automations"
-          description="Scheduled tasks are not listed in this tab yet."
+          description="Manage your scheduled reminders."
           action={
             <Button
               variant="primary"
@@ -675,42 +737,129 @@ function AutomationsPanel({ onOpenChat }: { onOpenChat: () => void }) {
             </Button>
           }
         />
-        <EmptyCard
-          icon={<LightningIcon size={30} />}
-          title="Automations aren't listed here yet"
-        >
+        {error && (
+          <Text size="sm" variant="secondary">
+            {error}
+          </Text>
+        )}
+        {loading ? (
+          <Text size="sm" variant="secondary">Loading automations…</Text>
+        ) : items.length === 0 ? (
+          <EmptyCard
+            icon={<LightningIcon size={30} />}
+            title="No scheduled reminders"
+          >
+            <div className="space-y-3">
+              <Text size="sm" variant="secondary">
+                Ask Zorqen in chat to remind you at a specific time or on a
+                recurring schedule. Your scheduled reminders will appear here.
+              </Text>
+              <Button variant="outline" size="sm" onClick={onOpenChat}>
+                Create a reminder
+              </Button>
+            </div>
+          </EmptyCard>
+        ) : (
           <div className="space-y-3">
-            <Text size="sm" variant="secondary">
-              Tasks you schedule in chat still run as planned, but they are not
-              shown or managed in this tab yet. Use chat to create, check or
-              cancel a scheduled task.
-            </Text>
-            <Button variant="outline" size="sm" onClick={onOpenChat}>
-              Go to chat
-            </Button>
+            {items.map((item) => (
+              <Surface
+                key={item.id}
+                className="rounded-xl ring ring-kumo-line p-4 flex flex-col gap-3"
+              >
+                <div className="min-w-0 space-y-1">
+                  <Text size="sm" bold>{item.description}</Text>
+                  <Text size="xs" variant="secondary">
+                    Next run: {new Date(item.time * 1000).toLocaleString()}
+                  </Text>
+                  <Text size="xs" variant="secondary">
+                    {item.type === "cron" && item.cron
+                      ? `Recurring · ${item.cron}`
+                      : item.type === "interval" && item.intervalSeconds
+                        ? `Repeats every ${item.intervalSeconds} seconds`
+                        : "One-time reminder"}
+                  </Text>
+                </div>
+                <div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busyId !== null}
+                    onClick={() => void cancel(item.id)}
+                  >
+                    {busyId === item.id ? "Cancelling…" : "Cancel reminder"}
+                  </Button>
+                </div>
+              </Surface>
+            ))}
           </div>
-        </EmptyCard>
+        )}
       </div>
     </div>
   );
 }
 
-function HistoryPanel() {
+function HistoryPanel({ onLoad }: { onLoad: () => Promise<AutomationRun[]> }) {
+  const [items, setItems] = useState<AutomationRun[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      setItems(await onLoad());
+      setError("");
+    } catch {
+      setError("History could not be loaded. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }, [onLoad]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
   return (
     <div className="h-full overflow-y-auto">
       <div className="max-w-3xl mx-auto px-5 py-6 space-y-5">
         <SectionHeader
           title="History"
-          description="Runs of your automations, newest first."
+          description="Your recent scheduled reminder activity."
         />
-        <EmptyCard
-          icon={<ClockCounterClockwiseIcon size={30} />}
-          title="No runs yet"
-        >
-          <Text size="sm" variant="secondary">
-            When an automation runs, its record will show here.
-          </Text>
-        </EmptyCard>
+        {error && (
+          <Text size="sm" variant="secondary">{error}</Text>
+        )}
+        {loading ? (
+          <Text size="sm" variant="secondary">Loading history…</Text>
+        ) : items.length === 0 ? (
+          <EmptyCard
+            icon={<ClockCounterClockwiseIcon size={30} />}
+            title="No reminder activity yet"
+          >
+            <Text size="sm" variant="secondary">
+              When a scheduled reminder is triggered, its record will appear here.
+            </Text>
+          </EmptyCard>
+        ) : (
+          <div className="space-y-3">
+            {items.map((item) => (
+              <Surface
+                key={item.id}
+                className="rounded-xl ring ring-kumo-line p-4 space-y-2"
+              >
+                <Text size="sm" bold>{item.description}</Text>
+                <div className="flex items-center justify-between gap-3">
+                  <Text size="xs" variant="secondary">
+                    {new Date(item.executed_at).toLocaleString()}
+                  </Text>
+                  <Text size="xs" variant="secondary">
+                    {item.status === "triggered" ? "Reminder triggered" : "Failed"}
+                  </Text>
+                </div>
+              </Surface>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -843,7 +992,7 @@ function Chat() {
           const data = JSON.parse(String(message.data));
           if (data.type === "scheduled-task") {
             toasts.add({
-              title: "Scheduled task completed",
+              title: "Scheduled reminder triggered",
               description: data.description,
               timeout: 0
             });
@@ -878,6 +1027,20 @@ function Chat() {
       }
     }
   });
+
+  const loadAutomations = useCallback(async (): Promise<AutomationItem[]> => {
+    const result = await agent.call("listAutomations", []);
+    return Array.isArray(result) ? (result as AutomationItem[]) : [];
+  }, [agent]);
+
+  const cancelAutomation = useCallback(async (id: string): Promise<boolean> => {
+    return (await agent.call("cancelAutomation", [id])) === true;
+  }, [agent]);
+
+  const loadAutomationHistory = useCallback(async (): Promise<AutomationRun[]> => {
+    const result = await agent.call("listAutomationHistory", []);
+    return Array.isArray(result) ? (result as AutomationRun[]) : [];
+  }, [agent]);
 
   const isStreaming = status === "streaming" || status === "submitted";
 
@@ -1310,9 +1473,15 @@ function Chat() {
 
             {activeTab === "apps" && <AppsPanel />}
             {activeTab === "automations" && (
-              <AutomationsPanel onOpenChat={() => setActiveTab("chat")} />
+              <AutomationsPanel
+                onOpenChat={() => setActiveTab("chat")}
+                onLoad={loadAutomations}
+                onCancel={cancelAutomation}
+              />
             )}
-            {activeTab === "history" && <HistoryPanel />}
+            {activeTab === "history" && (
+              <HistoryPanel onLoad={loadAutomationHistory} />
+            )}
           </>
         )}
       </main>
