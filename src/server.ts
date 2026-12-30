@@ -55,7 +55,10 @@ interface AccountAgentRpc {
   listAutomations(): Promise<AutomationView[]>;
   cancelAutomation(scheduleId: string): Promise<boolean>;
   listAutomationHistory(): Promise<AutomationHistoryRecord[]>;
-  scheduleReminder(input: string | number, description: string): Promise<boolean>;
+  scheduleReminder(
+    input: string | number,
+    description: string
+  ): Promise<boolean>;
 }
 
 export class ChatAgent extends AIChatAgent<
@@ -244,10 +247,11 @@ export class ChatAgent extends AIChatAgent<
       throw new Error("Not authenticated");
     }
 
-    const rows = this.sql<AutomationHistoryRecord>`SELECT id, schedule_id, description, status, executed_at
-      FROM automation_runs
-      ORDER BY executed_at DESC
-      LIMIT 100`;
+    const rows = this
+      .sql<AutomationHistoryRecord>`SELECT id, schedule_id, description, status, executed_at
+        FROM automation_runs
+        ORDER BY executed_at DESC
+        LIMIT 100`;
 
     // Materialize SQLite cursor rows before returning them over Agent RPC.
     return Array.from(rows);
