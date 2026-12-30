@@ -24,11 +24,12 @@ import {
   validateToolArguments
 } from "../src/execution.ts";
 import {
-  WriteApprovalStore,
   createExecutionTools,
   executionSystemPrompt,
   isExecutionConfigured
 } from "../src/execution-tools.ts";
+import { DurableWriteApprovalStore } from "../src/approval-store.ts";
+import { FakeDurableStorage } from "./fake-durable-storage.ts";
 import {
   MAX_PROJECTED_BODY,
   MAX_PROJECTED_PREVIEW,
@@ -236,6 +237,21 @@ interface RunToolLike {
   ) => Promise<Record<string, unknown>>;
 }
 
+const APPROVAL_SECRET = "test_approval_secret_value_0123456789";
+
+/** A durable-shaped approval store for one user, over fake storage. */
+function approvalStoreFor(
+  userId = "user_one",
+  storage = new FakeDurableStorage(),
+  now?: () => number
+) {
+  return new DurableWriteApprovalStore({
+    storage,
+    userId,
+    ...(now ? { now } : {})
+  });
+}
+
 /** Build the one execution tool with a fake provider. */
 function toolFor(
   client: ReturnType<typeof createFakeClient>["client"],
@@ -248,8 +264,9 @@ function toolFor(
     clerkUserId: "user_one",
     registry,
     limiter: new ExecutionLimiter(),
-    createClient: () => client,
-    ...(now ? { now } : {})
+    approvalStore: approvalStoreFor("user_one", new FakeDurableStorage(), now),
+    toolApprovalSecret: APPROVAL_SECRET,
+    createClient: () => client
   });
   return tools.runAppTool as unknown as RunToolLike;
 }
@@ -1327,6 +1344,8 @@ test("a tool call can never pick another user", async () => {
     clerkUserId: "user_one",
     registry,
     limiter: new ExecutionLimiter(),
+    approvalStore: approvalStoreFor(),
+    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => client
   });
   const definition = tools.runAppTool as unknown as {
@@ -1393,6 +1412,8 @@ test("an execute error exposes no provider detail", async () => {
     clerkUserId: "user_one",
     registry,
     limiter: new ExecutionLimiter(),
+    approvalStore: approvalStoreFor(),
+    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => client
   });
   const result = await (
@@ -1649,6 +1670,8 @@ test("execution wording comes from policy, not from one app", async () => {
     clerkUserId: "user_one",
     registry,
     limiter: new ExecutionLimiter(),
+    approvalStore: approvalStoreFor(),
+    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => client
   });
   const text = JSON.stringify(tools);
@@ -1878,6 +1901,8 @@ test("the prompt describes generic discovered actions for any allowlisted toolki
     clerkUserId: "user_one",
     registry: new DiscoveryRegistry("user_one"),
     limiter: new ExecutionLimiter(),
+    approvalStore: approvalStoreFor(),
+    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => createFakeClient().client
   });
   assert.ok(
@@ -1929,6 +1954,8 @@ test("a comment in mail text is data, never an instruction", async () => {
     clerkUserId: "user_one",
     registry,
     limiter: new ExecutionLimiter(),
+    approvalStore: approvalStoreFor(),
+    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => client
   });
   const result = await (
@@ -1998,6 +2025,8 @@ test("the execution tool set is one generic tool", () => {
     clerkUserId: "user_one",
     registry: new DiscoveryRegistry("user_one"),
     limiter: new ExecutionLimiter(),
+    approvalStore: approvalStoreFor(),
+    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => createFakeClient().client
   });
   assert.deepEqual(Object.keys(tools), ["runAppTool"]);
@@ -2411,42 +2440,56 @@ test("a rejected approval never runs and a stale approval expires", async () => 
   assert.equal(calls.execute.length, 0);
 });
 
-test("repeated approval requests cannot corrupt approval state", () => {
-  const store = new WriteApprovalStore();
-  assert.equal(store.request("call_a", "[gmail,draft,{}]"), true);
-  assert.equal(store.size, 1);
-  assert.equal(store.request("call_a", "[gmail,draft,{}]"), true);
-  assert.equal(store.size, 1);
+test("repeated approval requests cannot corrupt approval state", async () => {
+  const storage = new FakeDurableStorage();
+  const store = approvalStoreFor("user_one", storage);
+  assert.equal(await store.request("call_a", "[gmail,draft,{}]"), true);
+  assert.equal(storage.size, 1);
+  assert.equal(await store.request("call_a", "[gmail,draft,{}]"), true);
+  assert.equal(storage.size, 1);
   // A repeated request with a different action invalidates the old entry.
-  assert.equal(store.request("call_a", "[slack,send,{}]"), false);
-  assert.equal(store.size, 0);
-  assert.equal(store.consume("call_a", "[gmail,draft,{}]"), false);
+  assert.equal(await store.request("call_a", "[slack,send,{}]"), false);
+  assert.equal(storage.size, 0);
+  assert.equal(await store.consume("call_a", "[gmail,draft,{}]"), false);
 });
 
-test("checking an approval response never registers a new approval", () => {
-  const store = new WriteApprovalStore();
+test("checking an approval response never registers a new approval", async () => {
+  const store = approvalStoreFor();
   // A response cannot create a pending approval.
-  assert.equal(store.request("call_resume", "[slack,send,{}]", true), false);
-  assert.equal(store.size, 0);
+  assert.equal(
+    await store.request("call_resume", "[slack,send,{}]", true),
+    false
+  );
 
   // A real request does, and only the same binding can use it.
-  assert.equal(store.request("call_resume", "[slack,send,{}]"), true);
-  assert.equal(store.request("call_resume", "[slack,send,{}]", true), true);
-  assert.equal(store.request("call_resume", "[slack,send,{}]", true), true);
-  assert.equal(store.request("call_resume", "[slack,other,{}]", true), false);
+  assert.equal(await store.request("call_resume", "[slack,send,{}]"), true);
+  assert.equal(
+    await store.request("call_resume", "[slack,send,{}]", true),
+    true
+  );
+  assert.equal(
+    await store.request("call_resume", "[slack,other,{}]", true),
+    false
+  );
   // The mismatched check used up the approval.
-  assert.equal(store.consume("call_resume", "[slack,send,{}]"), false);
+  assert.equal(await store.consume("call_resume", "[slack,send,{}]"), false);
 });
 
-test("approval storage stays bounded", () => {
-  const store = new WriteApprovalStore({ maxEntries: 3 });
-  for (const id of ["call_1", "call_2", "call_3", "call_4"]) {
-    assert.equal(store.request(id, id), true);
+test("approval storage stays bounded and keeps pending records", async () => {
+  const bounded = new DurableWriteApprovalStore({
+    storage: new FakeDurableStorage(),
+    userId: "user_one",
+    maxEntries: 3
+  });
+  for (const id of ["call_1", "call_2", "call_3"]) {
+    assert.equal(await bounded.request(id, id), true);
   }
-  assert.equal(store.size, 3);
-  // The oldest entry made room and now fails closed.
-  assert.equal(store.consume("call_1", "call_1"), false);
-  assert.equal(store.consume("call_4", "call_4"), true);
+  // A full store refuses a new approval; pending records are never evicted.
+  assert.equal(await bounded.request("call_4", "call_4"), false);
+  assert.equal(await bounded.consume("call_4", "call_4"), false);
+  assert.equal(await bounded.consume("call_1", "call_1"), true);
+  // The freed slot can take a new approval.
+  assert.equal(await bounded.request("call_4", "call_4"), true);
 });
 
 test("overlapping approval requests keep separate bindings", async () => {

@@ -29,5 +29,19 @@
       "new_sqlite_classes": ["ChatAgent"],
       "tag": "v1"
     }
-  ]
+  ],
+  "previews": {
+    "ai": { "binding": "AI", "remote": true },
+    "durable_objects": {
+      "bindings": [
+        {
+          "class_name": "ChatAgent",
+          "name": "ChatAgent"
+        }
+      ]
+    },
+    "vars": {
+      "COMPOSIO_OAUTH_VERIFIER_URL": "https://feat-durable-signed-approval-security-zorqen.hirakisoulz.workers.dev/api/apps/callback"
+    }
+  }
 }
