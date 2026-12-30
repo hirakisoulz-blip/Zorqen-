@@ -1040,10 +1040,7 @@ function Chat() {
           output: {
             timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             localTime: now.toLocaleTimeString(),
-            localDateTime: formatLocalDateTimeWithOffset(
-              now,
-              utcOffsetMinutes
-            ),
+            localDateTime: formatLocalDateTimeWithOffset(now, utcOffsetMinutes),
             utcOffsetMinutes
           }
         });
