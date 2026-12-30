@@ -174,7 +174,12 @@ async function handleConversationChat(
   }
   const physicalName = await deps.getConversationTarget(env, agentName, conversationId);
   if (!physicalName) return new Response("Not found", { status: 404 });
-  const conversation = await deps.getConversationAgent(env, physicalName, userId, conversationId);
+  const conversation = await deps.getConversationAgent(
+    env,
+    physicalName,
+    userId,
+    conversationId
+  );
   return conversation.fetch(request);
 }
 /**
