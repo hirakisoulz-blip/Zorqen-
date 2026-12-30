@@ -1229,7 +1229,15 @@ function Chat() {
         .catch(() => undefined);
     }
     if (textareaRef.current) textareaRef.current.style.height = "auto";
-  }, [input, attachments, isStreaming, sendMessage, activeConversationId, agent, refreshConversations]);
+  }, [
+    input,
+    attachments,
+    isStreaming,
+    sendMessage,
+    activeConversationId,
+    agent,
+    refreshConversations
+  ]);
 
   return (
     <div
@@ -1417,7 +1425,10 @@ function Chat() {
                                 });
                                 if (activeConversationId) {
                                   void agent
-                                    .call("setConversationTitleFromMessage", [activeConversationId, prompt])
+                                    .call("setConversationTitleFromMessage", [
+                                      activeConversationId,
+                                      prompt
+                                    ])
                                     .then(() => refreshConversations())
                                     .catch(() => undefined);
                                 }
