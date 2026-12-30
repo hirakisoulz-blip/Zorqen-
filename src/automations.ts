@@ -54,7 +54,7 @@ export function parseFutureScheduleDate(
   now = Date.now()
 ): Date | null {
   if (typeof value !== "string") return null;
-  if (!/T.*(?:Z|[+-]\\d{2}:\\d{2})$/i.test(value)) return null;
+  if (!/T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return null;
 
   const date = new Date(value);
   if (!Number.isFinite(date.getTime()) || date.getTime() <= now) return null;
