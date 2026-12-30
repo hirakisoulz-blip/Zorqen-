@@ -426,6 +426,47 @@ test("a schema reference is filled from the read-only catalogue", async () => {
   assert.equal(calls.retrieveTool.length, 1);
 });
 
+test("falls back to the raw tool-list endpoint when single schema retrieval fails", async () => {
+  const full = {
+    type: "object",
+    properties: { summary: { type: "string" }, start: { type: "object" } },
+    required: ["summary", "start"]
+  };
+  const { client, calls } = createFakeClient({
+    searchTools: [
+      {
+        ...CALENDAR_TOOL,
+        inputSchema: undefined,
+        schemaRefOnly: true,
+        fullSchema: full
+      }
+    ],
+    fail: { retrieveTool: "single-tool schema endpoint unavailable" }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await searchAppTools(
+    client,
+    "user_one",
+    "create a calendar event",
+    env(),
+    registry
+  );
+
+  const result = await getAppToolSchemas(
+    client,
+    "user_one",
+    ["GOOGLECALENDAR_CREATE_EVENT"],
+    env(),
+    registry
+  );
+
+  assert.deepEqual(result.failedSlugs, []);
+  assert.equal(result.schemas[0]?.schemaAvailable, true);
+  assert.deepEqual(result.schemas[0]?.inputSchema, full);
+  assert.deepEqual(calls.retrieveTool, ["GOOGLECALENDAR_CREATE_EVENT"]);
+  assert.deepEqual(calls.retrieveTools, [["GOOGLECALENDAR_CREATE_EVENT"]]);
+});
+
 test("a missing full schema is reported safely", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [
@@ -477,7 +518,10 @@ test("a catalogue toolkit mismatch is refused", async () => {
 test("a catalogue read failure is safe and typed", async () => {
   const { client } = createFakeClient({
     searchTools: [{ ...GMAIL_TOOL, schemaRefOnly: true }],
-    fail: { retrieveTool: "upstream 500 token=ak_live_secret" }
+    fail: {
+      retrieveTool: "upstream 500 token=ak_live_secret",
+      retrieveTools: "upstream 500 token=ak_live_secret"
+    }
   });
   const registry = new DiscoveryRegistry("user_one");
   await searchAppTools(client, "user_one", "send an email", env(), registry);

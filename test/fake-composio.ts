@@ -67,6 +67,7 @@ export interface FakeOptions {
       | "completeAuth"
       | "search"
       | "retrieveTool"
+      | "retrieveTools"
       | "execute",
       string
     >
@@ -101,6 +102,7 @@ export function createFakeClient(options: FakeOptions = {}) {
     completed: [] as Array<{ userId: string; sessionUri: string }>,
     search: [] as Array<{ query: string; toolkits?: string[] }>,
     retrieveTool: [] as string[],
+    retrieveTools: [] as string[][],
     execute: [] as Array<{
       toolSlug: string;
       arguments: Record<string, unknown>;
@@ -361,6 +363,24 @@ export function createFakeClient(options: FakeOptions = {}) {
           },
           inputParameters
         };
+      },
+      getRawComposioTools: async (query: { tools?: string[] }) => {
+        const slugs = query.tools ?? [];
+        calls.retrieveTools.push(slugs);
+        mustFail("retrieveTools");
+        return (options.searchTools ?? [])
+          .filter((tool) => slugs.includes(tool.slug))
+          .map((tool) => ({
+            slug: tool.slug,
+            name: tool.slug,
+            description: tool.description,
+            toolkit: {
+              slug: tool.catalogueToolkit ?? tool.toolkit,
+              name: tool.catalogueToolkit ?? tool.toolkit
+            },
+            inputParameters: tool.fullSchema ?? tool.inputSchema
+          }))
+          .filter((tool) => tool.inputParameters);
       }
     },
     toolkits: {
