@@ -172,7 +172,11 @@ async function handleConversationChat(
   if (!agentName || !deps.getConversationTarget || !deps.getConversationAgent) {
     return new Response("Not found", { status: 404 });
   }
-  const physicalName = await deps.getConversationTarget(env, agentName, conversationId);
+  const physicalName = await deps.getConversationTarget(
+    env,
+    agentName,
+    conversationId
+  );
   if (!physicalName) return new Response("Not found", { status: 404 });
   const conversation = await deps.getConversationAgent(
     env,
@@ -232,7 +236,8 @@ export async function routeRequest(
     return handleChat(request, env, deps);
   }
   if (url.pathname.startsWith("/chat/")) {
-    const conversationId = url.pathname.slice("/chat/".length).split("/")[0] ?? "";
+    const conversationId =
+      url.pathname.slice("/chat/".length).split("/")[0] ?? "";
     return handleConversationChat(request, env, deps, conversationId);
   }
 
