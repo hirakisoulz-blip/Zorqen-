@@ -87,7 +87,7 @@ test("formats browser-local date-time with an explicit UTC offset", async () => 
 
   assert.match(
     formatLocalDateTimeWithOffset(date, 180) ?? "",
-    /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+03:00$/
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+03:00$/
   );
   assert.equal(formatLocalDateTimeWithOffset(date, 900), null);
   assert.equal(formatLocalDateTimeWithOffset(new Date("invalid"), 0), null);
