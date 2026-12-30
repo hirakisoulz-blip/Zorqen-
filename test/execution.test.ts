@@ -1997,7 +1997,7 @@ test("the prompt describes generic discovered actions for any allowlisted toolki
   });
   assert.ok(
     JSON.stringify(tools).includes(
-      "discovered actions classified as safe reads"
+      "Approved read actions right now:"
     )
   );
 });
