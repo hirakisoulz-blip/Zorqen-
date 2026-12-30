@@ -364,22 +364,22 @@ function AppCard({
       <div className="mt-auto flex flex-wrap gap-2">
         {confirming ? (
           <>
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={busy}
-                onClick={onDisconnect}
-              >
-                {disconnecting ? "Disconnecting…" : "Confirm disconnect"}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={busy}
-                onClick={onCancelDisconnect}
-              >
-                Cancel
-              </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={busy}
+              onClick={onDisconnect}
+            >
+              {disconnecting ? "Disconnecting…" : "Confirm disconnect"}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={onCancelDisconnect}
+            >
+              Cancel
+            </Button>
           </>
         ) : isConnected ? (
           <Button
