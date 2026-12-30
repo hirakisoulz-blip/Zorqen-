@@ -21,6 +21,10 @@
       {
         "class_name": "ChatAgent",
         "name": "ChatAgent"
+      },
+      {
+        "class_name": "ConversationAgent",
+        "name": "ConversationAgent"
       }
     ]
   },
@@ -28,6 +32,10 @@
     {
       "new_sqlite_classes": ["ChatAgent"],
       "tag": "v1"
+    },
+    {
+      "new_sqlite_classes": ["ConversationAgent"],
+      "tag": "v2"
     }
   ],
   "previews": {
@@ -37,6 +45,10 @@
         {
           "class_name": "ChatAgent",
           "name": "ChatAgent"
+        },
+        {
+          "class_name": "ConversationAgent",
+          "name": "ConversationAgent"
         }
       ]
     },

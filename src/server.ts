@@ -12,11 +12,16 @@ import {
   pruneMessages,
   stepCountIs,
   streamText,
+  type UIMessage,
   tool
 } from "ai";
 import { z } from "zod";
 import { routeRequest, type RouteDeps } from "./routes";
-import { clerkUserIdFromAgentName } from "./auth";
+import {
+  agentNameForUser,
+  clerkUserIdFromAgentName,
+  isVerifiedClerkUserId
+} from "./auth";
 import { DiscoveryRegistry } from "./discovery";
 import type { ComposioSessionStore } from "./composio";
 import { DurableWriteApprovalStore } from "./approval-store";
@@ -26,7 +31,11 @@ import {
   isDiscoveryConfigured
 } from "./discovery-tools";
 import { ExecutionLimiter } from "./execution";
-import { parseFutureScheduleDate, toAutomationView } from "./automations";
+import {
+  parseFutureScheduleDate,
+  toAutomationView,
+  type AutomationView
+} from "./automations";
 import {
   createExecutionTools,
   executionSystemPrompt,
@@ -34,7 +43,29 @@ import {
   usableToolApprovalSecret
 } from "./execution-tools";
 
-export class ChatAgent extends AIChatAgent<Env> {
+interface AutomationHistoryRecord {
+  id: string;
+  schedule_id: string;
+  description: string;
+  status: "triggered" | "failed";
+  executed_at: number;
+}
+
+interface AccountAgentRpc {
+  listAutomations(): Promise<AutomationView[]>;
+  cancelAutomation(scheduleId: string): Promise<boolean>;
+  listAutomationHistory(): Promise<AutomationHistoryRecord[]>;
+  scheduleReminder(
+    input: string | number,
+    description: string
+  ): Promise<boolean>;
+}
+
+export class ChatAgent extends AIChatAgent<
+  Env,
+  unknown,
+  { userId?: string; conversationId?: string }
+> {
   maxPersistedMessages = 100;
   chatRecovery = true;
   // Wait for MCP connections to be re-established after hibernation before
@@ -56,9 +87,51 @@ export class ChatAgent extends AIChatAgent<Env> {
   // hibernation. One agent instance belongs to one verified user.
   #approvalStore: DurableWriteApprovalStore | null = null;
   #approvalStoreUserId: string | null = null;
+  #ownerUserId: string | null = null;
+  #conversationId: string | null = null;
 
-  onStart() {
-    // Keep a bounded, per-user record of scheduled reminder triggers.
+  async onStart(props?: { userId?: string; conversationId?: string }) {
+    const namedUserId = clerkUserIdFromAgentName(this.name);
+    const storedUserId = await this.ctx.storage.get<string>(
+      "zorqen:owner-user-id"
+    );
+    const candidateUserId = namedUserId ?? props?.userId ?? storedUserId;
+    if (!candidateUserId || !isVerifiedClerkUserId(candidateUserId)) {
+      throw new Error("Conversation owner is not authenticated.");
+    }
+    if (storedUserId && storedUserId !== candidateUserId) {
+      throw new Error("Conversation owner cannot be changed.");
+    }
+    this.#ownerUserId = candidateUserId;
+    if (!storedUserId) {
+      await this.ctx.storage.put("zorqen:owner-user-id", candidateUserId);
+    }
+    const storedConversationId = await this.ctx.storage.get<string>(
+      "zorqen:conversation-id"
+    );
+    const candidateConversationId =
+      props?.conversationId ?? storedConversationId;
+    if (
+      candidateConversationId &&
+      /^[0-9a-f-]{36}$/i.test(candidateConversationId)
+    ) {
+      this.#conversationId = candidateConversationId;
+      if (!storedConversationId) {
+        await this.ctx.storage.put(
+          "zorqen:conversation-id",
+          candidateConversationId
+        );
+      }
+    }
+    this.sql`CREATE TABLE IF NOT EXISTS conversations (
+      id TEXT PRIMARY KEY,
+      physical_name TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      legacy_migrated INTEGER NOT NULL DEFAULT 1
+    )`;
+    // Keep a bounded, per-account record of scheduled reminder triggers.
     this.sql`CREATE TABLE IF NOT EXISTS automation_runs (
       id TEXT PRIMARY KEY,
       schedule_id TEXT NOT NULL,
@@ -94,24 +167,56 @@ export class ChatAgent extends AIChatAgent<Env> {
     await this.removeMcpServer(serverId);
   }
 
+  @callable()
+  async scheduleReminder(
+    input: string | number,
+    description: string
+  ): Promise<boolean> {
+    if (!this.#isAccountAgent() || !this.#accountUserId()) {
+      throw new Error("Not authenticated");
+    }
+    if (
+      (typeof input !== "string" && typeof input !== "number") ||
+      (typeof input === "number" && (!Number.isFinite(input) || input <= 0)) ||
+      (typeof input === "string" && (!input.trim() || input.length > 100))
+    ) {
+      throw new Error("Invalid reminder schedule");
+    }
+    if (typeof description !== "string") {
+      throw new Error("A reminder description is required.");
+    }
+    const safeDescription = description.trim().slice(0, 500);
+    if (!safeDescription)
+      throw new Error("A reminder description is required.");
+    const parsedDate =
+      typeof input === "string" ? parseFutureScheduleDate(input) : null;
+    await this.schedule(parsedDate ?? input, "executeTask", safeDescription);
+    return true;
+  }
   /** List only this user's scheduled reminder callbacks. */
   @callable()
-  async listAutomations() {
-    if (!clerkUserIdFromAgentName(this.name)) {
+  async listAutomations(): Promise<AutomationView[]> {
+    if (!this.#isAccountAgent()) {
+      return (await this.#accountAgent()).listAutomations();
+    }
+    if (!this.#accountUserId()) {
       throw new Error("Not authenticated");
     }
 
     const schedules = await this.listSchedules();
     return schedules
       .map((schedule) => toAutomationView(schedule))
-      .filter((schedule) => schedule !== null)
+      .filter((schedule): schedule is AutomationView => schedule !== null)
       .sort((a, b) => a.time - b.time);
   }
 
   /** Cancel only a reminder schedule owned by this user's Agent instance. */
   @callable()
-  async cancelAutomation(scheduleId: string) {
-    if (!clerkUserIdFromAgentName(this.name)) {
+  async cancelAutomation(scheduleId: string): Promise<boolean> {
+    if (!this.#isAccountAgent()) {
+      return (await this.#accountAgent()).cancelAutomation(scheduleId);
+    }
+    if (!this.#accountUserId()) {
       throw new Error("Not authenticated");
     }
     if (
@@ -134,26 +239,191 @@ export class ChatAgent extends AIChatAgent<Env> {
 
   /** Return a bounded history from this user's private Durable Object database. */
   @callable()
-  async listAutomationHistory() {
-    if (!clerkUserIdFromAgentName(this.name)) {
+  async listAutomationHistory(): Promise<AutomationHistoryRecord[]> {
+    if (!this.#isAccountAgent()) {
+      return (await this.#accountAgent()).listAutomationHistory();
+    }
+    if (!this.#accountUserId()) {
       throw new Error("Not authenticated");
     }
 
-    const rows = this.sql<{
-      id: string;
-      schedule_id: string;
-      description: string;
-      status: "triggered" | "failed";
-      executed_at: number;
-    }>`SELECT id, schedule_id, description, status, executed_at
-      FROM automation_runs
-      ORDER BY executed_at DESC
-      LIMIT 100`;
+    const rows = this
+      .sql<AutomationHistoryRecord>`SELECT id, schedule_id, description, status, executed_at
+        FROM automation_runs
+        ORDER BY executed_at DESC
+        LIMIT 100`;
 
     // Materialize SQLite cursor rows before returning them over Agent RPC.
     return Array.from(rows);
   }
 
+  @callable()
+  async ensureConversations() {
+    if (!this.#isAccountAgent() || !this.#accountUserId()) {
+      throw new Error("Not authenticated");
+    }
+    const existing = this.sql<{
+      id: string;
+      physical_name: string;
+      title: string;
+      created_at: number;
+      updated_at: number;
+      legacy_migrated: number;
+    }>`SELECT id, physical_name, title, created_at, updated_at, legacy_migrated
+      FROM conversations
+      ORDER BY updated_at DESC
+      LIMIT 100`;
+    let rows = Array.from(existing);
+    if (rows.length === 0) {
+      rows = [await this.#createConversationRecord("New chat", false)];
+    }
+    const legacy = rows.find((row) => row.legacy_migrated === 0);
+    if (legacy) {
+      const userId = this.#accountUserId()!;
+      const child = await getAgentByName(
+        this.env.ConversationAgent,
+        legacy.physical_name,
+        { props: { userId, conversationId: legacy.id } }
+      );
+      await child.importLegacyMessages(this.messages.slice(-100));
+      this.sql`UPDATE conversations
+        SET legacy_migrated = 1, updated_at = ${Date.now()}
+        WHERE id = ${legacy.id}`;
+    }
+    return this.listConversations();
+  }
+
+  @callable()
+  async listConversations() {
+    if (!this.#isAccountAgent() || !this.#accountUserId()) {
+      throw new Error("Not authenticated");
+    }
+    const rows = this.sql<{
+      id: string;
+      title: string;
+      created_at: number;
+      updated_at: number;
+    }>`SELECT id, title, created_at, updated_at
+      FROM conversations
+      ORDER BY updated_at DESC
+      LIMIT 100`;
+    return Array.from(rows).map((row) => ({
+      id: row.id,
+      title: row.title,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    }));
+  }
+
+  @callable()
+  async createConversation(title = "New chat") {
+    if (!this.#isAccountAgent() || !this.#accountUserId()) {
+      throw new Error("Not authenticated");
+    }
+    if (typeof title !== "string" || title.length > 500) {
+      throw new Error("Invalid conversation title");
+    }
+    const row = await this.#createConversationRecord(title, true);
+    return {
+      id: row.id,
+      title: row.title,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    };
+  }
+
+  async #createConversationRecord(title: string, migrated: boolean) {
+    const id = crypto.randomUUID();
+    const physicalName = crypto.randomUUID();
+    const now = Date.now();
+    const safeTitle = title.trim().slice(0, 80) || "New chat";
+    this.sql`INSERT INTO conversations (
+      id, physical_name, title, created_at, updated_at, legacy_migrated
+    ) VALUES (
+      ${id}, ${physicalName}, ${safeTitle}, ${now}, ${now}, ${migrated ? 1 : 0}
+    )`;
+    const userId = this.#accountUserId();
+    if (!userId) throw new Error("Not authenticated");
+    try {
+      await getAgentByName(this.env.ConversationAgent, physicalName, {
+        props: { userId, conversationId: id }
+      });
+    } catch (error) {
+      this.sql`DELETE FROM conversations WHERE id = ${id}`;
+      throw error;
+    }
+    return {
+      id,
+      physical_name: physicalName,
+      title: safeTitle,
+      created_at: now,
+      updated_at: now,
+      legacy_migrated: migrated ? 1 : 0
+    };
+  }
+
+  @callable()
+  async resolveConversationTarget(id: string) {
+    if (!this.#isAccountAgent() || !this.#accountUserId()) return null;
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+    const rows = this.sql<{ physical_name: string }>`SELECT physical_name
+      FROM conversations
+      WHERE id = ${id}
+      LIMIT 1`;
+    return Array.from(rows)[0]?.physical_name ?? null;
+  }
+
+  @callable()
+  async setConversationTitleFromMessage(id: string, text: string) {
+    if (!this.#isAccountAgent() || !this.#accountUserId()) return false;
+    if (
+      typeof id !== "string" ||
+      !/^[0-9a-f-]{36}$/i.test(id) ||
+      typeof text !== "string"
+    ) {
+      return false;
+    }
+    const title = text.trim().replace(/\s+/g, " ").slice(0, 64);
+    if (!title) return false;
+    const current = this.sql<{ title: string }>`SELECT title
+      FROM conversations
+      WHERE id = ${id}
+      LIMIT 1`;
+    const row = Array.from(current)[0];
+    if (!row) return false;
+    const nextTitle = row.title === "New chat" ? title : row.title;
+    this.sql`UPDATE conversations
+      SET title = ${nextTitle}, updated_at = ${Date.now()}
+      WHERE id = ${id}`;
+    return true;
+  }
+
+  @callable()
+  async importLegacyMessages(messages: UIMessage[]) {
+    if (
+      this.#isAccountAgent() ||
+      !this.#accountUserId() ||
+      !this.#conversationId
+    ) {
+      throw new Error("Not a conversation agent");
+    }
+    const imported = await this.ctx.storage.get<boolean>(
+      "zorqen:legacy-imported"
+    );
+    if (imported) return false;
+    if (!Array.isArray(messages) || messages.length > 100) {
+      throw new Error("Invalid legacy conversation");
+    }
+    if (this.messages.length === 0 && messages.length > 0) {
+      const safeMessages = messages.filter(
+        (message) =>
+          message && (message.role === "user" || message.role === "assistant")
+      );
+      await this.persistMessages(safeMessages);
+    }
+    await this.ctx.storage.put("zorqen:legacy-imported", true);
+    return true;
+  }
   /**
    * The verified user and this agent's discovery memory, or null.
    *
@@ -161,8 +431,22 @@ export class ChatAgent extends AIChatAgent<Env> {
    * from the browser, the message or a model argument. An invalid name fails
    * closed, and chat keeps working without app tools.
    */
+  #accountUserId(): string | null {
+    return this.#ownerUserId ?? clerkUserIdFromAgentName(this.name);
+  }
+
+  #isAccountAgent(): boolean {
+    return clerkUserIdFromAgentName(this.name) !== null;
+  }
+
+  async #accountAgent(): Promise<AccountAgentRpc> {
+    const userId = this.#accountUserId();
+    if (!userId) throw new Error("Not authenticated");
+    return getAgentByName(this.env.ChatAgent, agentNameForUser(userId));
+  }
+
   #appUser(): { userId: string; registry: DiscoveryRegistry } | null {
-    const userId = clerkUserIdFromAgentName(this.name);
+    const userId = this.#accountUserId();
     if (!userId) return null;
 
     if (!this.#discovery || this.#discoveryUserId !== userId) {
@@ -392,7 +676,13 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
               // Explicit user requests may intentionally create identical
               // one-time reminders, so do not deduplicate delayed/date schedules.
               // Cron schedules retain the SDK's default idempotency behavior.
-              await this.schedule(input, "executeTask", safeDescription);
+              const scheduler = this.#isAccountAgent()
+                ? this
+                : await this.#accountAgent();
+              await scheduler.scheduleReminder(
+                input instanceof Date ? input.toISOString() : input,
+                safeDescription
+              );
               return `Reminder scheduled: "${safeDescription}" (${when.type})`;
             } catch (error) {
               return `Error scheduling task: ${error}`;
@@ -404,7 +694,7 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
           description: "List all tasks that have been scheduled",
           inputSchema: z.object({}),
           execute: async () => {
-            const tasks = await this.listSchedules();
+            const tasks = await this.listAutomations();
             return tasks.length > 0 ? tasks : "No scheduled tasks found.";
           }
         }),
@@ -416,7 +706,7 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
           }),
           execute: async ({ taskId }) => {
             try {
-              const cancelled = await this.cancelSchedule(taskId);
+              const cancelled = await this.cancelAutomation(taskId);
               return cancelled
                 ? `Task ${taskId} cancelled.`
                 : `Task ${taskId} was not found.`;
@@ -467,10 +757,24 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
   }
 }
 
+/**
+ * Each saved conversation has an isolated AIChatAgent transcript.
+ * The account agent remains the owner of shared identity and reminders.
+ */
+export class ConversationAgent extends ChatAgent {}
+
 // ── Worker entry point ────────────────────────────────────────────────
 
 const defaultRouteDeps: RouteDeps = {
   getAgent: (env, agentName) => getAgentByName(env.ChatAgent, agentName),
+  getConversationTarget: async (env, agentName, conversationId) => {
+    const account = await getAgentByName(env.ChatAgent, agentName);
+    return account.resolveConversationTarget(conversationId);
+  },
+  getConversationAgent: (env, physicalName, userId, conversationId) =>
+    getAgentByName(env.ConversationAgent, physicalName, {
+      props: { userId, conversationId }
+    }),
   routeAgentRequest: (request, env, hooks) =>
     routeAgentRequest(request, env, hooks)
 };
