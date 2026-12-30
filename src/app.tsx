@@ -1038,258 +1038,258 @@ function Chat() {
           <SettingsPanel onBack={() => setShowSettings(false)} />
         ) : (
           <>
-          <section
-            className={activeTab === "chat" ? "flex h-full flex-col" : "hidden"}
-          >
-            {/* Messages */}
-            <div className="flex-1 overflow-y-auto">
-              <div className="max-w-3xl mx-auto px-5 py-6 space-y-5">
-                {messages.length === 0 && (
-                  <Empty
-                    icon={<ChatCircleDotsIcon size={32} />}
-                    title="Start a conversation"
-                    contents={
-                      <div className="flex flex-wrap justify-center gap-2">
-                        {[
-                          "What's the weather in Paris?",
-                          "What timezone am I in?",
-                          "Calculate 5000 * 3",
-                          "Remind me in 5 minutes to take a break"
-                        ].map((prompt) => (
-                          <Button
-                            key={prompt}
-                            variant="outline"
-                            size="sm"
-                            disabled={isStreaming}
-                            onClick={() => {
-                              sendMessage({
-                                role: "user",
-                                parts: [{ type: "text", text: prompt }]
-                              });
-                            }}
-                          >
-                            {prompt}
-                          </Button>
-                        ))}
-                      </div>
-                    }
-                  />
-                )}
+            <section
+              className={activeTab === "chat" ? "flex h-full flex-col" : "hidden"}
+            >
+              {/* Messages */}
+              <div className="flex-1 overflow-y-auto">
+                <div className="max-w-3xl mx-auto px-5 py-6 space-y-5">
+                  {messages.length === 0 && (
+                    <Empty
+                      icon={<ChatCircleDotsIcon size={32} />}
+                      title="Start a conversation"
+                      contents={
+                        <div className="flex flex-wrap justify-center gap-2">
+                          {[
+                            "What's the weather in Paris?",
+                            "What timezone am I in?",
+                            "Calculate 5000 * 3",
+                            "Remind me in 5 minutes to take a break"
+                          ].map((prompt) => (
+                            <Button
+                              key={prompt}
+                              variant="outline"
+                              size="sm"
+                              disabled={isStreaming}
+                              onClick={() => {
+                                sendMessage({
+                                  role: "user",
+                                  parts: [{ type: "text", text: prompt }]
+                                });
+                              }}
+                            >
+                              {prompt}
+                            </Button>
+                          ))}
+                        </div>
+                      }
+                    />
+                  )}
 
-                {messages.map((message: UIMessage, index: number) => {
-                  const isUser = message.role === "user";
-                  const isLastAssistant =
-                    message.role === "assistant" && index === messages.length - 1;
+                  {messages.map((message: UIMessage, index: number) => {
+                    const isUser = message.role === "user";
+                    const isLastAssistant =
+                      message.role === "assistant" && index === messages.length - 1;
 
-                  return (
-                    <div key={message.id} className="space-y-2">
-                      {/* One quiet status for the turn; internal steps stay hidden */}
-                      {!isUser ? (
-                        <ActivityCard
-                          message={message}
-                          streaming={isLastAssistant && isStreaming}
-                        />
-                      ) : null}
+                    return (
+                      <div key={message.id} className="space-y-2">
+                        {/* One quiet status for the turn; internal steps stay hidden */}
+                        {!isUser ? (
+                          <ActivityCard
+                            message={message}
+                            streaming={isLastAssistant && isStreaming}
+                          />
+                        ) : null}
 
-                      {/* Render parts in chronological (array) order. Model
-                          planning is kept for the model and never shown. */}
-                      {message.parts.map((part, i) => {
-                        const key = `${message.id}-${i}`;
+                        {/* Render parts in chronological (array) order. Model
+                            planning is kept for the model and never shown. */}
+                        {message.parts.map((part, i) => {
+                          const key = `${message.id}-${i}`;
 
-                        if (!isVisibleChatPart(part.type)) return null;
+                          if (!isVisibleChatPart(part.type)) return null;
 
-                        if (isToolUIPart(part)) {
-                          if (part.state === "approval-requested") {
+                          if (isToolUIPart(part)) {
+                            if (part.state === "approval-requested") {
+                              return (
+                                <ApprovalCard
+                                  key={key}
+                                  part={part}
+                                  addToolApprovalResponse={addToolApprovalResponse}
+                                />
+                              );
+                            }
+                            return null;
+                          }
+
+                          if (
+                            part.type === "file" &&
+                            part.mediaType.startsWith("image/")
+                          ) {
                             return (
-                              <ApprovalCard
+                              <div
                                 key={key}
-                                part={part}
-                                addToolApprovalResponse={addToolApprovalResponse}
-                              />
+                                className={`flex ${isUser ? "justify-end" : "justify-start"}`}
+                              >
+                                <img
+                                  src={part.url}
+                                  alt="Attachment"
+                                  className="max-h-64 rounded-xl border border-kumo-line object-contain"
+                                />
+                              </div>
                             );
                           }
-                          return null;
-                        }
 
-                        if (
-                          part.type === "file" &&
-                          part.mediaType.startsWith("image/")
-                        ) {
-                          return (
-                            <div
-                              key={key}
-                              className={`flex ${isUser ? "justify-end" : "justify-start"}`}
-                            >
-                              <img
-                                src={part.url}
-                                alt="Attachment"
-                                className="max-h-64 rounded-xl border border-kumo-line object-contain"
-                              />
-                            </div>
-                          );
-                        }
+                          if (part.type === "text") {
+                            const answer = isUser
+                              ? part.text
+                              : cleanAnswer(part.text);
+                            if (!answer) return null;
 
-                        if (part.type === "text") {
-                          const answer = isUser
-                            ? part.text
-                            : cleanAnswer(part.text);
-                          if (!answer) return null;
+                            if (isUser) {
+                              return (
+                                <div key={key} className="flex justify-end">
+                                  <div className="max-w-[85%] px-4 py-2.5 rounded-2xl rounded-br-md bg-kumo-contrast text-kumo-inverse leading-relaxed">
+                                    {answer}
+                                  </div>
+                                </div>
+                              );
+                            }
 
-                          if (isUser) {
                             return (
-                              <div key={key} className="flex justify-end">
-                                <div className="max-w-[85%] px-4 py-2.5 rounded-2xl rounded-br-md bg-kumo-contrast text-kumo-inverse leading-relaxed">
-                                  {answer}
+                              <div key={key} className="flex justify-start">
+                                <div className="max-w-[85%] rounded-2xl rounded-bl-md bg-kumo-base text-kumo-default leading-relaxed">
+                                  <Streamdown
+                                    className="sd-theme rounded-2xl rounded-bl-md p-3"
+                                    plugins={{ code }}
+                                    controls={false}
+                                    isAnimating={isLastAssistant && isStreaming}
+                                  >
+                                    {answer}
+                                  </Streamdown>
                                 </div>
                               </div>
                             );
                           }
 
-                          return (
-                            <div key={key} className="flex justify-start">
-                              <div className="max-w-[85%] rounded-2xl rounded-bl-md bg-kumo-base text-kumo-default leading-relaxed">
-                                <Streamdown
-                                  className="sd-theme rounded-2xl rounded-bl-md p-3"
-                                  plugins={{ code }}
-                                  controls={false}
-                                  isAnimating={isLastAssistant && isStreaming}
-                                >
-                                  {answer}
-                                </Streamdown>
-                              </div>
-                            </div>
-                          );
-                        }
-
-                        return null;
-                      })}
-                    </div>
-                  );
-                })}
-
-                <div ref={messagesEndRef} />
-              </div>
-            </div>
-
-            {/* Input */}
-            <div className="border-t border-kumo-line bg-kumo-base">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  send();
-                }}
-                className="max-w-3xl mx-auto px-5 py-4"
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  accept="image/*"
-                  aria-label="Upload image attachments"
-                  className="hidden"
-                  onChange={(e) => {
-                    if (e.target.files) addFiles(e.target.files);
-                    e.target.value = "";
-                  }}
-                />
-
-                {attachments.length > 0 && (
-                  <div className="flex gap-2 mb-2 flex-wrap">
-                    {attachments.map((att) => (
-                      <div
-                        key={att.id}
-                        className="relative group rounded-lg border border-kumo-line bg-kumo-control overflow-hidden"
-                      >
-                        <img
-                          src={att.preview}
-                          alt={att.file.name}
-                          className="h-16 w-16 object-cover"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => removeAttachment(att.id)}
-                          className="absolute top-0.5 right-0.5 rounded-full bg-kumo-contrast/80 text-kumo-inverse p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
-                          aria-label={`Remove ${att.file.name}`}
-                        >
-                          <XIcon size={10} />
-                        </button>
+                          return null;
+                        })}
                       </div>
-                    ))}
-                  </div>
-                )}
+                    );
+                  })}
 
-                <div className="flex items-end gap-3 rounded-xl border border-kumo-line bg-kumo-base p-3 shadow-sm focus-within:ring-2 focus-within:ring-kumo-ring focus-within:border-transparent transition-shadow">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    shape="square"
-                    aria-label="Attach images"
-                    icon={<PaperclipIcon size={18} />}
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={!connected || isStreaming}
-                    className="mb-0.5"
-                  />
-                  <InputArea
-                    ref={textareaRef}
-                    value={input}
-                    onValueChange={setInput}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        send();
-                      }
+                  <div ref={messagesEndRef} />
+                </div>
+              </div>
+
+              {/* Input */}
+              <div className="border-t border-kumo-line bg-kumo-base">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    send();
+                  }}
+                  className="max-w-3xl mx-auto px-5 py-4"
+                >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept="image/*"
+                    aria-label="Upload image attachments"
+                    className="hidden"
+                    onChange={(e) => {
+                      if (e.target.files) addFiles(e.target.files);
+                      e.target.value = "";
                     }}
-                    onInput={(e) => {
-                      const el = e.currentTarget;
-                      el.style.height = "auto";
-                      el.style.height = `${el.scrollHeight}px`;
-                    }}
-                    onPaste={handlePaste}
-                    placeholder={
-                      attachments.length > 0
-                        ? "Add a message or send images..."
-                        : "Send a message..."
-                    }
-                    disabled={!connected || isStreaming}
-                    rows={1}
-                    className="flex-1 ring-0! focus:ring-0! shadow-none! bg-transparent! outline-none! resize-none max-h-40"
                   />
-                  {isStreaming ? (
+
+                  {attachments.length > 0 && (
+                    <div className="flex gap-2 mb-2 flex-wrap">
+                      {attachments.map((att) => (
+                        <div
+                          key={att.id}
+                          className="relative group rounded-lg border border-kumo-line bg-kumo-control overflow-hidden"
+                        >
+                          <img
+                            src={att.preview}
+                            alt={att.file.name}
+                            className="h-16 w-16 object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removeAttachment(att.id)}
+                            className="absolute top-0.5 right-0.5 rounded-full bg-kumo-contrast/80 text-kumo-inverse p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+                            aria-label={`Remove ${att.file.name}`}
+                          >
+                            <XIcon size={10} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex items-end gap-3 rounded-xl border border-kumo-line bg-kumo-base p-3 shadow-sm focus-within:ring-2 focus-within:ring-kumo-ring focus-within:border-transparent transition-shadow">
                     <Button
                       type="button"
-                      variant="secondary"
+                      variant="ghost"
                       shape="square"
-                      aria-label="Stop generation"
-                      icon={<StopIcon size={18} />}
-                      onClick={stop}
+                      aria-label="Attach images"
+                      icon={<PaperclipIcon size={18} />}
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={!connected || isStreaming}
                       className="mb-0.5"
                     />
-                  ) : (
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      shape="square"
-                      aria-label="Send message"
-                      disabled={
-                        (!input.trim() && attachments.length === 0) || !connected
+                    <InputArea
+                      ref={textareaRef}
+                      value={input}
+                      onValueChange={setInput}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          send();
+                        }
+                      }}
+                      onInput={(e) => {
+                        const el = e.currentTarget;
+                        el.style.height = "auto";
+                        el.style.height = `${el.scrollHeight}px`;
+                      }}
+                      onPaste={handlePaste}
+                      placeholder={
+                        attachments.length > 0
+                          ? "Add a message or send images..."
+                          : "Send a message..."
                       }
-                      icon={<PaperPlaneRightIcon size={18} />}
-                      className="mb-0.5"
+                      disabled={!connected || isStreaming}
+                      rows={1}
+                      className="flex-1 ring-0! focus:ring-0! shadow-none! bg-transparent! outline-none! resize-none max-h-40"
                     />
-                  )}
+                    {isStreaming ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        shape="square"
+                        aria-label="Stop generation"
+                        icon={<StopIcon size={18} />}
+                        onClick={stop}
+                        className="mb-0.5"
+                      />
+                    ) : (
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        shape="square"
+                        aria-label="Send message"
+                        disabled={
+                          (!input.trim() && attachments.length === 0) || !connected
+                        }
+                        icon={<PaperPlaneRightIcon size={18} />}
+                        className="mb-0.5"
+                      />
+                    )}
+                  </div>
+                </form>
+                <div className="flex justify-center pb-3">
+                  <PoweredByCloudflare href="https://developers.cloudflare.com/agents/" />
                 </div>
-              </form>
-              <div className="flex justify-center pb-3">
-                <PoweredByCloudflare href="https://developers.cloudflare.com/agents/" />
               </div>
-            </div>
-          </section>
+            </section>
 
-          {activeTab === "apps" && <AppsPanel />}
-          {activeTab === "automations" && (
-            <AutomationsPanel onOpenChat={() => setActiveTab("chat")} />
-          )}
-          {activeTab === "history" && <HistoryPanel />}
+            {activeTab === "apps" && <AppsPanel />}
+            {activeTab === "automations" && (
+              <AutomationsPanel onOpenChat={() => setActiveTab("chat")} />
+            )}
+            {activeTab === "history" && <HistoryPanel />}
           </>
         )}
       </main>
