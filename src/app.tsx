@@ -1381,11 +1381,12 @@ function Chat() {
                                 return [];
                               });
                             }}
-                            className={`w-full rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                            className={[
+                              "w-full rounded-lg px-3 py-2 text-left text-sm transition-colors",
                               activeConversationId === item.id
                                 ? "bg-kumo-control text-kumo-default"
-                                : "text-kumo-subtle hover:bg-kumo-control hover:text-kumo-default"
-                            }`}
+                                : "text-kumo-subtle hover:bg-kumo-control"
+                            ].join(" ")}
                           >
                             <span className="block truncate">{item.title}</span>
                             <span className="block text-xs text-kumo-subtle">
