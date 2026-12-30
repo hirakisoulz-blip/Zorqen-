@@ -44,3 +44,19 @@ export function toAutomationView(schedule: unknown): AutomationView | null {
 
   return result;
 }
+
+/**
+ * Parse a future local date/time only when its ISO string includes an explicit
+ * timezone. This prevents silently treating a user's local time as UTC.
+ */
+export function parseFutureScheduleDate(
+  value: unknown,
+  now = Date.now()
+): Date | null {
+  if (typeof value !== "string") return null;
+  if (!/T.*(?:Z|[+-]\\d{2}:\\d{2})$/i.test(value)) return null;
+
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime()) || date.getTime() <= now) return null;
+  return date;
+}
