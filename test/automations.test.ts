@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { toAutomationView } from "../src/automations";
+import { parseFutureScheduleDate, toAutomationView } from "../src/automations";
 
 test("projects only this app's scheduled reminder callback", () => {
   const result = toAutomationView({
@@ -64,7 +64,6 @@ test("bounds descriptions and preserves schedule timing metadata", () => {
   assert.equal(result.intervalSeconds, 300);
 });
 
-import { parseFutureScheduleDate } from "../src/automations";
 
 test("accepts a future ISO date with an explicit timezone offset", () => {
   const result = parseFutureScheduleDate(
