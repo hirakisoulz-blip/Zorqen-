@@ -150,8 +150,16 @@ test("only exact approvalRequired policy write slugs may request approval", () =
 
   for (const tool of [
     discovered("GMAIL_SEND_EMAIL", "Send an email.", "gmail"),
-    discovered("GOOGLECALENDAR_CREATE_EVENT", "Create a calendar event.", "googlecalendar"),
-    discovered("GITHUB_CREATE_A_PULL_REQUEST", "Create a pull request.", "github")
+    discovered(
+      "GOOGLECALENDAR_CREATE_EVENT",
+      "Create a calendar event.",
+      "googlecalendar"
+    ),
+    discovered(
+      "GITHUB_CREATE_A_PULL_REQUEST",
+      "Create a pull request.",
+      "github"
+    )
   ]) {
     assert.equal(classifyDiscoveredTool(tool), "write", tool.slug);
     assert.equal(executionPermissionFor(tool), "approval_required", tool.slug);
