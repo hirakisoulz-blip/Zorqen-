@@ -8,10 +8,10 @@ import {
 } from "react";
 import { SignIn, SignUp, UserButton, useAuth, useClerk } from "@clerk/react";
 import { useAgent } from "agents/react";
-import { formatLocalDateTimeWithOffset } from "./automations";
 import { useAgentChat } from "@cloudflare/ai-chat/react";
 import { isToolUIPart, type UIMessage } from "ai";
 import type { ChatAgent } from "./server";
+import { formatLocalDateTimeWithOffset } from "./automations";
 import { ActivityCard, ApprovalCard } from "./chat-parts";
 import { cleanAnswer, isVisibleChatPart } from "./presentation";
 import {
