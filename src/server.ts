@@ -137,7 +137,7 @@ export class ChatAgent extends AIChatAgent<Env> {
       throw new Error("Not authenticated");
     }
 
-    return this.sql<{
+    const rows = this.sql<{
       id: string;
       schedule_id: string;
       description: string;
@@ -147,6 +147,9 @@ export class ChatAgent extends AIChatAgent<Env> {
       FROM automation_runs
       ORDER BY executed_at DESC
       LIMIT 100`;
+
+    // Materialize SQLite cursor rows before returning them over Agent RPC.
+    return Array.from(rows);
   }
 
   /**
