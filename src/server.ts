@@ -31,13 +31,25 @@ import {
   isDiscoveryConfigured
 } from "./discovery-tools";
 import { ExecutionLimiter } from "./execution";
-import { parseFutureScheduleDate, toAutomationView } from "./automations";
+import {
+  parseFutureScheduleDate,
+  toAutomationView,
+  type AutomationView
+} from "./automations";
 import {
   createExecutionTools,
   executionSystemPrompt,
   isExecutionConfigured,
   usableToolApprovalSecret
 } from "./execution-tools";
+
+interface AutomationHistoryRecord {
+  id: string;
+  schedule_id: string;
+  description: string;
+  status: "triggered" | "failed";
+  executed_at: number;
+}
 
 export class ChatAgent extends AIChatAgent<
   Env,
@@ -170,7 +182,7 @@ export class ChatAgent extends AIChatAgent<
   }
   /** List only this user's scheduled reminder callbacks. */
   @callable()
-  async listAutomations() {
+  async listAutomations(): Promise<AutomationView[]> {
     if (!this.#isAccountAgent()) {
       return (await this.#accountAgent()).listAutomations();
     }
@@ -181,13 +193,13 @@ export class ChatAgent extends AIChatAgent<
     const schedules = await this.listSchedules();
     return schedules
       .map((schedule) => toAutomationView(schedule))
-      .filter((schedule) => schedule !== null)
+      .filter((schedule): schedule is AutomationView => schedule !== null)
       .sort((a, b) => a.time - b.time);
   }
 
   /** Cancel only a reminder schedule owned by this user's Agent instance. */
   @callable()
-  async cancelAutomation(scheduleId: string) {
+  async cancelAutomation(scheduleId: string): Promise<boolean> {
     if (!this.#isAccountAgent()) {
       return (await this.#accountAgent()).cancelAutomation(scheduleId);
     }
@@ -214,7 +226,7 @@ export class ChatAgent extends AIChatAgent<
 
   /** Return a bounded history from this user's private Durable Object database. */
   @callable()
-  async listAutomationHistory() {
+  async listAutomationHistory(): Promise<AutomationHistoryRecord[]> {
     if (!this.#isAccountAgent()) {
       return (await this.#accountAgent()).listAutomationHistory();
     }
@@ -222,13 +234,7 @@ export class ChatAgent extends AIChatAgent<
       throw new Error("Not authenticated");
     }
 
-    const rows = this.sql<{
-      id: string;
-      schedule_id: string;
-      description: string;
-      status: "triggered" | "failed";
-      executed_at: number;
-    }>`SELECT id, schedule_id, description, status, executed_at
+    const rows = this.sql<AutomationHistoryRecord>`SELECT id, schedule_id, description, status, executed_at
       FROM automation_runs
       ORDER BY executed_at DESC
       LIMIT 100`;
