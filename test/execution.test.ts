@@ -2325,7 +2325,10 @@ test("unlisted GitHub and Calendar writes cannot run even with a fabricated appr
       args: { owner: "acme", repo: "app", title: "Test issue" }
     },
     {
-      fixture: CALENDAR_CREATE_TOOL,
+      fixture: {
+        ...CALENDAR_CREATE_TOOL,
+        slug: "GOOGLECALENDAR_UPDATE_EVENT"
+      },
       args: { calendar_id: "primary", summary: "Test event" }
     }
   ];
