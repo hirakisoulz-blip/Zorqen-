@@ -60,3 +60,21 @@ export function parseFutureScheduleDate(
   if (!Number.isFinite(date.getTime()) || date.getTime() <= now) return null;
   return date;
 }
+
+/** Format browser-local wall time with its explicit UTC offset for scheduling. */
+export function formatLocalDateTimeWithOffset(
+  date: Date,
+  offsetMinutes: number
+): string | null {
+  if (!Number.isFinite(date.getTime())) return null;
+  if (!Number.isInteger(offsetMinutes) || Math.abs(offsetMinutes) > 14 * 60) {
+    return null;
+  }
+
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const sign = offsetMinutes >= 0 ? "+" : "-";
+  const absoluteOffset = Math.abs(offsetMinutes);
+  const offset = `${sign}${pad(Math.floor(absoluteOffset / 60))}:${pad(absoluteOffset % 60)}`;
+
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${offset}`;
+}
