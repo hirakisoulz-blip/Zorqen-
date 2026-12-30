@@ -29,7 +29,6 @@ import { code } from "@streamdown/code";
 import {
   PaperPlaneRightIcon,
   StopIcon,
-  TrashIcon,
   ChatCircleDotsIcon,
   CircleIcon,
   MoonIcon,
@@ -1069,6 +1068,16 @@ function Chat() {
 
   const isStreaming = status === "streaming" || status === "submitted";
 
+  const startNewChat = useCallback(() => {
+    if (isStreaming) return;
+    clearHistory();
+    setInput("");
+    for (const attachment of attachments) {
+      URL.revokeObjectURL(attachment.preview);
+    }
+    setAttachments([]);
+  }, [attachments, clearHistory, isStreaming]);
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
@@ -1214,9 +1223,10 @@ function Chat() {
             <Button
               variant="secondary"
               shape="square"
-              aria-label="Clear chat"
-              icon={<TrashIcon size={16} />}
-              onClick={clearHistory}
+              aria-label="New chat"
+              icon={<PlusIcon size={16} />}
+              disabled={isStreaming}
+              onClick={startNewChat}
             />
             <Button
               variant="secondary"
