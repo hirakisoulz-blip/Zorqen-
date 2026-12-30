@@ -66,32 +66,33 @@ const ACCOUNTS: FakeAccount[] = [
 ];
 
 const SLACK_SEND: FakeSearchTool = {
-  slug: "SLACK_SEND_MESSAGE",
-  toolkit: "slack",
-  description: "Send a message to a channel.",
+  slug: "GMAIL_CREATE_EMAIL_DRAFT",
+  toolkit: "gmail",
+  description: "Create a Gmail draft.",
   inputSchema: {
     type: "object",
     properties: {
-      channel: { type: "string" },
-      text: { type: "string" }
+      recipient_email: { type: "string" },
+      subject: { type: "string" },
+      body: { type: "string" },
+      is_html: { type: "boolean" }
     },
-    required: ["channel", "text"],
+    required: ["recipient_email", "subject", "body"],
     additionalProperties: false
   }
 };
 
 const SLACK_UPDATE: FakeSearchTool = {
-  slug: "SLACK_UPDATE_MESSAGE",
-  toolkit: "slack",
-  description: "Update a message in a channel.",
+  slug: "GMAIL_SEND_EMAIL",
+  toolkit: "gmail",
+  description: "Send an email.",
   inputSchema: {
     type: "object",
     properties: {
-      channel: { type: "string" },
-      ts: { type: "string" },
-      text: { type: "string" }
+      recipient_email: { type: "string" },
+      body: { type: "string" }
     },
-    required: ["channel", "ts", "text"],
+    required: ["recipient_email", "body"],
     additionalProperties: false
   }
 };
@@ -109,6 +110,15 @@ const GMAIL_READ: FakeSearchTool = {
 };
 
 type Args = Record<string, unknown>;
+
+function draftArgs(body: string, recipient = "person@example.com"): Args {
+  return {
+    recipient_email: recipient,
+    subject: "Approved subject",
+    body,
+    is_html: false
+  };
+}
 
 /** The parts of a tool the tests may call directly. */
 type CallableExecutionTool = {
@@ -354,13 +364,13 @@ function setup(options: { now?: () => number } = {}) {
 
 test("a signed approval from an earlier request runs the write exactly once", async () => {
   const { storage, calls, request } = setup();
-  const args = { channel: "C1", text: "Hello" };
+  const args = draftArgs("Hello");
 
   const ask = await askApproval(
     request(),
     SECRET,
     "call_send",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   assert.ok(ask);
@@ -371,7 +381,7 @@ test("a signed approval from an earlier request runs the write exactly once", as
   // A separate request builds a new tool and store over the same storage.
   const answered = await answerApproval(request(), SECRET, {
     toolCallId: "call_send",
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: ask.approvalId,
     signature: ask.signature,
@@ -387,12 +397,12 @@ test("a signed approval from an earlier request runs the write exactly once", as
 
 test("a pending approval survives a simulated chat agent restart", async () => {
   const { storage, calls, client, request } = setup();
-  const args = { channel: "C1", text: "After restart" };
+  const args = draftArgs("After restart");
   const ask = await askApproval(
     request(),
     SECRET,
     "call_restart",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   assert.ok(ask);
@@ -407,7 +417,7 @@ test("a pending approval survives a simulated chat agent restart", async () => {
   });
   const answered = await answerApproval(restarted, SECRET, {
     toolCallId: "call_restart",
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: ask.approvalId,
     signature: ask.signature,
@@ -427,8 +437,8 @@ test("a missing signing secret blocks writes and keeps reads working", async () 
     request({ secret: "" }),
     undefined,
     "call_nowrite",
-    "SLACK_SEND_MESSAGE",
-    { channel: "C1", text: "Blocked" }
+    "GMAIL_CREATE_EMAIL_DRAFT",
+    draftArgs("Blocked")
   );
   assert.equal(writeAsk, null, "no approval can be offered without a secret");
   assert.equal(calls.create.length, 0);
@@ -446,7 +456,7 @@ test("a missing signing secret blocks writes and keeps reads working", async () 
 });
 
 test("missing, empty, whitespace-only and short secrets block writes and keep reads", async () => {
-  const args = { channel: "C1", text: "Blocked" };
+  const args = draftArgs("Blocked");
   const invalidSecrets: Array<{ label: string; secret?: string }> = [
     { label: "missing" },
     { label: "empty", secret: "" },
@@ -463,7 +473,7 @@ test("missing, empty, whitespace-only and short secrets block writes and keep re
       tools,
       secret,
       toolCallId,
-      "SLACK_SEND_MESSAGE",
+      "GMAIL_CREATE_EMAIL_DRAFT",
       args
     );
     assert.equal(ask, null, `${label}: no approval may be offered`);
@@ -474,7 +484,7 @@ test("missing, empty, whitespace-only and short secrets block writes and keep re
     const refused = await (
       tools.runAppTool as unknown as CallableExecutionTool
     ).execute(
-      { toolSlug: "SLACK_SEND_MESSAGE", arguments: args },
+      { toolSlug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: args },
       { toolCallId }
     );
     assert.equal(
@@ -501,7 +511,7 @@ test("missing, empty, whitespace-only and short secrets block writes and keep re
 
 test("a 32-character non-whitespace secret enables the signed write", async () => {
   const secret = "s".repeat(32);
-  const args = { channel: "C1", text: "Allowed" };
+  const args = draftArgs("Allowed");
   const { storage, calls, request } = setup();
   const tools = request({ secret });
 
@@ -509,7 +519,7 @@ test("a 32-character non-whitespace secret enables the signed write", async () =
     tools,
     secret,
     "call_valid_32",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   assert.ok(ask, "a valid secret must offer approval");
@@ -517,7 +527,7 @@ test("a 32-character non-whitespace secret enables the signed write", async () =
 
   const answered = await answerApproval(request({ secret }), secret, {
     toolCallId: "call_valid_32",
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: ask.approvalId,
     signature: ask.signature,
@@ -531,19 +541,19 @@ test("a 32-character non-whitespace secret enables the signed write", async () =
 
 test("an unsigned approval is rejected when the server has a secret", async () => {
   const { calls, request } = setup();
-  const args = { channel: "C1", text: "Unsigned" };
+  const args = draftArgs("Unsigned");
   const ask = await askApproval(
     request(),
     SECRET,
     "call_unsigned",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   assert.ok(ask);
 
   const answered = await answerApproval(request(), SECRET, {
     toolCallId: "call_unsigned",
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: ask.approvalId,
     approved: true
@@ -556,12 +566,12 @@ test("an unsigned approval is rejected when the server has a secret", async () =
 
 test("a tampered signature is rejected", async () => {
   const { calls, request } = setup();
-  const args = { channel: "C1", text: "Tampered" };
+  const args = draftArgs("Tampered");
   const ask = await askApproval(
     request(),
     SECRET,
     "call_tampered",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   assert.ok(ask);
@@ -571,7 +581,7 @@ test("a tampered signature is rejected", async () => {
   const tampered = firstCharacter + ask.signature.slice(1);
   const answered = await answerApproval(request(), SECRET, {
     toolCallId: "call_tampered",
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: ask.approvalId,
     signature: tampered,
@@ -589,16 +599,16 @@ test("changed arguments after approval are rejected", async () => {
     request(),
     SECRET,
     "call_changed_args",
-    "SLACK_SEND_MESSAGE",
-    { channel: "C1", text: "Approved text" }
+    "GMAIL_CREATE_EMAIL_DRAFT",
+    draftArgs("Approved text")
   );
   assert.ok(ask);
   assert.ok(ask.signature);
 
   const answered = await answerApproval(request(), SECRET, {
     toolCallId: "call_changed_args",
-    toolSlug: "SLACK_SEND_MESSAGE",
-    args: { channel: "C1", text: "Different text" },
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
+    args: draftArgs("Different text"),
     approvalId: ask.approvalId,
     signature: ask.signature,
     approved: true
@@ -614,16 +624,16 @@ test("a changed action after approval is rejected", async () => {
     request(),
     SECRET,
     "call_changed_action",
-    "SLACK_SEND_MESSAGE",
-    { channel: "C1", text: "Approved" }
+    "GMAIL_CREATE_EMAIL_DRAFT",
+    draftArgs("Approved")
   );
   assert.ok(ask);
   assert.ok(ask.signature);
 
   const answered = await answerApproval(request(), SECRET, {
     toolCallId: "call_changed_action",
-    toolSlug: "SLACK_UPDATE_MESSAGE",
-    args: { channel: "C1", ts: "123", text: "Changed" },
+    toolSlug: "GMAIL_SEND_EMAIL",
+    args: draftArgs("Changed"),
     approvalId: ask.approvalId,
     signature: ask.signature,
     approved: true
@@ -635,12 +645,12 @@ test("a changed action after approval is rejected", async () => {
 
 test("a changed tool-call ID is rejected", async () => {
   const { calls, request } = setup();
-  const args = { channel: "C1", text: "Approved" };
+  const args = draftArgs("Approved");
   const ask = await askApproval(
     request(),
     SECRET,
     "call_original",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   assert.ok(ask);
@@ -648,7 +658,7 @@ test("a changed tool-call ID is rejected", async () => {
 
   const answered = await answerApproval(request(), SECRET, {
     toolCallId: "call_other",
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: ask.approvalId,
     signature: ask.signature,
@@ -661,12 +671,12 @@ test("a changed tool-call ID is rejected", async () => {
 
 test("a replayed approval is rejected after one use", async () => {
   const { calls, request } = setup();
-  const args = { channel: "C1", text: "Once" };
+  const args = draftArgs("Once");
   const ask = await askApproval(
     request(),
     SECRET,
     "call_replay",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   assert.ok(ask);
@@ -674,7 +684,7 @@ test("a replayed approval is rejected after one use", async () => {
 
   const first = await answerApproval(request(), SECRET, {
     toolCallId: "call_replay",
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: ask.approvalId,
     signature: ask.signature,
@@ -685,7 +695,7 @@ test("a replayed approval is rejected after one use", async () => {
 
   const replay = await answerApproval(request(), SECRET, {
     toolCallId: "call_replay",
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: ask.approvalId,
     signature: ask.signature,
@@ -698,12 +708,12 @@ test("a replayed approval is rejected after one use", async () => {
 test("an expired approval is rejected", async () => {
   let clock = 1_000_000;
   const { calls, request } = setup({ now: () => clock });
-  const args = { channel: "C1", text: "Late" };
+  const args = draftArgs("Late");
   const ask = await askApproval(
     request(),
     SECRET,
     "call_expired",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   assert.ok(ask);
@@ -712,7 +722,7 @@ test("an expired approval is rejected", async () => {
   clock += 10 * 60_000 + 1;
   const answered = await answerApproval(request(), SECRET, {
     toolCallId: "call_expired",
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: ask.approvalId,
     signature: ask.signature,
@@ -725,12 +735,12 @@ test("an expired approval is rejected", async () => {
 
 test("a rejected approval never executes", async () => {
   const { calls, request } = setup();
-  const args = { channel: "C1", text: "Do not send" };
+  const args = draftArgs("Do not send");
   const ask = await askApproval(
     request(),
     SECRET,
     "call_rejected",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   assert.ok(ask);
@@ -738,7 +748,7 @@ test("a rejected approval never executes", async () => {
 
   const answered = await answerApproval(request(), SECRET, {
     toolCallId: "call_rejected",
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: ask.approvalId,
     signature: ask.signature,
@@ -752,12 +762,12 @@ test("a rejected approval never executes", async () => {
 
 test("concurrent requests cannot consume one approval twice", async () => {
   const { calls, request } = setup();
-  const args = { channel: "C1", text: "Concurrent" };
+  const args = draftArgs("Concurrent");
   const ask = await askApproval(
     request(),
     SECRET,
     "call_race",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   assert.ok(ask);
@@ -765,7 +775,7 @@ test("concurrent requests cannot consume one approval twice", async () => {
 
   const options = {
     toolCallId: "call_race",
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: ask.approvalId,
     signature: ask.signature,
@@ -786,12 +796,12 @@ test("concurrent requests cannot consume one approval twice", async () => {
 
 test("an approval cannot cross user boundaries", async () => {
   const { storage, calls, request } = setup();
-  const args = { channel: "C1", text: "Mine" };
+  const args = draftArgs("Mine");
   const ask = await askApproval(
     request(),
     SECRET,
     "call_cross_user",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   assert.ok(ask);
@@ -803,7 +813,7 @@ test("an approval cannot cross user boundaries", async () => {
     SECRET,
     {
       toolCallId: "call_cross_user",
-      toolSlug: "SLACK_SEND_MESSAGE",
+      toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
       args,
       approvalId: ask.approvalId,
       signature: ask.signature,
@@ -839,12 +849,12 @@ test("an approval cannot cross user boundaries", async () => {
 
 test("inconsistent stored state fails closed", async () => {
   const { storage, calls, request } = setup();
-  const args = { channel: "C1", text: "Corrupt" };
+  const args = draftArgs("Corrupt");
   const ask = await askApproval(
     request(),
     SECRET,
     "call_corrupt",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   assert.ok(ask);
@@ -865,7 +875,7 @@ test("inconsistent stored state fails closed", async () => {
 
   const answered = await answerApproval(request(), SECRET, {
     toolCallId: "call_corrupt",
-    toolSlug: "SLACK_SEND_MESSAGE",
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
     args,
     approvalId: ask.approvalId,
     signature: ask.signature,
@@ -878,12 +888,12 @@ test("inconsistent stored state fails closed", async () => {
 
 test("no Composio session exists before approval validation", async () => {
   const { calls, request } = setup();
-  const args = { channel: "C1", text: "Not yet" };
+  const args = draftArgs("Not yet");
   const ask = await askApproval(
     request(),
     SECRET,
     "call_order",
-    "SLACK_SEND_MESSAGE",
+    "GMAIL_CREATE_EMAIL_DRAFT",
     args
   );
   assert.ok(ask);
@@ -892,8 +902,8 @@ test("no Composio session exists before approval validation", async () => {
 
   const answered = await answerApproval(request(), SECRET, {
     toolCallId: "call_order",
-    toolSlug: "SLACK_SEND_MESSAGE",
-    args: { channel: "C1", text: "Changed" },
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
+    args: draftArgs("Changed"),
     approvalId: ask.approvalId,
     signature: ask.signature,
     approved: true

@@ -10,8 +10,9 @@
 //   browser, the model or provider data.
 // - Only an action listed here as `read` on an enabled profile may run as a
 //   read. A read-looking slug that is not listed is not trusted.
-// - Non-destructive writes require the exact per-call, signed, one-use
-//   approval flow. A write listed here as `write` is still gated by it.
+// - Only an exact `write` slug listed in `approvalRequired` on an enabled
+//   profile may use the per-call, signed, one-use approval flow. Other
+//   writes, including unlisted write slugs, are refused.
 // - Destructive actions have no enabled path. They stay blocked.
 // - Unlisted, ambiguous or unknown actions are refused.
 // - Adding a new app read means adding its exact slug here and its tests. The
@@ -55,9 +56,10 @@ export interface ToolkitPolicy {
 /**
  * Gmail: the first approved profile.
  *
- * Five exact read actions run without approval. Non-destructive writes need
- * the per-call, signed, one-use approval flow. Sending, replying, forwarding,
- * deleting and all other mailbox changes without approval remain blocked.
+ * Five exact read actions run without approval. Creating a draft is the only
+ * write in `approvalRequired`, so only it may use the per-call, signed,
+ * one-use approval flow. Sending, replying, forwarding, deleting and all
+ * other mailbox changes remain blocked.
  */
 const GMAIL_POLICY: ToolkitPolicy = {
   toolkit: "gmail",
@@ -102,9 +104,9 @@ const GMAIL_POLICY: ToolkitPolicy = {
  * Four exact read actions can run without approval: list calendars, list
  * events in one calendar, read one event and read the connected account.
  * Creating, editing, moving, importing, sharing, clearing or deleting anything
- * on a calendar has no read path and stays blocked; non-destructive writes
- * need the exact approval flow. Other read-only Calendar actions (free/busy,
- * settings, ACLs, colors) are not listed, so they stay unknown and refused.
+ * on a calendar has no read path and stays blocked. No Calendar write is in
+ * `approvalRequired`. Other read-only Calendar actions (free/busy, settings,
+ * ACLs, colors) are not listed, so they stay unknown and refused.
  */
 const GOOGLECALENDAR_POLICY: ToolkitPolicy = {
   toolkit: "googlecalendar",
@@ -155,8 +157,9 @@ const GOOGLECALENDAR_POLICY: ToolkitPolicy = {
  * GitHub: read-only profile.
  *
  * Only the exact repository, issue, pull-request, commit, branch and tree
- * reads below can execute without approval. Non-destructive writes need the
- * exact approval flow. Destructive and unknown actions remain refused.
+ * reads below can execute without approval. No GitHub write is in
+ * `approvalRequired`, so every GitHub write is refused. Destructive and
+ * unknown actions remain refused.
  */
 const GITHUB_POLICY: ToolkitPolicy = {
   toolkit: "github",
@@ -174,7 +177,7 @@ const GITHUB_POLICY: ToolkitPolicy = {
     GITHUB_LIST_BRANCHES: "read",
     GITHUB_GET_A_TREE: "read",
 
-    // Known writes require the exact approval flow. Unlisted actions fail closed.
+    // No GitHub write is in approvalRequired. Every write fails closed.
     GITHUB_CREATE_AN_ISSUE: "write",
     GITHUB_CREATE_A_PULL_REQUEST: "write",
     GITHUB_CREATE_AN_ISSUE_COMMENT: "write",

@@ -12,13 +12,15 @@
 // Risk is not permission. Only an exact read action listed in the server
 // policy (`src/tool-policy.ts`) may run as a read. A read-looking slug from a
 // new or unlisted action is denied until the owner adds it to policy. Writes
-// need the separate signed, one-use approval flow. Destructive, ambiguous and
+// listed in `approvalRequired` need the separate signed, one-use approval
+// flow. Unlisted writes, destructive, ambiguous and
 // unknown actions are blocked.
 import type { DiscoveredTool } from "./discovery";
 import {
   TOOL_POLICIES,
   type ToolkitPolicy,
   classifyTool,
+  isApprovalGatedTool,
   isReadActionAnywhere
 } from "./tool-policy";
 
@@ -148,9 +150,10 @@ export function classifyDiscoveredTool(
  * Decide whether one discovered action may run, and how.
  *
  * - Explicitly listed read actions on an enabled profile may run as reads.
- * - Non-destructive writes need the exact approval flow.
+ * - Only an exact write slug listed in that toolkit's `approvalRequired`
+ *   policy may ask for approval and later consume it.
  * - Destructive actions, conflicting signals, unlisted read-looking actions,
- *   ambiguous slugs and unknown actions are blocked.
+ *   unlisted writes, ambiguous slugs and unknown actions are blocked.
  *
  * Descriptions are never read here either. Only the slug and the server
  * policy decide. A policy read that the slug classifier sees as a write is a
@@ -164,12 +167,15 @@ export function executionPermissionFor(
   const explicit = classifyTool(tool.toolkit, tool.slug, policies);
   if (risk === "destructive" || explicit === "destructive") return "blocked";
   if (explicit === "read") return risk === "write" ? "blocked" : "read";
-  if (explicit === "write") {
-    return risk === "read" ? "blocked" : "approval_required";
+  // A write needs an exact approvalRequired policy entry for this toolkit.
+  // An explicit write outside approvalRequired, an unlisted write slug and
+  // every other case fail closed.
+  if (
+    risk !== "read" &&
+    isApprovalGatedTool(tool.toolkit, tool.slug, policies)
+  ) {
+    return "approval_required";
   }
-  // Unlisted read-looking slugs are not trusted. Unlisted writes still need
-  // the exact approval flow. Everything else fails closed.
-  if (risk === "write") return "approval_required";
   return "blocked";
 }
 

@@ -6,7 +6,7 @@ import {
   isReadCandidateSlug
 } from "../src/discovered-tool-policy.ts";
 import { projectGenericResult } from "../src/result-projection.ts";
-import { classifyTool } from "../src/tool-policy.ts";
+import { TOOL_POLICIES, classifyTool } from "../src/tool-policy.ts";
 import type { DiscoveredTool } from "../src/discovery.ts";
 
 function discovered(
@@ -107,19 +107,74 @@ test("explicitly approved reads with write words in descriptions still run as re
 });
 
 test("write and destructive action names stay classified when descriptions are quiet", () => {
+  const draft = discovered(
+    "GMAIL_CREATE_EMAIL_DRAFT",
+    "Mailbox helper.",
+    "gmail"
+  );
+  assert.equal(classifyDiscoveredTool(draft), "write");
+  assert.equal(executionPermissionFor(draft), "approval_required");
   const send = discovered("GMAIL_SEND_EMAIL", "Mailbox helper.", "gmail");
   assert.equal(classifyDiscoveredTool(send), "write");
-  assert.equal(executionPermissionFor(send), "approval_required");
+  assert.equal(executionPermissionFor(send), "blocked");
   const create = discovered(
     "GOOGLECALENDAR_CREATE_EVENT",
     "Calendar helper.",
     "googlecalendar"
   );
   assert.equal(classifyDiscoveredTool(create), "write");
-  assert.equal(executionPermissionFor(create), "approval_required");
+  assert.equal(executionPermissionFor(create), "blocked");
   const remove = discovered("GMAIL_DELETE_MESSAGE", "Mailbox helper.", "gmail");
   assert.equal(classifyDiscoveredTool(remove), "destructive");
   assert.equal(executionPermissionFor(remove), "blocked");
+});
+
+test("only exact approvalRequired policy write slugs may request approval", () => {
+  const draft = discovered(
+    "GMAIL_CREATE_EMAIL_DRAFT",
+    "Create a Gmail draft.",
+    "gmail"
+  );
+  assert.equal(classifyTool("gmail", draft.slug), "write");
+  assert.equal(executionPermissionFor(draft), "approval_required");
+
+  for (const tool of [
+    discovered("GMAIL_SEND_EMAIL", "Send an email.", "gmail"),
+    discovered("GMAIL_CREATE_LABEL", "Create a label.", "gmail"),
+    discovered("GITHUB_CREATE_AN_ISSUE", "Create an issue.", "github"),
+    discovered("GITHUB_CREATE_A_RELEASE", "Create a release.", "github"),
+    discovered(
+      "GOOGLECALENDAR_CREATE_EVENT",
+      "Create a calendar event.",
+      "googlecalendar"
+    ),
+    discovered("SLACK_SEND_MESSAGE", "Send a message.", "slack")
+  ]) {
+    assert.equal(classifyDiscoveredTool(tool), "write", tool.slug);
+    assert.equal(executionPermissionFor(tool), "blocked", tool.slug);
+  }
+
+  // The same write slug may request approval only when policy lists it.
+  const policies = TOOL_POLICIES.map((policy) =>
+    policy.toolkit === "gmail"
+      ? {
+          ...policy,
+          approvalRequired: [
+            ...(policy.approvalRequired ?? []),
+            "GMAIL_SEND_EMAIL"
+          ]
+        }
+      : policy
+  );
+  const send = discovered("GMAIL_SEND_EMAIL", "Send an email.", "gmail");
+  assert.equal(executionPermissionFor(send, policies), "approval_required");
+  assert.equal(executionPermissionFor(draft, policies), "approval_required");
+  const github = discovered(
+    "GITHUB_CREATE_AN_ISSUE",
+    "Create an issue.",
+    "github"
+  );
+  assert.equal(executionPermissionFor(github, policies), "blocked");
 });
 
 test("descriptions cannot downgrade a write or destructive action", () => {
@@ -129,7 +184,7 @@ test("descriptions cannot downgrade a write or destructive action", () => {
     "gmail"
   );
   assert.equal(classifyDiscoveredTool(write), "write");
-  assert.equal(executionPermissionFor(write), "approval_required");
+  assert.equal(executionPermissionFor(write), "blocked");
 
   const destructive = discovered(
     "GMAIL_DELETE_MESSAGE",
@@ -145,7 +200,7 @@ test("descriptions cannot downgrade a write or destructive action", () => {
     "slack"
   );
   assert.equal(classifyDiscoveredTool(unlistedWrite), "write");
-  assert.equal(executionPermissionFor(unlistedWrite), "approval_required");
+  assert.equal(executionPermissionFor(unlistedWrite), "blocked");
 });
 
 test("generic classifier marks mutations as writes regardless of app", () => {

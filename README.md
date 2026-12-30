@@ -154,7 +154,8 @@ The chat has one generic execution tool, `runAppTool`. It runs only a
 discovered action for an owner-allowlisted toolkit. Read access is an explicit
 server allowlist: only the exact read slugs listed in `src/tool-policy.ts` run
 without approval. A read-looking slug that is not listed is refused.
-Non-destructive writes need exact user approval, and destructive, ambiguous or
+Only an exact write slug listed in that app's `approvalRequired` policy may
+ask for exact user approval. Unlisted writes, destructive, ambiguous and
 unknown actions are refused. The core, the tool and the wording are shared by
 every app.
 
@@ -165,16 +166,18 @@ toolkit and action, so reusing a session never widens its permissions. A new
 session is created only when that exact scope has no stored session yet.
 
 - **Gmail**: the exact approved reads are search emails, read one message, read
-  the profile, list labels and list threads. Writes such as create a draft or
-  send an email need exact approval each time. Deletion and other destructive
+  the profile, list labels and list threads. Creating a draft is the only
+  write in `approvalRequired`, so it needs exact approval each time. Sending
+  an email and other writes are refused. Deletion and other destructive
   actions are refused.
 - **Google Calendar**: reads such as list calendars, list events, read one
-  event and read the connected account run normally. Creating or editing an
-  event needs exact approval each time. Deleting, clearing or removing
-  calendar data is refused.
+  event and read the connected account run normally. No Calendar write is in
+  `approvalRequired`, so creating or editing an event is refused. Deleting,
+  clearing or removing calendar data is refused.
 - **GitHub**: repository, issue, pull-request, commit, branch and tree reads
-  run normally. Non-destructive writes need exact approval each time. Merging,
-  closing or deleting is refused.
+  run normally. No GitHub write is in `approvalRequired`, so creating an
+  issue, comment or pull request is refused. Merging, closing or deleting is
+  refused.
 
 To use Google Calendar, add `googlecalendar` to `COMPOSIO_TOOLKITS` on the
 Worker (for example `gmail,googlecalendar`), then connect Google Calendar
@@ -187,7 +190,9 @@ Each call is checked before it runs:
 - the app comes from that discovery entry, never from the model;
 - the app must be on `COMPOSIO_TOOLKITS`;
 - `src/tool-policy.ts` must list the action under that app and mark it
-  `read`. Discovery never grants permission to run a tool;
+  `read`, or mark it `write` and list that exact slug in `approvalRequired`
+  for an approval-gated write. Discovery never grants permission to run a
+  tool;
 - the arguments must fit the discovered schema, with hard size limits;
 - the Composio session is narrowed to that one app and to the exact action
   names its profile allows;
@@ -196,9 +201,10 @@ Each call is checked before it runs:
 `src/discovered-tool-policy.ts` classifies an action's risk from its slug as
 `read`, `write`, `destructive` or `null` (ambiguous or unknown), then asks
 `src/tool-policy.ts` for permission. Only an exact slug listed as `read` on an
-enabled profile may run as a read. Non-destructive writes require explicit,
-signed, one-use approval for the exact action and validated arguments.
-Destructive, ambiguous, unlisted read-looking and unknown actions are always
+enabled profile may run as a read. Only an exact `write` slug listed in the
+enabled profile's `approvalRequired` may ask for explicit, signed, one-use
+approval for the exact action and validated arguments. Other writes,
+destructive, ambiguous, unlisted read-looking and unknown actions are always
 refused. Tool descriptions are untrusted prose and never grant, widen or
 change a risk level. `src/tool-policy.ts` also keeps optional app-specific
 result projectors. To add a new app read, add its exact slug to the profile,
@@ -511,9 +517,9 @@ MIT
 
 GitHub's exact approved reads are the authenticated user's repositories,
 repository metadata, issues, pull requests, commits, branches and a repository
-tree. These reads run normally. Non-destructive writes such as creating an
-issue, comment or pull request need exact approval each time. Merging, closing
-and deleting are refused. Unknown actions are refused. Repository file contents
+tree. These reads run normally. No GitHub write is in `approvalRequired`, so
+creating an issue, comment or pull request is refused. Merging, closing and
+deleting are refused. Unknown actions are refused. Repository file contents
 are not exposed by the tree read.
 
 GitHub results pass through `src/github-projection.ts` before reaching the
