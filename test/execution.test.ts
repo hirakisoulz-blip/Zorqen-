@@ -1985,7 +1985,7 @@ test("the prompt describes generic discovered actions for any allowlisted toolki
   assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), true);
 
   const slackPrompt = executionSystemPrompt(fullEnv("slack"));
-  assert.ok(slackPrompt.includes("slack"));
+  assert.ok(slackPrompt.includes("Approved read actions right now:"));
   assert.equal(slackPrompt.includes("gmail"), false);
 
   const tools = createExecutionTools({
