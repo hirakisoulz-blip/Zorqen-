@@ -227,7 +227,17 @@ export class ChatAgent extends AIChatAgent<
     if (!this.#isAccountAgent() || !this.#accountUserId()) {
       throw new Error("Not authenticated");
     }
-    const existing = this.sql<{ id: string; physical_name: string; title: string; created_at: number; updated_at: number; legacy_migrated: number }>`SELECT id, physical_name, title, created_at, updated_at, legacy_migrated FROM conversations ORDER BY updated_at DESC`;
+    const existing = this.sql<{
+      id: string;
+      physical_name: string;
+      title: string;
+      created_at: number;
+      updated_at: number;
+      legacy_migrated: number;
+    }>`SELECT id, physical_name, title, created_at, updated_at, legacy_migrated
+      FROM conversations
+      ORDER BY updated_at DESC
+      LIMIT 100`;
     let rows = Array.from(existing);
     if (rows.length === 0) {
       rows = [await this.#createConversationRecord("New chat", false)];
