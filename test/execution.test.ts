@@ -2088,7 +2088,7 @@ test("execution requires a key and at least one owner-allowlisted toolkit", () =
     isExecutionConfigured({
       ...fullEnv(),
       COMPOSIO_API_KEY: undefined
-    } as Env),
+    } as unknown as Env),
     false
   );
   assert.equal(
