@@ -136,7 +136,7 @@ test("only exact approvalRequired policy write slugs may request approval", () =
     "gmail"
   );
   assert.equal(classifyTool("gmail", draft.slug), "write");
-  assert.equal(executionPermissionFor(draft), "write");
+  assert.equal(executionPermissionFor(draft), "approval_required");
 
   for (const tool of [
     discovered("GMAIL_CREATE_LABEL", "Create a label.", "gmail"),
