@@ -1,4 +1,4 @@
-// The one AI tool that can run a policy-approved app action.
+// The one AI tool that can run a permitted app action.
 //
 // The model chooses only a tool name and its arguments. It cannot choose a
 // user, an account, a session, a toolkit or a scope. Every failure becomes a
@@ -29,7 +29,7 @@ import {
 import type { WriteApprovalStore } from "./approval-store";
 import { executableToolSlugs } from "./tool-policy";
 
-/** Shortest signing secret accepted for write approvals. */
+/** Legacy signing-secret length retained for compatibility. */
 export const MIN_TOOL_APPROVAL_SECRET_LENGTH = 32;
 
 /**
@@ -99,13 +99,15 @@ function policyLines(
   }
 }
 
-/** Exact read actions the server policy permits without approval. */
+/** Exact read actions the server policy permits to run directly. */
 function approvedActionLines(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
   return policyLines(env, executableToolSlugs);
 }
 
 /** Writes are discovered and classified at runtime for every allowlisted app. */
-function approvedWriteLines(_env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
+function approvedWriteLines(
+  _env: Pick<Env, "COMPOSIO_TOOLKITS">
+): string {
   return "Unambiguous, non-destructive write actions across owner-allowlisted connected apps";
 }
 
@@ -133,9 +135,8 @@ export function executionSystemPrompt(
 ): string {
   const reads = approvedActionLines(env);
   const writes = approvedWriteLines(env);
-  const writeRule = "Unambiguous, non-destructive write actions may execute directly when clearly requested by the user.";
-  const approvalPreviewRule = "";
-  const approvalNamingRule = "";
+  const writeRule =
+    "Unambiguous, non-destructive write actions may execute directly when clearly requested by the user.";
   return `## App actions
 
 Read actions that may run directly:
@@ -148,8 +149,6 @@ Rules:
 - Discovery finds actions but does not grant permission. Only actions discovered for this signed-in user, in an owner-enabled toolkit, and classified as safe may run.
 - Unambiguous read-only actions can run across any owner-allowlisted connected app. Exact reads in the profiles above remain supported. ${writeRule}
 - Unambiguous, non-destructive writes may execute directly when the user clearly requests them. Destructive, ambiguous and unknown actions remain blocked. Never try a different action to bypass this rule.
-${approvalPreviewRule}
-${approvalNamingRule}
 - Search first with searchAppTools and read the schema with getAppToolSchemas. Pass only fields the schema lists.
 - Never pass or invent a user ID, account ID, session ID, toolkit name or scope. The server derives identity and scope.
 - If the result says an app is not connected, tell the user to connect it in the Apps tab.
@@ -234,9 +233,7 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
             "Arguments for the tool. Use only the fields in its input schema."
           )
       }),
-      execute: async (
-        { toolSlug, arguments: toolArguments },
-      ) => {
+      execute: async ({ toolSlug, arguments: toolArguments }) => {
         try {
           const result = await runAppTool(
             {
