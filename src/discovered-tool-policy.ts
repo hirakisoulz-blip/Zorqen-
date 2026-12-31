@@ -10,7 +10,8 @@
 // or downgrade permission.
 //
 // The owner-controlled Composio toolkit allowlist is the app boundary. An
-// unambiguous read-only action can run across any allowlisted toolkit. Unambiguous, non-destructive writes execute directly after identity, toolkit
+// unambiguous read-only action can run across any allowlisted toolkit.
+// Unambiguous, non-destructive writes execute directly after identity, toolkit
 // ownership, schema and active-connection checks. Destructive, ambiguous and
 // unknown actions remain blocked.
 import type { DiscoveredTool } from "./discovery";
