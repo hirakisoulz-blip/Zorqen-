@@ -1759,7 +1759,11 @@ test("execution wording comes from policy, not from one app", async () => {
   });
   const text = JSON.stringify(tools);
   assert.equal(/Gmail read actions/i.test(text), false);
-  assert.ok(text.includes("Unambiguous read-only actions discovered in any owner-allowlisted connected app may also run directly."));
+  assert.ok(
+    text.includes(
+      "Unambiguous read-only actions discovered in any owner-allowlisted connected app may also run directly."
+    )
+  );
 });
 
 test("plain text keeps comparison symbols", () => {
