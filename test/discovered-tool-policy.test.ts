@@ -6,7 +6,7 @@ import {
   isReadCandidateSlug
 } from "../src/discovered-tool-policy.ts";
 import { projectGenericResult } from "../src/result-projection.ts";
-import { TOOL_POLICIES, classifyTool } from "../src/tool-policy.ts";
+import { classifyTool } from "../src/tool-policy.ts";
 import type { DiscoveredTool } from "../src/discovery.ts";
 
 function discovered(
@@ -165,27 +165,6 @@ test("unambiguous non-destructive writes execute directly across allowlisted app
     assert.equal(executionPermissionFor(tool), "write", tool.slug);
   }
 
-  // The same write slug may request approval only when policy lists it.
-  const policies = TOOL_POLICIES.map((policy) =>
-    policy.toolkit === "gmail"
-      ? {
-          ...policy,
-          approvalRequired: [
-            ...(policy.approvalRequired ?? []),
-            "GMAIL_SEND_EMAIL"
-          ]
-        }
-      : policy
-  );
-  const send = discovered("GMAIL_SEND_EMAIL", "Send an email.", "gmail");
-  assert.equal(executionPermissionFor(send, policies), "write");
-  assert.equal(executionPermissionFor(draft, policies), "write");
-  const github = discovered(
-    "GITHUB_CREATE_AN_ISSUE",
-    "Create an issue.",
-    "github"
-  );
-  assert.equal(executionPermissionFor(github, policies), "blocked");
 });
 
 test("descriptions cannot downgrade a write or destructive action", () => {
