@@ -476,7 +476,7 @@ test("misleading names and read-only hints fail closed", () => {
   );
 });
 
-test("unlisted read-looking, ambiguous and unknown actions fail closed", () => {
+test("unambiguous read actions are allowed while ambiguous and unknown actions fail closed", () => {
   for (const slug of [
     "SLACK_FETCH_MESSAGES",
     "SLACK_LIST_CHANNELS",
@@ -489,7 +489,7 @@ test("unlisted read-looking, ambiguous and unknown actions fail closed", () => {
       slug.split("_")[0]!.toLowerCase()
     );
     assert.equal(classifyDiscoveredTool(tool), "read", slug);
-    assert.equal(executionPermissionFor(tool), "blocked", slug);
+    assert.equal(executionPermissionFor(tool), "read", slug);
   }
   assert.equal(
     executionPermissionFor(discovered("CUSTOM_PROCESS", "Safe read", "custom")),
