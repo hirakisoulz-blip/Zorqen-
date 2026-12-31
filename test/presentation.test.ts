@@ -518,7 +518,7 @@ test("schema and recovery steps stay invisible but keep working", () => {
   assert.equal(slugFromInput({ query: "x" }), null);
 });
 
-test("approval and execution policy remain intact", () => {
+test("direct execution policy and action presentation remain intact", () => {
   const reads = executableToolSlugs("gmail");
   assert.deepEqual(reads.sort(), [
     "GMAIL_FETCH_EMAILS",
@@ -538,22 +538,17 @@ test("approval and execution policy remain intact", () => {
   }
   const prompt = executionSystemPrompt({ COMPOSIO_TOOLKITS: "gmail" });
   assert.ok(
-    prompt.includes("Conservatively classified read actions can run normally")
+    prompt.includes(
+      "Unambiguous read-only actions can run across any owner-allowlisted connected app"
+    )
   );
-  assert.ok(prompt.includes("Approved write actions requiring approval:"));
+  assert.ok(prompt.includes("Write actions that may execute directly:"));
   assert.ok(
     prompt.includes(
-      "All other writes, destructive actions and unknown actions are blocked."
+      "Unambiguous, non-destructive writes may execute directly when the user clearly requests them."
     )
   );
   assert.ok(prompt.includes("Never paste raw JSON"));
-  assert.ok(
-    prompt.includes("name the exact action") &&
-      prompt.includes("including the app and the specific change")
-  );
-  assert.ok(prompt.includes("Never call it only 'that action'"));
-  assert.ok(prompt.includes("Create a Gmail draft"));
-  assert.ok(prompt.includes("Keep the approval request conversational"));
   assert.ok(prompt.includes("count 0"));
   // Approval cards still name the action in plain words.
   assert.equal(

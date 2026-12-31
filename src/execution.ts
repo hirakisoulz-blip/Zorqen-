@@ -12,10 +12,9 @@
 // - The toolkit is read from the discovery registry entry for the exact slug,
 //   then checked against the owner allowlist and action/toolkit slug ownership.
 //   A model value never picks an app.
-// - Discovery does not grant permission. Only explicitly listed reads can
-//   run without approval. Only exact `approvalRequired` write slugs may use
-//   per-call approval. Other writes, destructive and ambiguous actions are
-//   refused.
+// - Discovery does not grant permission. Unambiguous reads and ordinary writes
+//   may run for owner-allowlisted toolkits. Destructive, ambiguous and unknown
+//   actions are refused.
 // - The session is narrowed to the one toolkit and exact discovered action.
 // - Only `session.execute()` runs a tool. There is no `executeMeta`, no
 //   `proxyExecute`, no remote sandbox and no direct `tools.execute` call.
@@ -143,7 +142,7 @@ const FORBIDDEN_ARGUMENT_KEYS = new Set([
 function notAllowed(): ComposioSetupError {
   return new ComposioSetupError(
     "not_allowed_action",
-    "That app action is not approved to run right now."
+    "That app action is not permitted to run right now."
   );
 }
 
@@ -557,8 +556,7 @@ export interface AppToolDeps {
 export async function runAppTool(
   deps: AppToolDeps,
   toolSlug: unknown,
-  toolArguments: unknown,
-  approvedWrite = false
+  toolArguments: unknown
 ): Promise<AppToolResult> {
   // 1. Identity is checked first, against this registry's own owner.
   deps.registry.claim(deps.clerkUserId);
@@ -583,8 +581,8 @@ export async function runAppTool(
   if (!entry) {
     // The agent's memory is empty after hibernation or on a new instance.
     // One bounded, user-scoped search may recover a read-like action. Writes
-    // require a discovered schema and an approval token, so they are never
-    // recovered and executed from an empty registry.
+    // require a discovered schema, so they are never recovered from an empty
+    // registry and executed without an exact schema.
     const mayRecoverRead = isReadCandidateSlug(toolSlug);
     if (!mayRecoverRead) throw notAllowed();
     budgetTaken = true;
@@ -618,14 +616,11 @@ export async function runAppTool(
     throw notAllowed();
   }
 
-  // 5. Apply the server policy. Only an explicitly approved read action may
-  //    run as a read; only exact `approvalRequired` writes may use this
-  //    call's signed approval; other writes, destructive, ambiguous, unlisted
-  //    read-looking and unknown actions fail closed. Descriptions are never
-  //    trusted for permission.
+  // 5. Apply the server policy. Unambiguous reads and writes can execute for
+  //    owner-allowlisted toolkits. Destructive, ambiguous and unknown actions
+  //    remain blocked. Descriptions are never trusted.
   const permission = executionPermissionFor(entry);
   if (permission === "blocked") throw notAllowed();
-  if (permission === "approval_required" && !approvedWrite) throw notAllowed();
   // The provider session is narrowed to this one exact action, not the full
   // toolkit allowlist. A write session cannot expose sibling actions.
   const allowedTools = [toolSlug];
@@ -662,7 +657,7 @@ export async function runAppTool(
   // 8. Arguments must fit the discovered schema and the hard limits.
   const args = validateToolArguments(entry.inputSchema, toolArguments);
   // The original Gmail draft flow remains plain-text only. This validation is
-  // separate from the generic policy-driven approval gate for future writes.
+  // separate from the generic policy-driven permission check for writes.
   if (toolkit === "gmail" && toolSlug === "GMAIL_CREATE_EMAIL_DRAFT") {
     const recipient = args.recipient_email;
     const subject = args.subject;
@@ -692,7 +687,7 @@ export async function runAppTool(
         toolkits: [toolkit],
         tools: { [toolkit]: { enable: allowedTools } },
         // Read sessions disable write hints. A write session is possible only
-        // after the AI SDK approval gate and exposes this exact action alone.
+        // after the server policy check and exposes this exact action alone.
         blockWriteHints: permission === "read"
       },
       deps.sessionStore

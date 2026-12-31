@@ -6,7 +6,7 @@ import {
   isReadCandidateSlug
 } from "../src/discovered-tool-policy.ts";
 import { projectGenericResult } from "../src/result-projection.ts";
-import { TOOL_POLICIES, classifyTool } from "../src/tool-policy.ts";
+import { classifyTool } from "../src/tool-policy.ts";
 import type { DiscoveredTool } from "../src/discovery.ts";
 
 function discovered(
@@ -23,7 +23,7 @@ function discovered(
   };
 }
 
-test("risk classification does not authorize a previously unlisted app", () => {
+test("unambiguous discovered reads are available across allowlisted apps", () => {
   for (const [slug, description] of [
     ["SLACK_FETCH_MESSAGES", "Fetch messages from a channel"],
     ["NOTION_LIST_PAGES", "List pages the user can access"],
@@ -35,10 +35,10 @@ test("risk classification does not authorize a previously unlisted app", () => {
       slug
     );
     assert.equal(classifyTool("unlisted_app", slug), null, slug);
-    // A read-looking slug is not permission. The unlisted action is blocked.
+    // The read permission is universal; runAppTool separately enforces the owner toolkit allowlist.
     assert.equal(
       executionPermissionFor(discovered(slug, description)),
-      "blocked",
+      "read",
       slug
     );
   }
@@ -113,30 +113,30 @@ test("write and destructive action names stay classified when descriptions are q
     "gmail"
   );
   assert.equal(classifyDiscoveredTool(draft), "write");
-  assert.equal(executionPermissionFor(draft), "approval_required");
+  assert.equal(executionPermissionFor(draft), "write");
   const send = discovered("GMAIL_SEND_EMAIL", "Mailbox helper.", "gmail");
   assert.equal(classifyDiscoveredTool(send), "write");
-  assert.equal(executionPermissionFor(send), "approval_required");
+  assert.equal(executionPermissionFor(send), "write");
   const create = discovered(
     "GOOGLECALENDAR_CREATE_EVENT",
     "Calendar helper.",
     "googlecalendar"
   );
   assert.equal(classifyDiscoveredTool(create), "write");
-  assert.equal(executionPermissionFor(create), "approval_required");
+  assert.equal(executionPermissionFor(create), "write");
   const remove = discovered("GMAIL_DELETE_MESSAGE", "Mailbox helper.", "gmail");
   assert.equal(classifyDiscoveredTool(remove), "destructive");
   assert.equal(executionPermissionFor(remove), "blocked");
 });
 
-test("only exact approvalRequired policy write slugs may request approval", () => {
+test("unambiguous non-destructive writes execute directly across allowlisted apps", () => {
   const draft = discovered(
     "GMAIL_CREATE_EMAIL_DRAFT",
     "Create a Gmail draft.",
     "gmail"
   );
   assert.equal(classifyTool("gmail", draft.slug), "write");
-  assert.equal(executionPermissionFor(draft), "approval_required");
+  assert.equal(executionPermissionFor(draft), "write");
 
   for (const tool of [
     discovered("GMAIL_CREATE_LABEL", "Create a label.", "gmail"),
@@ -145,7 +145,7 @@ test("only exact approvalRequired policy write slugs may request approval", () =
     discovered("SLACK_SEND_MESSAGE", "Send a message.", "slack")
   ]) {
     assert.equal(classifyDiscoveredTool(tool), "write", tool.slug);
-    assert.equal(executionPermissionFor(tool), "blocked", tool.slug);
+    assert.equal(executionPermissionFor(tool), "write", tool.slug);
   }
 
   for (const tool of [
@@ -162,30 +162,8 @@ test("only exact approvalRequired policy write slugs may request approval", () =
     )
   ]) {
     assert.equal(classifyDiscoveredTool(tool), "write", tool.slug);
-    assert.equal(executionPermissionFor(tool), "approval_required", tool.slug);
+    assert.equal(executionPermissionFor(tool), "write", tool.slug);
   }
-
-  // The same write slug may request approval only when policy lists it.
-  const policies = TOOL_POLICIES.map((policy) =>
-    policy.toolkit === "gmail"
-      ? {
-          ...policy,
-          approvalRequired: [
-            ...(policy.approvalRequired ?? []),
-            "GMAIL_SEND_EMAIL"
-          ]
-        }
-      : policy
-  );
-  const send = discovered("GMAIL_SEND_EMAIL", "Send an email.", "gmail");
-  assert.equal(executionPermissionFor(send, policies), "approval_required");
-  assert.equal(executionPermissionFor(draft, policies), "approval_required");
-  const github = discovered(
-    "GITHUB_CREATE_AN_ISSUE",
-    "Create an issue.",
-    "github"
-  );
-  assert.equal(executionPermissionFor(github, policies), "blocked");
 });
 
 test("descriptions cannot downgrade a write or destructive action", () => {
@@ -195,7 +173,7 @@ test("descriptions cannot downgrade a write or destructive action", () => {
     "gmail"
   );
   assert.equal(classifyDiscoveredTool(write), "write");
-  assert.equal(executionPermissionFor(write), "blocked");
+  assert.equal(executionPermissionFor(write), "write");
 
   const destructive = discovered(
     "GMAIL_DELETE_MESSAGE",
@@ -211,7 +189,7 @@ test("descriptions cannot downgrade a write or destructive action", () => {
     "slack"
   );
   assert.equal(classifyDiscoveredTool(unlistedWrite), "write");
-  assert.equal(executionPermissionFor(unlistedWrite), "blocked");
+  assert.equal(executionPermissionFor(unlistedWrite), "write");
 });
 
 test("generic classifier marks mutations as writes regardless of app", () => {
@@ -313,14 +291,15 @@ test("generic result projection strips credentials and provider internals recurs
   });
 });
 
-test("recovery searches only for exact policy-approved read slugs", () => {
+test("recovery searches for unambiguous read actions across connected apps", () => {
   assert.equal(isReadCandidateSlug("GMAIL_FETCH_EMAILS"), true);
   assert.equal(isReadCandidateSlug("GMAIL_LIST_THREADS"), true);
   assert.equal(isReadCandidateSlug("GOOGLECALENDAR_EVENTS_LIST"), true);
   assert.equal(isReadCandidateSlug("GITHUB_LIST_PULL_REQUESTS"), true);
-  // Read-looking slugs that no enabled profile approves do not trigger search.
-  assert.equal(isReadCandidateSlug("SLACK_FETCH_MESSAGES"), false);
-  assert.equal(isReadCandidateSlug("NOTION_LIST_PAGES"), false);
+  // Read actions in other connected apps can be recovered too.
+  assert.equal(isReadCandidateSlug("SLACK_FETCH_MESSAGES"), true);
+  assert.equal(isReadCandidateSlug("NOTION_LIST_PAGES"), true);
+  assert.equal(isReadCandidateSlug("GOOGLEDRIVE_LIST_FILES"), true);
   assert.equal(isReadCandidateSlug("DRIVE_DELETE_FILE"), false);
   assert.equal(isReadCandidateSlug("SLACK_UPDATE_MESSAGE"), false);
   assert.equal(isReadCandidateSlug("CUSTOM_ACTION"), false);
@@ -475,7 +454,7 @@ test("misleading names and read-only hints fail closed", () => {
   );
 });
 
-test("unlisted read-looking, ambiguous and unknown actions fail closed", () => {
+test("unambiguous read actions are allowed while ambiguous and unknown actions fail closed", () => {
   for (const slug of [
     "SLACK_FETCH_MESSAGES",
     "SLACK_LIST_CHANNELS",
@@ -488,7 +467,7 @@ test("unlisted read-looking, ambiguous and unknown actions fail closed", () => {
       slug.split("_")[0]!.toLowerCase()
     );
     assert.equal(classifyDiscoveredTool(tool), "read", slug);
-    assert.equal(executionPermissionFor(tool), "blocked", slug);
+    assert.equal(executionPermissionFor(tool), "read", slug);
   }
   assert.equal(
     executionPermissionFor(discovered("CUSTOM_PROCESS", "Safe read", "custom")),

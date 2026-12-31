@@ -9,25 +9,18 @@
 // words decide read/write/destructive. A description can never grant, widen
 // or downgrade permission.
 //
-// Risk is not permission. Only an exact read action listed in the server
-// policy (`src/tool-policy.ts`) may run as a read. A read-looking slug from a
-// new or unlisted action is denied until the owner adds it to policy. Writes
-// listed in `approvalRequired` need the separate signed, one-use approval
-// flow. Unlisted writes, destructive, ambiguous and
-// unknown actions are blocked.
+// The owner-controlled Composio toolkit allowlist is the app boundary. An
+// unambiguous read-only action can run across any allowlisted toolkit.
+// Unambiguous, non-destructive writes execute directly after identity, toolkit
+// ownership, schema and active-connection checks. Destructive, ambiguous and
+// unknown actions remain blocked.
 import type { DiscoveredTool } from "./discovery";
-import {
-  TOOL_POLICIES,
-  type ToolkitPolicy,
-  classifyTool,
-  isApprovalGatedTool,
-  isReadActionAnywhere
-} from "./tool-policy";
+import { TOOL_POLICIES, type ToolkitPolicy, classifyTool } from "./tool-policy";
 
 export type DiscoveredToolKind = "read" | "write" | "destructive";
 
 /** What the server allows for one discovered action. */
-export type ExecutionPermission = "read" | "approval_required" | "blocked";
+export type ExecutionPermission = "read" | "write" | "blocked";
 
 const READ_VERBS = new Set([
   "get",
@@ -150,10 +143,10 @@ export function classifyDiscoveredTool(
  * Decide whether one discovered action may run, and how.
  *
  * - Explicitly listed read actions on an enabled profile may run as reads.
- * - Only an exact write slug listed in that toolkit's `approvalRequired`
- *   policy may ask for approval and later consume it.
- * - Destructive actions, conflicting signals, unlisted read-looking actions,
- *   unlisted writes, ambiguous slugs and unknown actions are blocked.
+ * - Unambiguous writes can execute directly after the execution core
+ *   validates identity, toolkit ownership, schema and active connection.
+ * - Destructive actions, conflicting signals, ambiguous slugs and unknown
+ *   actions are blocked.
  *
  * Descriptions are never read here either. Only the slug and the server
  * policy decide. A policy read that the slug classifier sees as a write is a
@@ -167,26 +160,24 @@ export function executionPermissionFor(
   const explicit = classifyTool(tool.toolkit, tool.slug, policies);
   if (risk === "destructive" || explicit === "destructive") return "blocked";
   if (explicit === "read") return risk === "write" ? "blocked" : "read";
-  // A write needs an exact approvalRequired policy entry for this toolkit.
-  // An explicit write outside approvalRequired, an unlisted write slug and
-  // every other case fail closed.
-  if (
-    risk !== "read" &&
-    isApprovalGatedTool(tool.toolkit, tool.slug, policies)
-  ) {
-    return "approval_required";
-  }
+  // Unambiguous writes can execute directly after the execution core
+  // validates identity, toolkit ownership, schema and active connection.
+  // Destructive, ambiguous and unknown actions remain blocked.
+  if (risk === "write") return "write";
+  if (risk === "read") return "read";
   return "blocked";
 }
 
 /**
- * Recovery may search only for an exact read action approved by policy.
- *
- * This is a provider-call gate, not a permission grant. The full policy gate
- * still runs after recovery.
+ * Recovery may search for an unambiguous read action. The toolkit must still
+ * be owner-allowlisted, match the discovered slug prefix, and pass the full
+ * policy gate after recovery. This is only a provider-call gate.
  */
 export function isReadCandidateSlug(slug: unknown): boolean {
-  return isReadActionAnywhere(slug);
+  return (
+    typeof slug === "string" &&
+    classifyDiscoveredTool({ slug, description: "" }) === "read"
+  );
 }
 
 /**

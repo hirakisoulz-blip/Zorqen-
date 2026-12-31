@@ -227,7 +227,7 @@ const DRIVE_UPDATE_TOOL: FakeSearchTool = {
 };
 
 interface RunToolLike {
-  needsApproval: (
+  needsApproval?: (
     input: { toolSlug: string; arguments?: Record<string, unknown> },
     options?: { toolCallId?: string }
   ) => boolean | Promise<boolean>;
@@ -555,31 +555,20 @@ test("the profile and label reads also run", async () => {
 
 // ── No write path ─────────────────────────────────────────────────────
 
-test("unapproved writes and destructive actions never reach the provider", async () => {
+test("destructive actions never reach the provider", async () => {
   const { client, calls } = createFakeClient({
-    searchTools: [FETCH_EMAILS, WRITE_TOOL],
+    searchTools: [FETCH_EMAILS],
     accounts: [ACCOUNT]
   });
   const registry = new DiscoveryRegistry("user_one");
   await seedRegistry(client, registry);
-  // Remember unapproved write and destructive actions too, so policy is the
-  // only thing that can stop them. Discovery must never grant permission.
   const forbidden = [
-    ["GMAIL_SEND_EMAIL", "write"],
-    ["GMAIL_DELETE_MESSAGE", "destructive"],
-    ["GMAIL_ADD_LABEL_TO_EMAIL", "write"],
-    ["GMAIL_MOVE_TO_TRASH", "destructive"],
-    ["GMAIL_CREATE_LABEL", "write"],
-    ["GMAIL_REPLY_TO_THREAD", "write"],
-    ["GMAIL_SEND_DRAFT", "write"]
-  ] as const;
-
-  for (const [slug, kind] of forbidden) {
+    "GMAIL_DELETE_MESSAGE",
+    "GMAIL_MOVE_TO_TRASH",
+    "GMAIL_ARCHIVE_MESSAGE"
+  ];
+  for (const slug of forbidden) {
     registry.remember([discovered(slug)]);
-    assert.equal(classifyTool("gmail", slug), kind, slug);
-  }
-
-  for (const [slug] of forbidden) {
     assert.equal(
       await asyncCodeOf(() =>
         runAppTool(depsFor(client, registry), slug, { query: "x" })
@@ -591,7 +580,7 @@ test("unapproved writes and destructive actions never reach the provider", async
   assert.equal(calls.execute.length, 0);
 });
 
-test("Gmail draft creation runs only as the single approved write", async () => {
+test("Gmail draft creation executes directly without approval", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRAFT_TOOL],
     accounts: [ACCOUNT],
@@ -608,31 +597,21 @@ test("Gmail draft creation runs only as the single approved write", async () => 
   registry.remember([
     discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!)
   ]);
-
   const result = await runAppTool(
     depsFor(client, registry),
     "GMAIL_CREATE_EMAIL_DRAFT",
     {
       recipient_email: "person@example.com",
-      subject: "A reviewed draft",
+      subject: "A direct draft",
       body: "This is a plain-text draft.",
       is_html: false
-    },
-    true
+    }
   );
-
   assert.deepEqual(result.data, { draftCreated: true });
   assert.equal(JSON.stringify(result).includes("private_draft_id"), false);
   assert.equal(JSON.stringify(result).includes("private_message_id"), false);
   assert.equal(calls.execute.length, 1);
   assert.equal(calls.execute[0]?.toolSlug, "GMAIL_CREATE_EMAIL_DRAFT");
-  assert.deepEqual(calls.execute[0]?.arguments, {
-    recipient_email: "person@example.com",
-    subject: "A reviewed draft",
-    body: "This is a plain-text draft.",
-    is_html: false
-  });
-
   const config = calls.create.at(-1)?.config as {
     toolkits?: string[];
     tools?: Record<string, { enable?: string[] }>;
@@ -645,7 +624,7 @@ test("Gmail draft creation runs only as the single approved write", async () => 
   assert.equal(config.proxyExecute, undefined);
 });
 
-test("Gmail draft validation rejects missing fields and HTML", async () => {
+test("direct Gmail draft execution still enforces strict input validation", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRAFT_TOOL],
     accounts: [ACCOUNT]
@@ -657,46 +636,31 @@ test("Gmail draft validation rejects missing fields and HTML", async () => {
 
   assert.equal(
     await asyncCodeOf(() =>
-      runAppTool(
-        depsFor(client, registry),
-        "GMAIL_CREATE_EMAIL_DRAFT",
-        {
-          recipient_email: "person@example.com",
-          subject: "Missing body"
-        },
-        true
-      )
+      runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
+        recipient_email: "person@example.com",
+        subject: "Missing body"
+      })
     ),
     "invalid_arguments"
   );
   assert.equal(
     await asyncCodeOf(() =>
-      runAppTool(
-        depsFor(client, registry),
-        "GMAIL_CREATE_EMAIL_DRAFT",
-        {
-          recipient_email: "person@example.com",
-          subject: "HTML is not enabled",
-          body: "<b>Not allowed</b>",
-          is_html: true
-        },
-        true
-      )
+      runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
+        recipient_email: "person@example.com",
+        subject: "HTML is not enabled",
+        body: "<b>Not allowed</b>",
+        is_html: true
+      })
     ),
     "invalid_arguments"
   );
   assert.equal(
     await asyncCodeOf(() =>
-      runAppTool(
-        depsFor(client, registry),
-        "GMAIL_CREATE_EMAIL_DRAFT",
-        {
-          recipient_email: "person@example.com",
-          subject: "HTML mode must be explicit",
-          body: "Plain text without an explicit format flag."
-        },
-        true
-      )
+      runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
+        recipient_email: "person@example.com",
+        subject: "HTML mode must be explicit",
+        body: "Plain text without an explicit format flag."
+      })
     ),
     "invalid_arguments"
   );
@@ -745,7 +709,7 @@ test("meta-tools and local tools never reach the provider", async () => {
   assert.equal(calls.create.length, 0);
 });
 
-test("a newly allowlisted read-looking action is refused until policy approves it", async () => {
+test("a discovered Slack read executes directly for an allowlisted user", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [SLACK_TOOL],
     accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_slack", toolkit: "slack" }]
@@ -755,23 +719,19 @@ test("a newly allowlisted read-looking action is refused until policy approves i
     discovered("SLACK_FETCH_MESSAGES", "slack", SLACK_TOOL.inputSchema)
   ]);
 
-  assert.equal(
-    await asyncCodeOf(() =>
-      runAppTool(
-        depsFor(
-          client,
-          registry,
-          new ExecutionLimiter(),
-          "gmail,googlecalendar,slack"
-        ),
-        "SLACK_FETCH_MESSAGES",
-        { channel: "general" }
-      )
+  const result = await runAppTool(
+    depsFor(
+      client,
+      registry,
+      new ExecutionLimiter(),
+      "gmail,googlecalendar,slack"
     ),
-    "not_allowed_action"
+    "SLACK_FETCH_MESSAGES",
+    { channel: "general" }
   );
-  assert.equal(calls.create.length, 0);
-  assert.equal(calls.execute.length, 0);
+  assert.equal(result.toolkit, "slack");
+  assert.equal(calls.execute.length, 1);
+  assert.equal(calls.execute[0]?.toolSlug, "SLACK_FETCH_MESSAGES");
 });
 
 test("a tool cannot run under the wrong toolkit", async () => {
@@ -795,7 +755,7 @@ test("a tool cannot run under the wrong toolkit", async () => {
   assert.equal(calls.execute.length, 0);
 });
 
-test("a newly discovered read-looking Drive slug is not trusted automatically", async () => {
+test("a discovered Google Drive read executes directly for an allowlisted user", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRIVE_TOOL],
     accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_drive", toolkit: "googledrive" }]
@@ -805,18 +765,14 @@ test("a newly discovered read-looking Drive slug is not trusted automatically", 
     discovered("GOOGLEDRIVE_LIST_FILES", "googledrive", DRIVE_TOOL.inputSchema)
   ]);
 
-  assert.equal(
-    await asyncCodeOf(() =>
-      runAppTool(
-        depsFor(client, registry, new ExecutionLimiter(), "googledrive"),
-        "GOOGLEDRIVE_LIST_FILES",
-        { query: "quarterly report" }
-      )
-    ),
-    "not_allowed_action"
+  const result = await runAppTool(
+    depsFor(client, registry, new ExecutionLimiter(), "googledrive"),
+    "GOOGLEDRIVE_LIST_FILES",
+    { query: "quarterly report" }
   );
-  assert.equal(calls.create.length, 0);
-  assert.equal(calls.execute.length, 0);
+  assert.equal(result.toolkit, "googledrive");
+  assert.equal(calls.execute.length, 1);
+  assert.equal(calls.execute[0]?.toolSlug, "GOOGLEDRIVE_LIST_FILES");
 });
 
 test("GMAIL_LIST_THREADS runs as an explicitly approved Gmail read", async () => {
@@ -1727,47 +1683,37 @@ test("an oversized result is trimmed item by item, not dropped", () => {
   assert.ok(JSON.stringify(bounded.data).length <= MAX_RESULT_CHARACTERS);
 });
 
-test("execution wording comes from policy, not from one app", async () => {
-  const { client } = createFakeClient({
-    searchTools: [FETCH_EMAILS],
-    accounts: [ACCOUNT]
-  });
-  const registry = new DiscoveryRegistry("user_one");
-  await seedRegistry(client, registry);
-  registry.remember([discovered("GMAIL_SEND_EMAIL")]);
-
-  try {
-    await runAppTool(depsFor(client, registry), "GMAIL_SEND_EMAIL", {
-      query: "x"
-    });
-    assert.fail("expected a refusal");
-  } catch (error) {
-    assert.ok(error instanceof ComposioSetupError);
-    assert.equal(error.code, "not_allowed_action");
-    assert.equal(/gmail/i.test(error.message), false, error.message);
-  }
-
+test("execution wording describes direct reads and non-destructive writes", () => {
   const prompt = executionSystemPrompt(fullEnv());
-  assert.ok(prompt.includes("Approved read actions right now"));
-  assert.ok(prompt.includes("explicit user approval"));
+  assert.ok(prompt.includes("Read actions that may run directly"));
+  assert.ok(prompt.includes("Write actions that may execute directly"));
   assert.ok(
     prompt.includes(
-      "All other writes, destructive actions and unknown actions are blocked."
+      "Unambiguous, non-destructive writes may execute directly when the user clearly requests them."
+    )
+  );
+  assert.ok(
+    prompt.includes(
+      "Destructive, ambiguous and unknown actions remain blocked."
     )
   );
 
   const tools = createExecutionTools({
     env: fullEnv(),
     clerkUserId: "user_one",
-    registry,
+    registry: new DiscoveryRegistry("user_one"),
     limiter: new ExecutionLimiter(),
     approvalStore: approvalStoreFor(),
     toolApprovalSecret: APPROVAL_SECRET,
-    createClient: () => client
+    createClient: () => createFakeClient().client
   });
   const text = JSON.stringify(tools);
   assert.equal(/Gmail read actions/i.test(text), false);
-  assert.ok(text.includes("Approved read actions right now"));
+  assert.ok(
+    text.includes(
+      "Unambiguous read-only actions discovered in any owner-allowlisted connected app may also run directly."
+    )
+  );
 });
 
 test("plain text keeps comparison symbols", () => {
@@ -1976,14 +1922,17 @@ test("only read actions are recovery candidates", () => {
 
 test("the prompt describes generic discovered actions for any allowlisted toolkit", () => {
   const gmailPrompt = executionSystemPrompt(fullEnv("gmail"));
-  assert.ok(gmailPrompt.includes("Approved read actions right now:"));
-  assert.ok(gmailPrompt.includes("Approved write actions requiring approval:"));
-  assert.ok(gmailPrompt.includes("GMAIL_SEND_EMAIL"));
-  assert.ok(gmailPrompt.includes("exact action and validated arguments"));
+  assert.ok(gmailPrompt.includes("Read actions that may run directly:"));
+  assert.ok(gmailPrompt.includes("Write actions that may execute directly:"));
   assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), true);
 
   const slackPrompt = executionSystemPrompt(fullEnv("slack"));
-  assert.ok(slackPrompt.includes("Approved read actions right now:"));
+  assert.ok(slackPrompt.includes("Read actions that may run directly:"));
+  assert.ok(
+    slackPrompt.includes(
+      "Any unambiguous read-only action discovered in an owner-allowlisted connected app"
+    )
+  );
   assert.equal(slackPrompt.includes("gmail"), false);
 
   const tools = createExecutionTools({
@@ -1997,7 +1946,7 @@ test("the prompt describes generic discovered actions for any allowlisted toolki
   });
   assert.ok(
     JSON.stringify(tools).includes(
-      "No app action is approved to run right now."
+      "Run one permitted read or write action for the signed-in user."
     )
   );
 });
@@ -2096,7 +2045,7 @@ test("execution requires a key and at least one owner-allowlisted toolkit", () =
     isExecutionConfigured({
       ...fullEnv(),
       COMPOSIO_API_KEY: undefined
-    } as Env),
+    } as unknown as Env),
     false
   );
   assert.equal(
@@ -2133,602 +2082,73 @@ test("the execution tool set is one generic tool", () => {
   }
 });
 
-test("only exact approvalRequired writes request approval; reads do not", async () => {
-  const registry = new DiscoveryRegistry("user_one");
-  registry.remember([
-    discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!),
-    discovered("GMAIL_FETCH_EMAILS"),
-    discovered("GMAIL_SEND_EMAIL", "gmail", WRITE_TOOL.inputSchema!),
-    discovered("SLACK_UPDATE_MESSAGE", "slack", {
-      type: "object",
-      properties: {
-        channel: { type: "string" },
-        text: { type: "string" }
-      }
-    }),
-    discovered("SLACK_DELETE_MESSAGE", "slack", {
-      type: "object",
-      properties: { channel: { type: "string" }, ts: { type: "string" } }
-    })
-  ]);
-  const runTool = toolFor(createFakeClient().client, registry, "gmail,slack");
-  assert.equal(
-    await runTool.needsApproval(
-      {
-        toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
-        arguments: {
-          recipient_email: "a@example.com",
-          subject: "Hi",
-          body: "Hello",
-          is_html: false
-        }
-      },
-      { toolCallId: "call_draft" }
-    ),
-    true
-  );
-  assert.equal(
-    await runTool.needsApproval(
-      { toolSlug: "GMAIL_FETCH_EMAILS", arguments: { query: "inbox" } },
-      { toolCallId: "call_read" }
-    ),
-    false
-  );
-  assert.equal(
-    await runTool.needsApproval(
-      {
-        toolSlug: "GMAIL_SEND_EMAIL",
-        arguments: { recipient_email: "a@example.com", body: "Hi" }
-      },
-      { toolCallId: "call_send" }
-    ),
-    true
-  );
-  assert.equal(
-    await runTool.needsApproval(
-      {
-        toolSlug: "SLACK_UPDATE_MESSAGE",
-        arguments: { channel: "c1", text: "Updated" }
-      },
-      { toolCallId: "call_update" }
-    ),
-    false
-  );
-  assert.equal(
-    await runTool.needsApproval(
-      {
-        toolSlug: "SLACK_DELETE_MESSAGE",
-        arguments: { channel: "c1", ts: "123" }
-      },
-      { toolCallId: "call_delete" }
-    ),
-    false
-  );
-  // No call ID means no approval prompt can be bound to a call.
-  assert.equal(
-    await runTool.needsApproval({
-      toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
-      arguments: {
-        recipient_email: "a@example.com",
-        subject: "Hi",
-        body: "Hello",
-        is_html: false
-      }
-    }),
-    false
-  );
-});
-
-// ── Generic writes across apps (GAP 1) ────────────────────────────────
-
-const GENERIC_WRITES: Array<{
-  fixture: FakeSearchTool;
-  args: Record<string, unknown>;
-}> = [
-  { fixture: SLACK_SEND_TOOL, args: { channel: "C123", text: "Hello" } },
-  { fixture: NOTION_CREATE_TOOL, args: { title: "Launch plan" } },
-  {
-    fixture: DRIVE_UPDATE_TOOL,
-    args: { file_id: "file_1", name: "Renamed report" }
-  }
-];
-
-const GITHUB_CREATE_TOOL: FakeSearchTool = {
-  slug: "GITHUB_CREATE_AN_ISSUE",
-  toolkit: "github",
-  description: "Create an issue in a repository.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      owner: { type: "string" },
-      repo: { type: "string" },
-      title: { type: "string" },
-      body: { type: "string" }
-    },
-    required: ["owner", "repo", "title"],
-    additionalProperties: false
-  }
-};
-
-const CALENDAR_CREATE_TOOL: FakeSearchTool = {
-  slug: "GOOGLECALENDAR_CREATE_EVENT",
-  toolkit: "googlecalendar",
-  description: "Create an event in a calendar.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      calendar_id: { type: "string" },
-      summary: { type: "string" }
-    },
-    required: ["calendar_id", "summary"],
-    additionalProperties: false
-  }
-};
-
-test("non-Gmail writes outside approvalRequired cannot request approval", async () => {
-  for (const { fixture, args } of GENERIC_WRITES) {
-    const account = {
-      ...ACCOUNT,
-      id: `ca_${fixture.toolkit}`,
-      toolkit: fixture.toolkit
-    };
-    const { client, calls } = createFakeClient({
-      searchTools: [fixture],
-      accounts: [ACCOUNT, account]
-    });
-    const registry = new DiscoveryRegistry("user_one");
-    registry.remember([
-      discovered(fixture.slug, fixture.toolkit, fixture.inputSchema)
-    ]);
-    const runTool = toolFor(client, registry, fixture.toolkit);
-    const callId = `call_${fixture.slug}`;
-
-    assert.equal(
-      await runTool.needsApproval(
-        { toolSlug: fixture.slug, arguments: args },
-        { toolCallId: callId }
-      ),
-      false,
-      fixture.slug
-    );
-    const result = await runTool.execute(
-      { toolSlug: fixture.slug, arguments: args },
-      { toolCallId: callId }
-    );
-
-    assert.equal(result.error, "not_allowed_action", fixture.slug);
-    assert.equal(calls.execute.length, 0, fixture.slug);
-
-    // A forged approved-write flag cannot execute an unlisted write.
-    assert.equal(
-      await asyncCodeOf(() =>
-        runAppTool(
-          depsFor(client, registry, new ExecutionLimiter(), fixture.toolkit),
-          fixture.slug,
-          args,
-          true
-        )
-      ),
-      "not_allowed_action",
-      fixture.slug
-    );
-    assert.equal(calls.execute.length, 0, fixture.slug);
-  }
-});
-
-test("unlisted GitHub and Calendar writes cannot run even with a fabricated approval", async () => {
+test("ordinary writes execute directly without an approval callback", async () => {
   const cases = [
     {
-      fixture: GITHUB_CREATE_TOOL,
-      args: { owner: "acme", repo: "app", title: "Test issue" }
+      fixture: DRAFT_TOOL,
+      toolkit: "gmail",
+      args: {
+        recipient_email: "person@example.com",
+        subject: "Hello",
+        body: "Test",
+        is_html: false
+      }
     },
     {
-      fixture: {
-        ...CALENDAR_CREATE_TOOL,
-        slug: "GOOGLECALENDAR_UPDATE_EVENT"
-      },
-      args: { calendar_id: "primary", summary: "Test event" }
+      fixture: SLACK_SEND_TOOL,
+      toolkit: "slack",
+      args: { channel: "C123", text: "Hello" }
+    },
+    {
+      fixture: NOTION_CREATE_TOOL,
+      toolkit: "notion",
+      args: { title: "Launch plan" }
+    },
+    {
+      fixture: DRIVE_UPDATE_TOOL,
+      toolkit: "googledrive",
+      args: { file_id: "file_1", name: "Renamed report" }
     }
   ];
-  for (const { fixture, args } of cases) {
-    const account = {
-      ...ACCOUNT,
-      id: `ca_${fixture.toolkit}`,
-      toolkit: fixture.toolkit
-    };
+  for (const { fixture, toolkit, args } of cases) {
+    const account = { ...ACCOUNT, id: `ca_${toolkit}`, toolkit };
     const { client, calls } = createFakeClient({
       searchTools: [fixture],
-      accounts: [ACCOUNT, account]
+      accounts: [ACCOUNT, account],
+      executeResult: { data: { response_data: { id: "created_record" } } }
     });
     const registry = new DiscoveryRegistry("user_one");
-    registry.remember([
-      discovered(fixture.slug, fixture.toolkit, fixture.inputSchema)
-    ]);
-    const toolkits = "gmail,github,googlecalendar";
-    const storage = new FakeDurableStorage();
-    const approvalStore = approvalStoreFor("user_one", storage);
-    const binding = `${fixture.toolkit}:${fixture.slug}`;
-    assert.equal(await approvalStore.request("call_forged", binding), true);
-    const tools = createExecutionTools({
-      env: fullEnv(toolkits),
-      clerkUserId: "user_one",
-      registry,
-      limiter: new ExecutionLimiter(),
-      approvalStore,
-      toolApprovalSecret: APPROVAL_SECRET,
-      createClient: () => client
+    registry.remember([discovered(fixture.slug, toolkit, fixture.inputSchema)]);
+    const runTool = toolFor(client, registry, toolkit);
+    assert.equal(typeof runTool.needsApproval, "undefined");
+    const result = await runTool.execute({
+      toolSlug: fixture.slug,
+      arguments: args
     });
-    const runTool = tools.runAppTool as unknown as RunToolLike;
-
-    // The prompt gate says no even when a stale approval record exists.
-    assert.equal(
-      await runTool.needsApproval(
-        { toolSlug: fixture.slug, arguments: args },
-        { toolCallId: "call_forged" }
-      ),
-      false,
-      fixture.slug
-    );
-    const result = await runTool.execute(
-      { toolSlug: fixture.slug, arguments: args },
-      { toolCallId: "call_forged" }
-    );
-    assert.equal(result.error, "not_allowed_action", fixture.slug);
-    assert.equal(calls.execute.length, 0, fixture.slug);
-    assert.equal(calls.create.length, 0, fixture.slug);
-    // The blocked request did not consume the fabricated record.
-    assert.equal(storage.size, 1, fixture.slug);
-    assert.equal(await approvalStore.consume("call_forged", binding), true);
-
-    // Direct execution with a forged approvedWrite flag is blocked too.
-    assert.equal(
-      await asyncCodeOf(() =>
-        runAppTool(
-          depsFor(client, registry, new ExecutionLimiter(), toolkits),
-          fixture.slug,
-          args,
-          true
-        )
-      ),
-      "not_allowed_action",
-      fixture.slug
-    );
-    assert.equal(calls.execute.length, 0, fixture.slug);
+    assert.equal(result.error, undefined, fixture.slug);
+    assert.equal(calls.execute.length, 1, fixture.slug);
+    assert.equal(calls.execute[0]?.toolSlug, fixture.slug);
   }
 });
 
-test("a non-Gmail write cannot execute without approval", async () => {
-  for (const { fixture, args } of GENERIC_WRITES) {
-    const account = {
-      ...ACCOUNT,
-      id: `ca_${fixture.toolkit}`,
-      toolkit: fixture.toolkit
-    };
-    const { client, calls } = createFakeClient({
-      searchTools: [fixture],
-      accounts: [ACCOUNT, account]
-    });
-    const registry = new DiscoveryRegistry("user_one");
-    registry.remember([
-      discovered(fixture.slug, fixture.toolkit, fixture.inputSchema)
-    ]);
-    const runTool = toolFor(client, registry, fixture.toolkit);
-
-    const result = await runTool.execute(
-      { toolSlug: fixture.slug, arguments: args },
-      { toolCallId: "call_unapproved" }
-    );
-    assert.equal(result.error, "not_allowed_action", fixture.slug);
-    assert.equal(calls.execute.length, 0, fixture.slug);
-
-    // Direct execution refuses too, even when the caller asks for a write.
-    assert.equal(
-      await asyncCodeOf(() =>
-        runAppTool(
-          depsFor(client, registry, new ExecutionLimiter(), fixture.toolkit),
-          fixture.slug,
-          args
-        )
-      ),
-      "not_allowed_action",
-      fixture.slug
-    );
-    assert.equal(calls.execute.length, 0, fixture.slug);
-  }
-});
-
-// ── Approval lifecycle (GAP 2) ───────────────────────────────────────
-
-const DRAFT_ARGS = {
-  recipient_email: "person@example.com",
-  subject: "Approved subject",
-  body: "Approved body",
-  is_html: false
-};
-
-function draftTools(client: ReturnType<typeof createFakeClient>["client"]) {
+test("destructive actions remain blocked without calling the provider", async () => {
+  const { client, calls } = createFakeClient({ accounts: [ACCOUNT] });
   const registry = new DiscoveryRegistry("user_one");
   registry.remember([
-    discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!)
-  ]);
-  return { registry, runTool: toolFor(client, registry, "gmail") };
-}
-
-test("write approval is bound to the exact action and arguments", async () => {
-  const { client, calls } = createFakeClient({
-    accounts: [ACCOUNT],
-    executeResult: { data: { response_data: { id: "private_draft_id" } } }
-  });
-  const { runTool } = draftTools(client);
-
-  assert.equal(
-    await runTool.needsApproval(
-      { toolSlug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: DRAFT_ARGS },
-      { toolCallId: "call_draft" }
-    ),
-    true
-  );
-  const changed = await runTool.execute(
-    {
-      toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
-      arguments: { ...DRAFT_ARGS, subject: "Changed subject" }
-    },
-    { toolCallId: "call_draft" }
-  );
-  assert.equal(changed.error, "not_allowed_action");
-  assert.equal(calls.execute.length, 0);
-
-  // The mismatched attempt consumed the approval, so the original input also
-  // needs a new approval. This is deliberate fail-closed behaviour.
-  const stale = await runTool.execute(
-    { toolSlug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: DRAFT_ARGS },
-    { toolCallId: "call_draft" }
-  );
-  assert.equal(stale.error, "not_allowed_action");
-  assert.equal(calls.execute.length, 0);
-
-  assert.equal(
-    await runTool.needsApproval(
-      { toolSlug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: DRAFT_ARGS },
-      { toolCallId: "call_draft_2" }
-    ),
-    true
-  );
-  const approved = await runTool.execute(
-    { toolSlug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: DRAFT_ARGS },
-    { toolCallId: "call_draft_2" }
-  );
-  assert.equal(approved.error, undefined);
-  assert.equal(calls.execute.length, 1);
-  assert.equal(calls.execute[0]?.toolSlug, "GMAIL_CREATE_EMAIL_DRAFT");
-});
-
-test("one approval never runs twice", async () => {
-  const { client, calls } = createFakeClient({
-    accounts: [ACCOUNT],
-    executeResult: { data: { response_data: { id: "private_draft_id" } } }
-  });
-  const { runTool } = draftTools(client);
-
-  await runTool.needsApproval(
-    { toolSlug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: DRAFT_ARGS },
-    { toolCallId: "call_once" }
-  );
-  const first = await runTool.execute(
-    { toolSlug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: DRAFT_ARGS },
-    { toolCallId: "call_once" }
-  );
-  assert.equal(first.error, undefined);
-  const replay = await runTool.execute(
-    { toolSlug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: DRAFT_ARGS },
-    { toolCallId: "call_once" }
-  );
-  assert.equal(replay.error, "not_allowed_action");
-  assert.equal(calls.execute.length, 1);
-});
-
-test("a second needsApproval call for one approved call does not leave a marker", async () => {
-  // The AI SDK checks an approval response by calling needsApproval again.
-  // Re-registering the same call must stay one approval, not a counter.
-  const { client, calls } = createFakeClient({
-    accounts: [ACCOUNT],
-    executeResult: { data: { response_data: { id: "private_draft_id" } } }
-  });
-  const { runTool } = draftTools(client);
-  const input = {
-    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
-    arguments: DRAFT_ARGS
-  };
-  assert.equal(
-    await runTool.needsApproval(input, { toolCallId: "call_twice" }),
-    true
-  );
-  assert.equal(
-    await runTool.needsApproval(input, { toolCallId: "call_twice" }),
-    true
-  );
-
-  await runTool.execute(input, { toolCallId: "call_twice" });
-  const replay = await runTool.execute(input, { toolCallId: "call_twice" });
-  assert.equal(replay.error, "not_allowed_action");
-  assert.equal(calls.execute.length, 1);
-});
-
-test("approval for one toolkit cannot authorize another", async () => {
-  const { client, calls } = createFakeClient({
-    searchTools: [SLACK_SEND_TOOL],
-    accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_slack", toolkit: "slack" }]
-  });
-  const registry = new DiscoveryRegistry("user_one");
-  registry.remember([
-    discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!),
-    discovered("SLACK_SEND_MESSAGE", "slack", SLACK_SEND_TOOL.inputSchema)
-  ]);
-  const runTool = toolFor(client, registry, "gmail,slack");
-
-  assert.equal(
-    await runTool.needsApproval(
-      { toolSlug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: DRAFT_ARGS },
-      { toolCallId: "call_cross_app" }
-    ),
-    true
-  );
-  const wrongApp = await runTool.execute(
-    {
-      toolSlug: "SLACK_SEND_MESSAGE",
-      arguments: { channel: "C1", text: "Hello" }
-    },
-    { toolCallId: "call_cross_app" }
-  );
-  assert.equal(wrongApp.error, "not_allowed_action");
-  assert.equal(calls.execute.length, 0);
-  assert.equal(calls.create.length, 0);
-});
-
-test("approval for one action cannot authorize another action", async () => {
-  const { client, calls } = createFakeClient({
-    searchTools: [WRITE_TOOL],
-    accounts: [ACCOUNT]
-  });
-  const registry = new DiscoveryRegistry("user_one");
-  registry.remember([
-    discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!),
-    discovered("GMAIL_SEND_EMAIL", "gmail", WRITE_TOOL.inputSchema!)
+    discovered("GMAIL_DELETE_MESSAGE", "gmail", {
+      type: "object",
+      properties: { message_id: { type: "string" } },
+      required: ["message_id"],
+      additionalProperties: false
+    })
   ]);
   const runTool = toolFor(client, registry, "gmail");
-
-  assert.equal(
-    await runTool.needsApproval(
-      { toolSlug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: DRAFT_ARGS },
-      { toolCallId: "call_cross_action" }
-    ),
-    true
-  );
-  const wrongAction = await runTool.execute(
-    {
-      toolSlug: "GMAIL_SEND_EMAIL",
-      arguments: { recipient_email: "person@example.com", body: "Hello" }
-    },
-    { toolCallId: "call_cross_action" }
-  );
-  assert.equal(wrongAction.error, "not_allowed_action");
-  assert.equal(calls.execute.length, 0);
-});
-
-test("a rejected approval never runs and a stale approval expires", async () => {
-  let clock = 1_000_000;
-  const { client, calls } = createFakeClient({
-    accounts: [ACCOUNT],
-    executeResult: { data: { response_data: { id: "private_draft_id" } } }
+  const result = await runTool.execute({
+    toolSlug: "GMAIL_DELETE_MESSAGE",
+    arguments: { message_id: "msg_1" }
   });
-  const registry = new DiscoveryRegistry("user_one");
-  registry.remember([
-    discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!)
-  ]);
-  const runTool = toolFor(client, registry, "gmail", () => clock);
-  const input = {
-    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
-    arguments: DRAFT_ARGS
-  };
-
-  // The user rejected this call, so the SDK never calls execute.
-  await runTool.needsApproval(input, { toolCallId: "call_rejected" });
+  assert.equal(result.error, "not_allowed_action");
   assert.equal(calls.execute.length, 0);
-
-  // The abandoned pending entry expires. It cannot authorize a late call.
-  clock += 10 * 60_000 + 1;
-  const late = await runTool.execute(input, { toolCallId: "call_rejected" });
-  assert.equal(late.error, "not_allowed_action");
-  assert.equal(calls.execute.length, 0);
-});
-
-test("repeated approval requests cannot corrupt approval state", async () => {
-  const storage = new FakeDurableStorage();
-  const store = approvalStoreFor("user_one", storage);
-  assert.equal(await store.request("call_a", "[gmail,draft,{}]"), true);
-  assert.equal(storage.size, 1);
-  assert.equal(await store.request("call_a", "[gmail,draft,{}]"), true);
-  assert.equal(storage.size, 1);
-  // A repeated request with a different action invalidates the old entry.
-  assert.equal(await store.request("call_a", "[slack,send,{}]"), false);
-  assert.equal(storage.size, 0);
-  assert.equal(await store.consume("call_a", "[gmail,draft,{}]"), false);
-});
-
-test("checking an approval response never registers a new approval", async () => {
-  const store = approvalStoreFor();
-  // A response cannot create a pending approval.
-  assert.equal(
-    await store.request("call_resume", "[slack,send,{}]", true),
-    false
-  );
-
-  // A real request does, and only the same binding can use it.
-  assert.equal(await store.request("call_resume", "[slack,send,{}]"), true);
-  assert.equal(
-    await store.request("call_resume", "[slack,send,{}]", true),
-    true
-  );
-  assert.equal(
-    await store.request("call_resume", "[slack,other,{}]", true),
-    false
-  );
-  // The mismatched check used up the approval.
-  assert.equal(await store.consume("call_resume", "[slack,send,{}]"), false);
-});
-
-test("approval storage stays bounded and keeps pending records", async () => {
-  const bounded = new DurableWriteApprovalStore({
-    storage: new FakeDurableStorage(),
-    userId: "user_one",
-    maxEntries: 3
-  });
-  for (const id of ["call_1", "call_2", "call_3"]) {
-    assert.equal(await bounded.request(id, id), true);
-  }
-  // A full store refuses a new approval; pending records are never evicted.
-  assert.equal(await bounded.request("call_4", "call_4"), false);
-  assert.equal(await bounded.consume("call_4", "call_4"), false);
-  assert.equal(await bounded.consume("call_1", "call_1"), true);
-  // The freed slot can take a new approval.
-  assert.equal(await bounded.request("call_4", "call_4"), true);
-});
-
-test("overlapping approval requests keep separate bindings", async () => {
-  const { client, calls } = createFakeClient({
-    accounts: [ACCOUNT],
-    executeResult: { data: { response_data: { id: "private_draft_id" } } }
-  });
-  const { runTool } = draftTools(client);
-  const firstArgs = { ...DRAFT_ARGS, subject: "First" };
-  const secondArgs = { ...DRAFT_ARGS, subject: "Second" };
-
-  await Promise.all([
-    runTool.needsApproval(
-      { toolSlug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: firstArgs },
-      { toolCallId: "call_first" }
-    ),
-    runTool.needsApproval(
-      { toolSlug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: secondArgs },
-      { toolCallId: "call_second" }
-    )
-  ]);
-  const [first, second] = await Promise.all([
-    runTool.execute(
-      { toolSlug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: firstArgs },
-      { toolCallId: "call_first" }
-    ),
-    runTool.execute(
-      { toolSlug: "GMAIL_CREATE_EMAIL_DRAFT", arguments: secondArgs },
-      { toolCallId: "call_second" }
-    )
-  ]);
-  assert.equal(first.error, undefined);
-  assert.equal(second.error, undefined);
-  assert.deepEqual(calls.execute.map((call) => call.arguments.subject).sort(), [
-    "First",
-    "Second"
-  ]);
 });
 
 test("the execution modules contain no meta, proxy or direct execute call", () => {

@@ -1003,7 +1003,10 @@ test("tool wrappers return safe errors instead of throwing", async () => {
   assert.equal(invalid.error, "invalid_query");
 
   const unconfigured = createDiscoveryTools({
-    env: { ...fullEnv(), COMPOSIO_API_KEY: undefined } as Env,
+    env: {
+      ...fullEnv(),
+      COMPOSIO_API_KEY: undefined
+    } as unknown as Env,
     clerkUserId: "user_one",
     registry: new DiscoveryRegistry("user_one")
   });
@@ -1044,7 +1047,10 @@ test("a tool call can never pick another user", async () => {
 test("discovery is only configured with a key and a valid allowlist", () => {
   assert.equal(isDiscoveryConfigured(fullEnv()), true);
   assert.equal(
-    isDiscoveryConfigured({ ...fullEnv(), COMPOSIO_API_KEY: undefined } as Env),
+    isDiscoveryConfigured({
+      ...fullEnv(),
+      COMPOSIO_API_KEY: undefined
+    } as unknown as Env),
     false
   );
   assert.equal(
