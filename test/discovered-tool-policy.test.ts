@@ -23,7 +23,7 @@ function discovered(
   };
 }
 
-test("risk classification does not authorize a previously unlisted app", () => {
+test("unambiguous discovered reads are available across allowlisted apps", () => {
   for (const [slug, description] of [
     ["SLACK_FETCH_MESSAGES", "Fetch messages from a channel"],
     ["NOTION_LIST_PAGES", "List pages the user can access"],
@@ -35,10 +35,10 @@ test("risk classification does not authorize a previously unlisted app", () => {
       slug
     );
     assert.equal(classifyTool("unlisted_app", slug), null, slug);
-    // A read-looking slug is not permission. The unlisted action is blocked.
+    // The read permission is universal; runAppTool separately enforces the owner toolkit allowlist.
     assert.equal(
       executionPermissionFor(discovered(slug, description)),
-      "blocked",
+      "read",
       slug
     );
   }
@@ -313,14 +313,15 @@ test("generic result projection strips credentials and provider internals recurs
   });
 });
 
-test("recovery searches only for exact policy-approved read slugs", () => {
+test("recovery searches for unambiguous read actions across connected apps", () => {
   assert.equal(isReadCandidateSlug("GMAIL_FETCH_EMAILS"), true);
   assert.equal(isReadCandidateSlug("GMAIL_LIST_THREADS"), true);
   assert.equal(isReadCandidateSlug("GOOGLECALENDAR_EVENTS_LIST"), true);
   assert.equal(isReadCandidateSlug("GITHUB_LIST_PULL_REQUESTS"), true);
-  // Read-looking slugs that no enabled profile approves do not trigger search.
-  assert.equal(isReadCandidateSlug("SLACK_FETCH_MESSAGES"), false);
-  assert.equal(isReadCandidateSlug("NOTION_LIST_PAGES"), false);
+  // Read actions in other connected apps can be recovered too.
+  assert.equal(isReadCandidateSlug("SLACK_FETCH_MESSAGES"), true);
+  assert.equal(isReadCandidateSlug("NOTION_LIST_PAGES"), true);
+  assert.equal(isReadCandidateSlug("GOOGLEDRIVE_LIST_FILES"), true);
   assert.equal(isReadCandidateSlug("DRIVE_DELETE_FILE"), false);
   assert.equal(isReadCandidateSlug("SLACK_UPDATE_MESSAGE"), false);
   assert.equal(isReadCandidateSlug("CUSTOM_ACTION"), false);
