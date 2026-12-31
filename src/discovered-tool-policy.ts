@@ -17,14 +17,13 @@ import type { DiscoveredTool } from "./discovery";
 import {
   TOOL_POLICIES,
   type ToolkitPolicy,
-  classifyTool,
-  isApprovalGatedTool
+  classifyTool
 } from "./tool-policy";
 
 export type DiscoveredToolKind = "read" | "write" | "destructive";
 
 /** What the server allows for one discovered action. */
-export type ExecutionPermission = "read" | "approval_required" | "blocked";
+export type ExecutionPermission = "read" | "write" | "blocked";
 
 const READ_VERBS = new Set([
   "get",
@@ -164,18 +163,11 @@ export function executionPermissionFor(
   const explicit = classifyTool(tool.toolkit, tool.slug, policies);
   if (risk === "destructive" || explicit === "destructive") return "blocked";
   if (explicit === "read") return risk === "write" ? "blocked" : "read";
-  // An explicitly classified write cannot fall through to the generic read
-  // path, even if its slug contains a read-looking word.
-  if (explicit === "write") {
-    return risk === "write" &&
-      isApprovalGatedTool(tool.toolkit, tool.slug, policies)
-      ? "approval_required"
-      : "blocked";
-  }
-  // Connected apps share the same read-only path. Toolkit ownership and the
-  // owner allowlist are checked again by runAppTool before a session opens.
+  // Unambiguous writes can execute directly after the execution core
+  // validates identity, toolkit ownership, schema and active connection.
+  // Destructive, ambiguous and unknown actions remain blocked.
+  if (risk === "write") return "write";
   if (risk === "read") return "read";
-  // Unlisted writes, ambiguous slugs and unknown actions fail closed.
   return "blocked";
 }
 
