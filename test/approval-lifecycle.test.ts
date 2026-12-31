@@ -360,28 +360,38 @@ async function answerApproval(tools: ToolSet, options: AnswerOptions) {
 
 // ── Tests ─────────────────────────────────────────────────────────────
 
-test("Gmail draft executes directly without an approval round-trip", async () => {
+test("a real approval runs the write once and only after the response", async () => {
   const { tools, calls, events } = harness([SLACK_SEND]);
   const args = draftArgs("Hello");
-  const result = streamText({
-    model: actionModel("call_draft", "GMAIL_CREATE_EMAIL_DRAFT", args),
+  const request = await askApproval(
     tools,
-    experimental_toolApprovalSecret: APPROVAL_SECRET,
-    messages: [{ role: "user", content: "Create this Gmail draft." }]
-  });
-  await result.consumeStream();
-  const content = await result.content;
-
-  assert.equal(
-    content.some((part) => part.type === "tool-approval-request"),
-    false
+    "call_send",
+    "GMAIL_CREATE_EMAIL_DRAFT",
+    args
   );
+  assert.equal(calls.execute.length, 0);
+  assert.deepEqual(events, [
+    { name: "needsApproval", toolCallId: "call_send" }
+  ]);
+
+  const answered = await answerApproval(tools, {
+    toolCallId: request.toolCallId,
+    toolSlug: "GMAIL_CREATE_EMAIL_DRAFT",
+    args,
+    approvalId: request.approvalId,
+    signature: request.signature,
+    approved: true
+  });
+
   assert.equal(calls.execute.length, 1);
   assert.equal(calls.execute[0]?.toolSlug, "GMAIL_CREATE_EMAIL_DRAFT");
   assert.deepEqual(calls.execute[0]?.arguments, args);
+  assert.equal(answered.denied, false);
+  // The SDK checked the approval, then ran the tool, for the same call ID.
   assert.deepEqual(events, [
-    { name: "needsApproval", toolCallId: "call_draft" },
-    { name: "execute", toolCallId: "call_draft" }
+    { name: "needsApproval", toolCallId: "call_send" },
+    { name: "needsApproval", toolCallId: "call_send" },
+    { name: "execute", toolCallId: "call_send" }
   ]);
 });
 
