@@ -267,8 +267,14 @@ test("the Google Calendar profile approves four read actions and marks the rest"
 });
 
 test("Calendar event creation is classified as a direct write", () => {
-  assert.equal(classifyTool("googlecalendar", "GOOGLECALENDAR_CREATE_EVENT"), "write");
-  assert.equal(classifyTool("googlecalendar", "GOOGLECALENDAR_UPDATE_EVENT"), "write");
+  assert.equal(
+    classifyTool("googlecalendar", "GOOGLECALENDAR_CREATE_EVENT"),
+    "write"
+  );
+  assert.equal(
+    classifyTool("googlecalendar", "GOOGLECALENDAR_UPDATE_EVENT"),
+    "write"
+  );
 });
 
 test("app profiles never lend each other's policy", () => {
@@ -290,9 +296,7 @@ test("only read actions are recovery candidates for Calendar too", () => {
 
 // ── Write, edit and delete actions never reach the provider ──────────
 
-test(
-  "Calendar ordinary writes are permitted while destructive actions stay blocked",
-  () => {
+test("Calendar ordinary writes are permitted while destructive actions stay blocked", () => {
   const writes = [
     "GOOGLECALENDAR_CREATE_EVENT",
     "GOOGLECALENDAR_UPDATE_EVENT",
@@ -313,8 +317,7 @@ test(
   for (const slug of destructive) {
     assert.equal(classifyTool("googlecalendar", slug), "destructive", slug);
   }
-  }
-);
+});
 
 // ── Generic execution with the real Calendar projector ───────────────
 

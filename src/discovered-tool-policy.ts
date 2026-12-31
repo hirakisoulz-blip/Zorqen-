@@ -15,11 +15,7 @@
 // ownership, schema and active-connection checks. Destructive, ambiguous and
 // unknown actions remain blocked.
 import type { DiscoveredTool } from "./discovery";
-import {
-  TOOL_POLICIES,
-  type ToolkitPolicy,
-  classifyTool
-} from "./tool-policy";
+import { TOOL_POLICIES, type ToolkitPolicy, classifyTool } from "./tool-policy";
 
 export type DiscoveredToolKind = "read" | "write" | "destructive";
 

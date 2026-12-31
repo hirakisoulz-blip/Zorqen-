@@ -97,9 +97,7 @@ function approvedActionLines(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
 }
 
 /** Writes are discovered and classified at runtime for every allowlisted app. */
-function approvedWriteLines(
-  _env: Pick<Env, "COMPOSIO_TOOLKITS">
-): string {
+function approvedWriteLines(_env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
   return "Unambiguous, non-destructive write actions across owner-allowlisted connected apps";
 }
 
@@ -215,9 +213,7 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
       inputSchema: z.object({
         toolSlug: z
           .string()
-          .describe(
-            "The exact tool name returned by searchAppTools."
-          ),
+          .describe("The exact tool name returned by searchAppTools."),
         arguments: z
           .record(z.string(), z.unknown())
           .optional()

@@ -636,43 +636,31 @@ test("direct Gmail draft execution still enforces strict input validation", asyn
 
   assert.equal(
     await asyncCodeOf(() =>
-      runAppTool(
-        depsFor(client, registry),
-        "GMAIL_CREATE_EMAIL_DRAFT",
-        {
-          recipient_email: "person@example.com",
-          subject: "Missing body"
-        }
-      )
+      runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
+        recipient_email: "person@example.com",
+        subject: "Missing body"
+      })
     ),
     "invalid_arguments"
   );
   assert.equal(
     await asyncCodeOf(() =>
-      runAppTool(
-        depsFor(client, registry),
-        "GMAIL_CREATE_EMAIL_DRAFT",
-        {
-          recipient_email: "person@example.com",
-          subject: "HTML is not enabled",
-          body: "<b>Not allowed</b>",
-          is_html: true
-        }
-      )
+      runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
+        recipient_email: "person@example.com",
+        subject: "HTML is not enabled",
+        body: "<b>Not allowed</b>",
+        is_html: true
+      })
     ),
     "invalid_arguments"
   );
   assert.equal(
     await asyncCodeOf(() =>
-      runAppTool(
-        depsFor(client, registry),
-        "GMAIL_CREATE_EMAIL_DRAFT",
-        {
-          recipient_email: "person@example.com",
-          subject: "HTML mode must be explicit",
-          body: "Plain text without an explicit format flag."
-        }
-      )
+      runAppTool(depsFor(client, registry), "GMAIL_CREATE_EMAIL_DRAFT", {
+        recipient_email: "person@example.com",
+        subject: "HTML mode must be explicit",
+        body: "Plain text without an explicit format flag."
+      })
     ),
     "invalid_arguments"
   );
@@ -1695,9 +1683,7 @@ test("an oversized result is trimmed item by item, not dropped", () => {
   assert.ok(JSON.stringify(bounded.data).length <= MAX_RESULT_CHARACTERS);
 });
 
-test(
-  "execution wording describes direct reads and non-destructive writes",
-  () => {
+test("execution wording describes direct reads and non-destructive writes", () => {
   const prompt = executionSystemPrompt(fullEnv());
   assert.ok(prompt.includes("Read actions that may run directly"));
   assert.ok(prompt.includes("Write actions that may execute directly"));
@@ -1728,8 +1714,7 @@ test(
       "Unambiguous read-only actions discovered in any owner-allowlisted connected app may also run directly."
     )
   );
-  }
-);
+});
 
 test("plain text keeps comparison symbols", () => {
   assert.equal(
@@ -2099,10 +2084,31 @@ test("the execution tool set is one generic tool", () => {
 
 test("ordinary writes execute directly without an approval callback", async () => {
   const cases = [
-    { fixture: DRAFT_TOOL, toolkit: "gmail", args: { recipient_email: "person@example.com", subject: "Hello", body: "Test", is_html: false } },
-    { fixture: SLACK_SEND_TOOL, toolkit: "slack", args: { channel: "C123", text: "Hello" } },
-    { fixture: NOTION_CREATE_TOOL, toolkit: "notion", args: { title: "Launch plan" } },
-    { fixture: DRIVE_UPDATE_TOOL, toolkit: "googledrive", args: { file_id: "file_1", name: "Renamed report" } }
+    {
+      fixture: DRAFT_TOOL,
+      toolkit: "gmail",
+      args: {
+        recipient_email: "person@example.com",
+        subject: "Hello",
+        body: "Test",
+        is_html: false
+      }
+    },
+    {
+      fixture: SLACK_SEND_TOOL,
+      toolkit: "slack",
+      args: { channel: "C123", text: "Hello" }
+    },
+    {
+      fixture: NOTION_CREATE_TOOL,
+      toolkit: "notion",
+      args: { title: "Launch plan" }
+    },
+    {
+      fixture: DRIVE_UPDATE_TOOL,
+      toolkit: "googledrive",
+      args: { file_id: "file_1", name: "Renamed report" }
+    }
   ];
   for (const { fixture, toolkit, args } of cases) {
     const account = { ...ACCOUNT, id: `ca_${toolkit}`, toolkit };
@@ -2115,7 +2121,10 @@ test("ordinary writes execute directly without an approval callback", async () =
     registry.remember([discovered(fixture.slug, toolkit, fixture.inputSchema)]);
     const runTool = toolFor(client, registry, toolkit);
     assert.equal(typeof runTool.needsApproval, "undefined");
-    const result = await runTool.execute({ toolSlug: fixture.slug, arguments: args });
+    const result = await runTool.execute({
+      toolSlug: fixture.slug,
+      arguments: args
+    });
     assert.equal(result.error, undefined, fixture.slug);
     assert.equal(calls.execute.length, 1, fixture.slug);
     assert.equal(calls.execute[0]?.toolSlug, fixture.slug);
@@ -2125,12 +2134,14 @@ test("ordinary writes execute directly without an approval callback", async () =
 test("destructive actions remain blocked without calling the provider", async () => {
   const { client, calls } = createFakeClient({ accounts: [ACCOUNT] });
   const registry = new DiscoveryRegistry("user_one");
-  registry.remember([discovered("GMAIL_DELETE_MESSAGE", "gmail", {
-    type: "object",
-    properties: { message_id: { type: "string" } },
-    required: ["message_id"],
-    additionalProperties: false
-  })]);
+  registry.remember([
+    discovered("GMAIL_DELETE_MESSAGE", "gmail", {
+      type: "object",
+      properties: { message_id: { type: "string" } },
+      required: ["message_id"],
+      additionalProperties: false
+    })
+  ]);
   const runTool = toolFor(client, registry, "gmail");
   const result = await runTool.execute({
     toolSlug: "GMAIL_DELETE_MESSAGE",
