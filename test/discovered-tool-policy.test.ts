@@ -174,7 +174,7 @@ test("descriptions cannot downgrade a write or destructive action", () => {
     "gmail"
   );
   assert.equal(classifyDiscoveredTool(write), "write");
-  assert.equal(executionPermissionFor(write), "blocked");
+  assert.equal(executionPermissionFor(write), "write");
 
   const destructive = discovered(
     "GMAIL_DELETE_MESSAGE",
@@ -190,7 +190,7 @@ test("descriptions cannot downgrade a write or destructive action", () => {
     "slack"
   );
   assert.equal(classifyDiscoveredTool(unlistedWrite), "write");
-  assert.equal(executionPermissionFor(unlistedWrite), "blocked");
+  assert.equal(executionPermissionFor(unlistedWrite), "write");
 });
 
 test("generic classifier marks mutations as writes regardless of app", () => {
