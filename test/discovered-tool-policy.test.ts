@@ -113,7 +113,7 @@ test("write and destructive action names stay classified when descriptions are q
     "gmail"
   );
   assert.equal(classifyDiscoveredTool(draft), "write");
-  assert.equal(executionPermissionFor(draft), "approval_required");
+  assert.equal(executionPermissionFor(draft), "write");
   const send = discovered("GMAIL_SEND_EMAIL", "Mailbox helper.", "gmail");
   assert.equal(classifyDiscoveredTool(send), "write");
   assert.equal(executionPermissionFor(send), "approval_required");
@@ -129,14 +129,14 @@ test("write and destructive action names stay classified when descriptions are q
   assert.equal(executionPermissionFor(remove), "blocked");
 });
 
-test("only exact approvalRequired policy write slugs may request approval", () => {
+test("only exact low-risk writes may run directly and high-impact writes require approval", () => {
   const draft = discovered(
     "GMAIL_CREATE_EMAIL_DRAFT",
     "Create a Gmail draft.",
     "gmail"
   );
   assert.equal(classifyTool("gmail", draft.slug), "write");
-  assert.equal(executionPermissionFor(draft), "approval_required");
+  assert.equal(executionPermissionFor(draft), "write");
 
   for (const tool of [
     discovered("GMAIL_CREATE_LABEL", "Create a label.", "gmail"),
@@ -179,7 +179,7 @@ test("only exact approvalRequired policy write slugs may request approval", () =
   );
   const send = discovered("GMAIL_SEND_EMAIL", "Send an email.", "gmail");
   assert.equal(executionPermissionFor(send, policies), "approval_required");
-  assert.equal(executionPermissionFor(draft, policies), "approval_required");
+  assert.equal(executionPermissionFor(draft, policies), "write");
   const github = discovered(
     "GITHUB_CREATE_AN_ISSUE",
     "Create an issue.",
