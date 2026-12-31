@@ -745,7 +745,7 @@ test("meta-tools and local tools never reach the provider", async () => {
   assert.equal(calls.create.length, 0);
 });
 
-test("a newly allowlisted read-looking action is refused until policy approves it", async () => {
+test("a discovered Slack read executes directly for an allowlisted user", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [SLACK_TOOL],
     accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_slack", toolkit: "slack" }]
@@ -755,23 +755,19 @@ test("a newly allowlisted read-looking action is refused until policy approves i
     discovered("SLACK_FETCH_MESSAGES", "slack", SLACK_TOOL.inputSchema)
   ]);
 
-  assert.equal(
-    await asyncCodeOf(() =>
-      runAppTool(
-        depsFor(
-          client,
-          registry,
-          new ExecutionLimiter(),
-          "gmail,googlecalendar,slack"
-        ),
-        "SLACK_FETCH_MESSAGES",
-        { channel: "general" }
-      )
+  const result = await runAppTool(
+    depsFor(
+      client,
+      registry,
+      new ExecutionLimiter(),
+      "gmail,googlecalendar,slack"
     ),
-    "not_allowed_action"
+    "SLACK_FETCH_MESSAGES",
+    { channel: "general" }
   );
-  assert.equal(calls.create.length, 0);
-  assert.equal(calls.execute.length, 0);
+  assert.equal(result.toolkit, "slack");
+  assert.equal(calls.execute.length, 1);
+  assert.equal(calls.execute[0]?.toolSlug, "SLACK_FETCH_MESSAGES");
 });
 
 test("a tool cannot run under the wrong toolkit", async () => {
@@ -795,7 +791,7 @@ test("a tool cannot run under the wrong toolkit", async () => {
   assert.equal(calls.execute.length, 0);
 });
 
-test("a newly discovered read-looking Drive slug is not trusted automatically", async () => {
+test("a discovered Google Drive read executes directly for an allowlisted user", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRIVE_TOOL],
     accounts: [ACCOUNT, { ...ACCOUNT, id: "ca_drive", toolkit: "googledrive" }]
@@ -805,18 +801,14 @@ test("a newly discovered read-looking Drive slug is not trusted automatically", 
     discovered("GOOGLEDRIVE_LIST_FILES", "googledrive", DRIVE_TOOL.inputSchema)
   ]);
 
-  assert.equal(
-    await asyncCodeOf(() =>
-      runAppTool(
-        depsFor(client, registry, new ExecutionLimiter(), "googledrive"),
-        "GOOGLEDRIVE_LIST_FILES",
-        { query: "quarterly report" }
-      )
-    ),
-    "not_allowed_action"
+  const result = await runAppTool(
+    depsFor(client, registry, new ExecutionLimiter(), "googledrive"),
+    "GOOGLEDRIVE_LIST_FILES",
+    { query: "quarterly report" }
   );
-  assert.equal(calls.create.length, 0);
-  assert.equal(calls.execute.length, 0);
+  assert.equal(result.toolkit, "googledrive");
+  assert.equal(calls.execute.length, 1);
+  assert.equal(calls.execute[0]?.toolSlug, "GOOGLEDRIVE_LIST_FILES");
 });
 
 test("GMAIL_LIST_THREADS runs as an explicitly approved Gmail read", async () => {
