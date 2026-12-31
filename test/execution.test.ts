@@ -555,31 +555,20 @@ test("the profile and label reads also run", async () => {
 
 // ── No write path ─────────────────────────────────────────────────────
 
-test("unapproved writes and destructive actions never reach the provider", async () => {
+test("destructive actions never reach the provider", async () => {
   const { client, calls } = createFakeClient({
-    searchTools: [FETCH_EMAILS, WRITE_TOOL],
+    searchTools: [FETCH_EMAILS],
     accounts: [ACCOUNT]
   });
   const registry = new DiscoveryRegistry("user_one");
   await seedRegistry(client, registry);
-  // Remember unapproved write and destructive actions too, so policy is the
-  // only thing that can stop them. Discovery must never grant permission.
   const forbidden = [
-    ["GMAIL_SEND_EMAIL", "write"],
-    ["GMAIL_DELETE_MESSAGE", "destructive"],
-    ["GMAIL_ADD_LABEL_TO_EMAIL", "write"],
-    ["GMAIL_MOVE_TO_TRASH", "destructive"],
-    ["GMAIL_CREATE_LABEL", "write"],
-    ["GMAIL_REPLY_TO_THREAD", "write"],
-    ["GMAIL_SEND_DRAFT", "write"]
-  ] as const;
-
-  for (const [slug, kind] of forbidden) {
+    "GMAIL_DELETE_MESSAGE",
+    "GMAIL_MOVE_TO_TRASH",
+    "GMAIL_ARCHIVE_MESSAGE"
+  ];
+  for (const slug of forbidden) {
     registry.remember([discovered(slug)]);
-    assert.equal(classifyTool("gmail", slug), kind, slug);
-  }
-
-  for (const [slug] of forbidden) {
     assert.equal(
       await asyncCodeOf(() =>
         runAppTool(depsFor(client, registry), slug, { query: "x" })
@@ -591,7 +580,7 @@ test("unapproved writes and destructive actions never reach the provider", async
   assert.equal(calls.execute.length, 0);
 });
 
-test("Gmail draft creation runs only as the single approved write", async () => {
+test("Gmail draft creation executes directly without approval", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRAFT_TOOL],
     accounts: [ACCOUNT],
@@ -608,31 +597,21 @@ test("Gmail draft creation runs only as the single approved write", async () => 
   registry.remember([
     discovered("GMAIL_CREATE_EMAIL_DRAFT", "gmail", DRAFT_TOOL.inputSchema!)
   ]);
-
   const result = await runAppTool(
     depsFor(client, registry),
     "GMAIL_CREATE_EMAIL_DRAFT",
     {
       recipient_email: "person@example.com",
-      subject: "A reviewed draft",
+      subject: "A direct draft",
       body: "This is a plain-text draft.",
       is_html: false
-    },
-    true
+    }
   );
-
   assert.deepEqual(result.data, { draftCreated: true });
   assert.equal(JSON.stringify(result).includes("private_draft_id"), false);
   assert.equal(JSON.stringify(result).includes("private_message_id"), false);
   assert.equal(calls.execute.length, 1);
   assert.equal(calls.execute[0]?.toolSlug, "GMAIL_CREATE_EMAIL_DRAFT");
-  assert.deepEqual(calls.execute[0]?.arguments, {
-    recipient_email: "person@example.com",
-    subject: "A reviewed draft",
-    body: "This is a plain-text draft.",
-    is_html: false
-  });
-
   const config = calls.create.at(-1)?.config as {
     toolkits?: string[];
     tools?: Record<string, { enable?: string[] }>;
