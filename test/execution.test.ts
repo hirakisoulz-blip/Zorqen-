@@ -1741,7 +1741,7 @@ test("execution wording comes from policy, not from one app", async () => {
 
   const prompt = executionSystemPrompt(fullEnv());
   assert.ok(prompt.includes("Read actions that may run directly"));
-  assert.ok(prompt.includes("explicit user approval"));
+  assert.ok(prompt.includes("a clear user request"));
   assert.ok(
     prompt.includes(
       "All other writes, destructive actions and unknown actions are blocked."
@@ -1973,7 +1973,7 @@ test("only read actions are recovery candidates", () => {
 test("the prompt describes generic discovered actions for any allowlisted toolkit", () => {
   const gmailPrompt = executionSystemPrompt(fullEnv("gmail"));
   assert.ok(gmailPrompt.includes("Read actions that may run directly:"));
-  assert.ok(gmailPrompt.includes("Approved write actions requiring approval:"));
+  assert.ok(gmailPrompt.includes("Write actions that may execute directly:"));
   assert.ok(gmailPrompt.includes("GMAIL_SEND_EMAIL"));
   assert.ok(gmailPrompt.includes("exact action and validated arguments"));
   assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), true);
