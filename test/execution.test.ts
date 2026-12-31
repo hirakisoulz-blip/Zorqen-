@@ -227,7 +227,7 @@ const DRIVE_UPDATE_TOOL: FakeSearchTool = {
 };
 
 interface RunToolLike {
-  needsApproval: (
+  needsApproval?: (
     input: { toolSlug: string; arguments?: Record<string, unknown> },
     options?: { toolCallId?: string }
   ) => boolean | Promise<boolean>;
