@@ -204,87 +204,11 @@ function hintFor(code: string): string | undefined {
     case "rate_limited":
       return "Wait about a minute before the next app action.";
     case "not_allowed_action":
-      return "This action is not approved to run. Do not retry it.";
+      return "This action is not permitted. Do not retry it.";
     default:
       return undefined;
   }
 }
-
-/** JSON with sorted object keys, so equal arguments always match. */
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map((entry) => stableJson(entry)).join(",")}]`;
-  }
-  if (typeof value === "object" && value !== null) {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
-}
-
-/** The exact action this approval covers: toolkit, slug and validated input. */
-function approvalBinding(
-  toolkit: string,
-  toolSlug: string,
-  args: unknown
-): string {
-  return stableJson([toolkit, toolSlug, args ?? {}]);
-}
-
-/** One model message, read as loose data. */
-function messagePart(value: unknown, key: string): unknown {
-  if (typeof value !== "object" || value === null) return undefined;
-  return (value as Record<string, unknown>)[key];
-}
-
-/**
- * True when these model messages answer an approval request for this call.
- *
- * The AI SDK calls `needsApproval` twice for an approved call. The second call
- * checks a user's approval response that is already in the message history.
- * That second call must never register a new approval: otherwise a replayed
- * or expired response, a new call ID or changed input could recreate one.
- */
-function isApprovalResumption(messages: unknown, toolCallId: string): boolean {
-  if (!Array.isArray(messages)) return false;
-  const callIdByApproval = new Map<string, string>();
-  for (const message of messages) {
-    if (messagePart(message, "role") !== "assistant") continue;
-    const content = messagePart(message, "content");
-    if (!Array.isArray(content)) continue;
-    for (const part of content) {
-      if (messagePart(part, "type") !== "tool-approval-request") continue;
-      const approvalId = messagePart(part, "approvalId");
-      const callId = messagePart(part, "toolCallId");
-      if (typeof approvalId === "string" && typeof callId === "string") {
-        callIdByApproval.set(approvalId, callId);
-      }
-    }
-  }
-  if (callIdByApproval.size === 0) return false;
-  for (const message of messages) {
-    if (messagePart(message, "role") !== "tool") continue;
-    const content = messagePart(message, "content");
-    if (!Array.isArray(content)) continue;
-    for (const part of content) {
-      if (messagePart(part, "type") !== "tool-approval-response") continue;
-      const approvalId = messagePart(part, "approvalId");
-      if (typeof approvalId !== "string") continue;
-      if (callIdByApproval.get(approvalId) === toolCallId) return true;
-    }
-  }
-  return false;
-}
-
-/** A short safe refusal for a write with no usable approval. */
-const WRITE_NOT_APPROVED = {
-  error: "not_allowed_action",
-  message: "That app action is not approved to run right now.",
-  hint: "This action is not approved to run. Do not retry it."
-} as const;
 
 /**
  * Build the generic execution tool for one verified user.
@@ -294,15 +218,6 @@ const WRITE_NOT_APPROVED = {
  */
 export function createExecutionTools(deps: ExecutionToolDeps) {
   const createClient = deps.createClient ?? createComposioClient;
-  // Durable, one-use approvals bound to one tool call and its exact input.
-  const approvals = deps.approvalStore;
-  const approvalsBoundToUser = approvals.userId === deps.clerkUserId;
-  // Without a strong server signing secret no write can be trusted, so no
-  // write runs. Reads keep working. The SDK signs and verifies approvals only
-  // when the same secret is passed to `streamText`.
-  const signingConfigured =
-    usableToolApprovalSecret(deps.toolApprovalSecret) !== undefined;
-
   return {
     runAppTool: tool({
       description: executionToolDescription(deps.env),
@@ -310,7 +225,7 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
         toolSlug: z
           .string()
           .describe(
-            "The approved tool name, exactly as searchAppTools returned it."
+            "The exact tool name returned by searchAppTools."
           ),
         arguments: z
           .record(z.string(), z.unknown())
@@ -321,7 +236,6 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
       }),
       execute: async (
         { toolSlug, arguments: toolArguments },
-        options?: { toolCallId?: string }
       ) => {
         try {
           const result = await runAppTool(
