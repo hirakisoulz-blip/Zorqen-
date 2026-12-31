@@ -9,18 +9,16 @@
 // words decide read/write/destructive. A description can never grant, widen
 // or downgrade permission.
 //
-// Risk is not permission. Only an exact read action listed in the server
-// policy (`src/tool-policy.ts`) may run as a read. A read-looking slug from a
-// new or unlisted action is denied until the owner adds it to policy. Writes
-// listed in `approvalRequired` need the separate signed, one-use approval
-// flow. Unlisted writes, destructive, ambiguous and
-// unknown actions are blocked.
+// The owner-controlled Composio toolkit allowlist is the app boundary. An
+// unambiguous read-only action can run across any allowlisted toolkit. Writes
+// still require an exact per-toolkit approval policy. Destructive, ambiguous,
+// unlisted and unknown actions are blocked.
 import type { DiscoveredTool } from "./discovery";
 import {
   TOOL_POLICIES,
   type ToolkitPolicy,
   classifyTool,
-  isApprovalGatedTool,
+  isApprovalGatedTool
 } from "./tool-policy";
 
 export type DiscoveredToolKind = "read" | "write" | "destructive";
