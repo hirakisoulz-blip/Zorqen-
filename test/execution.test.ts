@@ -40,6 +40,7 @@ import {
   TOOL_POLICIES,
   type ToolkitPolicy,
   approvalRequiredToolSlugs,
+  directExecuteToolSlugs,
   classifyTool,
   executableToolkits,
   executableToolSlugs,
@@ -358,7 +359,8 @@ test("the Gmail profile approves its exact reads and marks the draft write separ
   assert.equal(classifyTool("gmail", "GMAIL_SEND_EMAIL"), "write");
   assert.equal(classifyTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), "write");
   assert.equal(classifyTool("gmail", "GMAIL_CREATE_LABEL"), "write");
-  assert.equal(isApprovalGatedTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), true);
+  assert.deepEqual(directExecuteToolSlugs("gmail"), ["GMAIL_CREATE_EMAIL_DRAFT"]);
+  assert.equal(isApprovalGatedTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), false);
   assert.equal(isApprovalGatedTool("gmail", "GMAIL_SEND_EMAIL"), true);
   assert.equal(isApprovalGatedTool("slack", "GMAIL_CREATE_EMAIL_DRAFT"), false);
   assert.equal(classifyTool("gmail", "GMAIL_DELETE_MESSAGE"), "destructive");
@@ -388,10 +390,8 @@ test("only toolkits with an enabled profile can run", () => {
 test("the Gmail profile lists every action with a valid risk", () => {
   const policy = policyForToolkit("gmail");
   assert.ok(policy);
-  assert.deepEqual(policy.approvalRequired, [
-    "GMAIL_CREATE_EMAIL_DRAFT",
-    "GMAIL_SEND_EMAIL"
-  ]);
+  assert.deepEqual(policy.directExecute, ["GMAIL_CREATE_EMAIL_DRAFT"]);
+  assert.deepEqual(policy.approvalRequired, ["GMAIL_SEND_EMAIL"]);
   const kinds = Object.values(policy.tools);
   assert.ok(kinds.length > 4);
   for (const [slug, kind] of Object.entries(policy.tools)) {
@@ -591,7 +591,7 @@ test("unapproved writes and destructive actions never reach the provider", async
   assert.equal(calls.execute.length, 0);
 });
 
-test("Gmail draft creation runs only as the single approved write", async () => {
+test("Gmail draft creation runs directly after a clear user request", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRAFT_TOOL],
     accounts: [ACCOUNT],
@@ -617,8 +617,7 @@ test("Gmail draft creation runs only as the single approved write", async () => 
       subject: "A reviewed draft",
       body: "This is a plain-text draft.",
       is_html: false
-    },
-    true
+    }
   );
 
   assert.deepEqual(result.data, { draftCreated: true });
