@@ -17,15 +17,7 @@ import {
   describeComposioError
 } from "./composio";
 import { type DiscoveryRegistry } from "./discovery";
-import {
-  discoveredToolMatchesToolkit,
-  executionPermissionFor
-} from "./discovered-tool-policy";
-import {
-  type ExecutionLimiter,
-  runAppTool,
-  validateToolArguments
-} from "./execution";
+import { type ExecutionLimiter, runAppTool } from "./execution";
 import type { WriteApprovalStore } from "./approval-store";
 import { executableToolSlugs } from "./tool-policy";
 
