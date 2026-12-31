@@ -115,8 +115,9 @@ function executionToolDescription(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
   if (!reads && !writes) return "No app action is approved to run right now.";
   return [
     "Run one action that the server policy approves for the signed-in user.",
-    reads ? "Approved read actions right now:" : "",
+    reads ? "Explicitly listed read actions:" : "",
     reads,
+    "Unambiguous read-only actions discovered in any owner-allowlisted connected app may also run directly.",
     writes ? "Approved write actions (explicit approval required):" : "",
     writes,
     "All other writes, destructive and unknown actions are blocked.",
@@ -158,15 +159,15 @@ export function executionSystemPrompt(
     : "";
   return `## App actions
 
-Approved read actions right now:
-${reads || "None"}
+Read actions that may run directly:
+${reads || "Any unambiguous read-only action discovered in an owner-allowlisted connected app"}
 
 Approved write actions requiring approval:
 ${writes || "None"}
 
 Rules:
 - Discovery finds actions but does not grant permission. Only actions discovered for this signed-in user, in an owner-enabled toolkit, and classified as safe may run.
-- Conservatively classified read actions can run normally. ${writeRule}
+- Unambiguous read-only actions can run across any owner-allowlisted connected app. Exact reads in the profiles above remain supported. ${writeRule}
 - All other writes, destructive actions and unknown actions are blocked. Never try a different action to bypass this rule.
 ${approvalPreviewRule}
 ${approvalNamingRule}
