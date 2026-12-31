@@ -47,6 +47,8 @@ export interface ToolkitPolicy {
   executionEnabled: boolean;
   /** Every known action and its risk. An unlisted action is refused. */
   tools: Record<string, ToolKind>;
+  /** Exact low-risk writes that run immediately after a clear user request. */
+  directExecute?: readonly string[];
   /** Exact write actions that may run only after user approval. */
   approvalRequired?: readonly string[];
   /** Optional server-side projection of this app's provider results. */
@@ -56,15 +58,17 @@ export interface ToolkitPolicy {
 /**
  * Gmail: the first approved profile.
  *
- * Five exact read actions run without approval. Creating a draft and sending
- * an email are the only writes in `approvalRequired`; both use the per-call,
- * signed, one-use approval flow. Other mailbox changes remain blocked.
+ * Five exact read actions run without approval. Creating a draft is a
+ * low-impact, non-delivering write that runs directly after a clear request.
+ * Sending an email still uses the per-call signed approval flow. Other
+ * mailbox changes remain blocked.
  */
 const GMAIL_POLICY: ToolkitPolicy = {
   toolkit: "gmail",
   executionEnabled: true,
   projectResult: projectGmailResult,
-  approvalRequired: ["GMAIL_CREATE_EMAIL_DRAFT", "GMAIL_SEND_EMAIL"],
+  directExecute: ["GMAIL_CREATE_EMAIL_DRAFT"],
+  approvalRequired: ["GMAIL_SEND_EMAIL"],
   tools: {
     // Read-only. Explicitly approved.
     GMAIL_FETCH_EMAILS: "read",
@@ -263,6 +267,27 @@ export function approvalRequiredToolSlugs(
   );
 }
 
+/** Exact low-risk writes enabled for direct execution. */
+export function directExecuteToolSlugs(
+  toolkit: string,
+  policies: readonly ToolkitPolicy[] = TOOL_POLICIES
+): string[] {
+  const policy = policyForToolkit(toolkit, policies);
+  if (!policy?.executionEnabled) return [];
+  return (policy.directExecute ?? []).filter(
+    (slug) => policy.tools[slug] === "write"
+  );
+}
+
+/** Check whether one exact write may run directly after a clear user request. */
+export function isDirectExecutionTool(
+  toolkit: string,
+  slug: string,
+  policies: readonly ToolkitPolicy[] = TOOL_POLICIES
+): boolean {
+  return directExecuteToolSlugs(toolkit, policies).includes(slug);
+}
+
 /** Check whether one exact action is enabled for approval-gated execution. */
 export function isApprovalGatedTool(
   toolkit: string,
@@ -332,6 +357,7 @@ export function executableToolkits(
       (policy) =>
         policy.executionEnabled &&
         (executableToolSlugs(policy.toolkit, policies).length > 0 ||
+          directExecuteToolSlugs(policy.toolkit, policies).length > 0 ||
           approvalRequiredToolSlugs(policy.toolkit, policies).length > 0)
     )
     .map((policy) => policy.toolkit);
