@@ -1047,7 +1047,10 @@ test("a tool call can never pick another user", async () => {
 test("discovery is only configured with a key and a valid allowlist", () => {
   assert.equal(isDiscoveryConfigured(fullEnv()), true);
   assert.equal(
-    isDiscoveryConfigured({ ...fullEnv(), COMPOSIO_API_KEY: undefined } as unknown as Env),
+    isDiscoveryConfigured({
+      ...fullEnv(),
+      COMPOSIO_API_KEY: undefined
+    } as unknown as Env),
     false
   );
   assert.equal(
