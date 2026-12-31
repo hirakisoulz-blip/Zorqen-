@@ -27,7 +27,7 @@ import {
   validateToolArguments
 } from "./execution";
 import type { WriteApprovalStore } from "./approval-store";
-import { approvalRequiredToolSlugs, executableToolSlugs } from "./tool-policy";
+import { executableToolSlugs } from "./tool-policy";
 
 /** Shortest signing secret accepted for write approvals. */
 export const MIN_TOOL_APPROVAL_SECRET_LENGTH = 32;
@@ -104,9 +104,9 @@ function approvedActionLines(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
   return policyLines(env, executableToolSlugs);
 }
 
-/** Exact write actions the server policy permits only after approval. */
-function approvedWriteLines(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
-  return policyLines(env, approvalRequiredToolSlugs);
+/** Writes are discovered and classified at runtime for every allowlisted app. */
+function approvedWriteLines(_env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
+  return "Unambiguous, non-destructive write actions across owner-allowlisted connected apps";
 }
 
 function executionToolDescription(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
@@ -118,9 +118,9 @@ function executionToolDescription(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
     reads ? "Explicitly listed read actions:" : "",
     reads,
     "Unambiguous read-only actions discovered in any owner-allowlisted connected app may also run directly.",
-    writes ? "Approved write actions (explicit approval required):" : "",
+    writes ? "Direct write actions:" : "",
     writes,
-    "All other writes, destructive and unknown actions are blocked.",
+    "Destructive, ambiguous and unknown actions remain blocked.",
     "Search Composio first and inspect the exact schema before execution."
   ]
     .filter(Boolean)
@@ -133,42 +133,21 @@ export function executionSystemPrompt(
 ): string {
   const reads = approvedActionLines(env);
   const writes = approvedWriteLines(env);
-  const writeRule = writes
-    ? [
-        "Only the exact write actions listed above may run, and each requires",
-        "explicit user approval for the exact action and validated arguments.",
-        "Never execute before approval. All other writes are blocked."
-      ].join(" ")
-    : "No write action is enabled because no toolkit is allowlisted.";
-  const approvalPreviewRule = writes
-    ? [
-        "Before requesting approval, explain the intended change and show the",
-        "complete exact arguments. Ask first if any required value is missing",
-        "or unclear."
-      ].join(" ")
-    : "";
-  const approvalNamingRule = writes
-    ? [
-        "When asking for approval in the conversation, name the exact action",
-        "in ordinary language, including the app and the specific change.",
-        "Never call it only 'that action', 'this action' or 'the request'.",
-        "For example, say 'Create a Gmail draft' rather than 'approve this action'.",
-        "Keep the approval request conversational; do not expose internal tool",
-        "names, slugs or implementation details."
-      ].join(" ")
-    : "";
+  const writeRule = "Unambiguous, non-destructive write actions may execute directly when clearly requested by the user.";
+  const approvalPreviewRule = "";
+  const approvalNamingRule = "";
   return `## App actions
 
 Read actions that may run directly:
 ${reads || "Any unambiguous read-only action discovered in an owner-allowlisted connected app"}
 
-Approved write actions requiring approval:
-${writes || "None"}
+Write actions that may execute directly:
+${writes || "Unambiguous, non-destructive write actions across owner-allowlisted connected apps"}
 
 Rules:
 - Discovery finds actions but does not grant permission. Only actions discovered for this signed-in user, in an owner-enabled toolkit, and classified as safe may run.
 - Unambiguous read-only actions can run across any owner-allowlisted connected app. Exact reads in the profiles above remain supported. ${writeRule}
-- All other writes, destructive actions and unknown actions are blocked. Never try a different action to bypass this rule.
+- Unambiguous, non-destructive writes may execute directly when the user clearly requests them. Destructive, ambiguous and unknown actions remain blocked. Never try a different action to bypass this rule.
 ${approvalPreviewRule}
 ${approvalNamingRule}
 - Search first with searchAppTools and read the schema with getAppToolSchemas. Pass only fields the schema lists.
@@ -426,8 +405,7 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
               sessionStore: deps.sessionStore
             },
             toolSlug,
-            toolArguments,
-            approvedWrite
+            toolArguments
           );
           return {
             untrustedData: true,
