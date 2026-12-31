@@ -538,7 +538,9 @@ test("approval and execution policy remain intact", () => {
   }
   const prompt = executionSystemPrompt({ COMPOSIO_TOOLKITS: "gmail" });
   assert.ok(
-    prompt.includes("Unambiguous read-only actions can run across any owner-allowlisted connected app")
+    prompt.includes(
+      "Unambiguous read-only actions can run across any owner-allowlisted connected app"
+    )
   );
   assert.ok(prompt.includes("Approved write actions requiring approval:"));
   assert.ok(
