@@ -12,10 +12,10 @@
 // - The toolkit is read from the discovery registry entry for the exact slug,
 //   then checked against the owner allowlist and action/toolkit slug ownership.
 //   A model value never picks an app.
-// - Discovery does not grant permission. Only explicitly listed reads can
-//   run without approval. Only exact `approvalRequired` write slugs may use
-//   per-call approval. Other writes, destructive and ambiguous actions are
-//   refused.
+// - Discovery does not grant permission. Unambiguous read-only actions may
+//   run for owner-allowlisted toolkits. Only exact `approvalRequired` write
+//   slugs may use per-call approval. Other writes, destructive and ambiguous
+//   actions are refused.
 // - The session is narrowed to the one toolkit and exact discovered action.
 // - Only `session.execute()` runs a tool. There is no `executeMeta`, no
 //   `proxyExecute`, no remote sandbox and no direct `tools.execute` call.
@@ -618,11 +618,10 @@ export async function runAppTool(
     throw notAllowed();
   }
 
-  // 5. Apply the server policy. Only an explicitly approved read action may
-  //    run as a read; only exact `approvalRequired` writes may use this
-  //    call's signed approval; other writes, destructive, ambiguous, unlisted
-  //    read-looking and unknown actions fail closed. Descriptions are never
-  //    trusted for permission.
+  // 5. Apply the server policy. An unambiguous read action may run for any
+  //    owner-allowlisted toolkit; exact `approvalRequired` writes need this
+  //    call's signed approval. Other writes, destructive, ambiguous and
+  //    unknown actions fail closed. Descriptions are never trusted.
   const permission = executionPermissionFor(entry);
   if (permission === "blocked") throw notAllowed();
   if (permission === "approval_required" && !approvedWrite) throw notAllowed();
