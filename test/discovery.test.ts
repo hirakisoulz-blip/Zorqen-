@@ -1003,7 +1003,10 @@ test("tool wrappers return safe errors instead of throwing", async () => {
   assert.equal(invalid.error, "invalid_query");
 
   const unconfigured = createDiscoveryTools({
-    env: { ...fullEnv(), COMPOSIO_API_KEY: undefined } as unknown as Env,
+    env: {
+      ...fullEnv(),
+      COMPOSIO_API_KEY: undefined
+    } as unknown as Env,
     clerkUserId: "user_one",
     registry: new DiscoveryRegistry("user_one")
   });
