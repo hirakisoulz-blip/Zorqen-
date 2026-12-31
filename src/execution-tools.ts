@@ -6,7 +6,7 @@
 // reach the conversation.
 //
 // This wrapper is app-neutral. New allowlisted apps use the same discovered
-// action classifier, approval gate and execution engine.
+// action classifier and execution engine.
 import { tool } from "ai";
 import { z } from "zod";
 import {
@@ -112,9 +112,9 @@ function approvedWriteLines(_env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
 function executionToolDescription(env: Pick<Env, "COMPOSIO_TOOLKITS">): string {
   const reads = approvedActionLines(env);
   const writes = approvedWriteLines(env);
-  if (!reads && !writes) return "No app action is approved to run right now.";
+  if (!reads && !writes) return "No app action is currently available to run.";
   return [
-    "Run one action that the server policy approves for the signed-in user.",
+    "Run one permitted read or write action for the signed-in user.",
     reads ? "Explicitly listed read actions:" : "",
     reads,
     "Unambiguous read-only actions discovered in any owner-allowlisted connected app may also run directly.",
@@ -319,82 +319,11 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
             "Arguments for the tool. Use only the fields in its input schema."
           )
       }),
-      needsApproval: async (
-        { toolSlug, arguments: toolArguments },
-        options?: { toolCallId?: string; messages?: unknown }
-      ) => {
-        try {
-          const entry = deps.registry.get(toolSlug);
-          if (
-            !entry ||
-            !readToolkitAllowlist(deps.env).includes(entry.toolkit)
-          ) {
-            return false;
-          }
-          if (!discoveredToolMatchesToolkit(entry)) return false;
-          // Only an allowed non-destructive write asks for approval. Approved
-          // reads run, and blocked actions are refused in `execute`.
-          if (executionPermissionFor(entry) !== "approval_required") {
-            return false;
-          }
-          // Without the server signing secret no write may run. No approval
-          // is offered; `execute` refuses the write before any app call.
-          if (!signingConfigured || !approvalsBoundToUser) return false;
-          // Without a schema the input cannot be bound to what the user sees.
-          // No approval is offered, and `execute` refuses the write.
-          if (!entry.inputSchema) return false;
-          const args = validateToolArguments(entry.inputSchema, toolArguments);
-          // The SDK's approval check must match a pending durable record. It
-          // must never create one, or the user's old response would authorize
-          // it.
-          const resumed = isApprovalResumption(
-            options?.messages,
-            typeof options?.toolCallId === "string" ? options.toolCallId : ""
-          );
-          return await approvals.request(
-            options?.toolCallId,
-            approvalBinding(entry.toolkit, toolSlug, args),
-            resumed
-          );
-        } catch {
-          return false;
-        }
-      },
       execute: async (
         { toolSlug, arguments: toolArguments },
         options?: { toolCallId?: string }
       ) => {
         try {
-          const discovered = deps.registry.get(toolSlug);
-          let approvedWrite = false;
-          // The approval must match this exact call, action and validated
-          // input. A missing, reused, expired or changed approval runs
-          // nothing. Validation happens before a Composio client or session
-          // exists, so no provider call occurs before it.
-          if (
-            discovered &&
-            executionPermissionFor(discovered) === "approval_required"
-          ) {
-            if (!signingConfigured || !approvalsBoundToUser) {
-              return { ...WRITE_NOT_APPROVED };
-            }
-            let binding: string;
-            try {
-              if (!discovered.inputSchema) return { ...WRITE_NOT_APPROVED };
-              const args = validateToolArguments(
-                discovered.inputSchema,
-                toolArguments
-              );
-              binding = approvalBinding(discovered.toolkit, toolSlug, args);
-            } catch {
-              return { ...WRITE_NOT_APPROVED };
-            }
-            approvedWrite = await approvals.consume(
-              options?.toolCallId,
-              binding
-            );
-            if (!approvedWrite) return { ...WRITE_NOT_APPROVED };
-          }
           const result = await runAppTool(
             {
               client: createClient(deps.env),
