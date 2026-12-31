@@ -1695,7 +1695,9 @@ test("an oversized result is trimmed item by item, not dropped", () => {
   assert.ok(JSON.stringify(bounded.data).length <= MAX_RESULT_CHARACTERS);
 });
 
-test("execution wording describes direct reads and non-destructive writes", () => {
+test(
+  "execution wording describes direct reads and non-destructive writes",
+  () => {
   const prompt = executionSystemPrompt(fullEnv());
   assert.ok(prompt.includes("Read actions that may run directly"));
   assert.ok(prompt.includes("Write actions that may execute directly"));
@@ -1726,7 +1728,8 @@ test("execution wording describes direct reads and non-destructive writes", () =
       "Unambiguous read-only actions discovered in any owner-allowlisted connected app may also run directly."
     )
   );
-});
+  }
+);
 
 test("plain text keeps comparison symbols", () => {
   assert.equal(
