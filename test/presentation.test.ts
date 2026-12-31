@@ -542,7 +542,7 @@ test("approval and execution policy remain intact", () => {
       "Unambiguous read-only actions can run across any owner-allowlisted connected app"
     )
   );
-  assert.ok(prompt.includes("Approved write actions requiring approval:"));
+  assert.ok(prompt.includes("Write actions that may execute directly:"));
   assert.ok(
     prompt.includes(
       "All other writes, destructive actions and unknown actions are blocked."
