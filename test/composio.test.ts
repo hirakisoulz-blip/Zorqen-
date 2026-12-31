@@ -167,7 +167,11 @@ test("a missing or wrong verifier fails closed", () => {
 
 test("missing API key fails closed", () => {
   assert.equal(
-    codeOf(() => createComposioClient({ COMPOSIO_API_KEY: undefined as unknown as string })),
+    codeOf(() =>
+      createComposioClient({
+        COMPOSIO_API_KEY: undefined as unknown as string
+      })
+    ),
     "not_configured"
   );
   assert.equal(
