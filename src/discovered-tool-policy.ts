@@ -164,23 +164,18 @@ export function executionPermissionFor(
   const explicit = classifyTool(tool.toolkit, tool.slug, policies);
   if (risk === "destructive" || explicit === "destructive") return "blocked";
   if (explicit === "read") return risk === "write" ? "blocked" : "read";
-  // An explicitly classified write can never fall through to the generic
-  // read path, even if its slug contains a read-looking word.
-  // A write needs an exact approvalRequired policy entry for this toolkit.
-  // An explicit write outside approvalRequired, an unlisted write slug and
-  // every other case fail closed.
-  if (
-    risk !== "read" &&
-    isApprovalGatedTool(tool.toolkit, tool.slug, policies)
-  ) {
-    return "approval_required";
+  // An explicitly classified write cannot fall through to the generic read
+  // path, even if its slug contains a read-looking word.
+  if (explicit === "write") {
+    return risk === "write" &&
+      isApprovalGatedTool(tool.toolkit, tool.slug, policies)
+      ? "approval_required"
+      : "blocked";
   }
-  return "blocked";
-  // Connected apps share the same read-only path. The slug classifier must
-  // identify an unambiguous read; toolkit ownership and the server allowlist
-  // are checked again by runAppTool before a provider session is opened.
+  // Connected apps share the same read-only path. Toolkit ownership and the
+  // owner allowlist are checked again by runAppTool before a session opens.
   if (risk === "read") return "read";
-  // Unlisted writes, destructive, ambiguous and unknown actions fail closed.
+  // Unlisted writes, ambiguous slugs and unknown actions fail closed.
   return "blocked";
 }
 
