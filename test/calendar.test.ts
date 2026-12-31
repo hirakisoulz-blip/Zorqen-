@@ -290,7 +290,9 @@ test("only read actions are recovery candidates for Calendar too", () => {
 
 // ── Write, edit and delete actions never reach the provider ──────────
 
-test("Calendar ordinary writes are permitted while destructive actions stay blocked", () => {
+test(
+  "Calendar ordinary writes are permitted while destructive actions stay blocked",
+  () => {
   const writes = [
     "GOOGLECALENDAR_CREATE_EVENT",
     "GOOGLECALENDAR_UPDATE_EVENT",
@@ -311,7 +313,8 @@ test("Calendar ordinary writes are permitted while destructive actions stay bloc
   for (const slug of destructive) {
     assert.equal(classifyTool("googlecalendar", slug), "destructive", slug);
   }
-});
+  }
+);
 
 // ── Generic execution with the real Calendar projector ───────────────
 
