@@ -1214,7 +1214,7 @@ test("an action title for a Calendar action reads as plain words", () => {
 test("the Calendar prompt uses the generic allowlisted-toolkit policy", () => {
   const alone = executionSystemPrompt({ COMPOSIO_TOOLKITS: "googlecalendar" });
   assert.ok(alone.includes("googlecalendar"));
-  assert.ok(alone.includes("Approved read actions right now:"));
+  assert.ok(alone.includes("Read actions that may run directly:"));
   assert.ok(alone.includes("Approved write actions requiring approval:"));
   assert.equal(alone.includes("GOOGLECALENDAR_LIST_CALENDARS"), true);
   assert.equal(alone.includes("GMAIL_FETCH_EMAILS"), false);
