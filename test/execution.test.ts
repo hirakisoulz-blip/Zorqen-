@@ -1695,43 +1695,29 @@ test("an oversized result is trimmed item by item, not dropped", () => {
   assert.ok(JSON.stringify(bounded.data).length <= MAX_RESULT_CHARACTERS);
 });
 
-test("execution wording comes from policy, not from one app", async () => {
-  const { client } = createFakeClient({
-    searchTools: [FETCH_EMAILS],
-    accounts: [ACCOUNT]
-  });
-  const registry = new DiscoveryRegistry("user_one");
-  await seedRegistry(client, registry);
-  registry.remember([discovered("GMAIL_SEND_EMAIL")]);
-
-  try {
-    await runAppTool(depsFor(client, registry), "GMAIL_SEND_EMAIL", {
-      query: "x"
-    });
-    assert.fail("expected a refusal");
-  } catch (error) {
-    assert.ok(error instanceof ComposioSetupError);
-    assert.equal(error.code, "not_allowed_action");
-    assert.equal(/gmail/i.test(error.message), false, error.message);
-  }
-
+test("execution wording describes direct reads and non-destructive writes", () => {
   const prompt = executionSystemPrompt(fullEnv());
   assert.ok(prompt.includes("Read actions that may run directly"));
-  assert.ok(prompt.includes("a clear user request"));
+  assert.ok(prompt.includes("Write actions that may execute directly"));
   assert.ok(
     prompt.includes(
-      "All other writes, destructive actions and unknown actions are blocked."
+      "Unambiguous, non-destructive writes may execute directly when the user clearly requests them."
+    )
+  );
+  assert.ok(
+    prompt.includes(
+      "Destructive, ambiguous and unknown actions remain blocked."
     )
   );
 
   const tools = createExecutionTools({
     env: fullEnv(),
     clerkUserId: "user_one",
-    registry,
+    registry: new DiscoveryRegistry("user_one"),
     limiter: new ExecutionLimiter(),
     approvalStore: approvalStoreFor(),
     toolApprovalSecret: APPROVAL_SECRET,
-    createClient: () => client
+    createClient: () => createFakeClient().client
   });
   const text = JSON.stringify(tools);
   assert.equal(/Gmail read actions/i.test(text), false);
@@ -1950,8 +1936,6 @@ test("the prompt describes generic discovered actions for any allowlisted toolki
   const gmailPrompt = executionSystemPrompt(fullEnv("gmail"));
   assert.ok(gmailPrompt.includes("Read actions that may run directly:"));
   assert.ok(gmailPrompt.includes("Write actions that may execute directly:"));
-  assert.ok(gmailPrompt.includes("GMAIL_SEND_EMAIL"));
-  assert.ok(gmailPrompt.includes("exact action and validated arguments"));
   assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), true);
 
   const slackPrompt = executionSystemPrompt(fullEnv("slack"));
