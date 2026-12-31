@@ -10,9 +10,9 @@
 //   browser, the model or provider data.
 // - Only an action listed here as `read` on an enabled profile may run as a
 //   read. A read-looking slug that is not listed is not trusted.
-// - Only an exact `write` slug listed in `approvalRequired` on an enabled
-//   profile may use the per-call, signed, one-use approval flow. Other
-//   writes, including unlisted write slugs, are refused.
+// - Exact `directExecute` writes may run only after a clear user request.
+//   Exact `approvalRequired` writes use the per-call signed approval flow.
+//   Every other write, including unlisted write slugs, is refused.
 // - Destructive actions have no enabled path. They stay blocked.
 // - Unlisted, ambiguous or unknown actions are refused.
 // - Adding a new app read means adding its exact slug here and its tests. The
@@ -81,7 +81,7 @@ const GMAIL_POLICY: ToolkitPolicy = {
     GMAIL_SEND_EMAIL: "write",
     GMAIL_REPLY_TO_THREAD: "write",
     GMAIL_FORWARD_EMAIL: "write",
-    // Sole Stage 3I write exception; the chat approval gate is mandatory.
+    // Sole low-risk direct write; it creates a draft but never sends it.
     GMAIL_CREATE_EMAIL_DRAFT: "write",
     GMAIL_SEND_DRAFT: "write",
     GMAIL_ADD_LABEL_TO_EMAIL: "write",
