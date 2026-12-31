@@ -18,13 +18,18 @@ import {
   TOOL_POLICIES,
   type ToolkitPolicy,
   classifyTool,
-  isApprovalGatedTool
+  isApprovalGatedTool,
+  isDirectExecutionTool
 } from "./tool-policy";
 
 export type DiscoveredToolKind = "read" | "write" | "destructive";
 
 /** What the server allows for one discovered action. */
-export type ExecutionPermission = "read" | "approval_required" | "blocked";
+export type ExecutionPermission =
+  | "read"
+  | "write"
+  | "approval_required"
+  | "blocked";
 
 const READ_VERBS = new Set([
   "get",
@@ -167,10 +172,12 @@ export function executionPermissionFor(
   // An explicitly classified write can never fall through to the generic
   // read path, even if its slug contains a read-looking word.
   if (explicit === "write") {
-    return risk === "write" &&
-      isApprovalGatedTool(tool.toolkit, tool.slug, policies)
-      ? "approval_required"
-      : "blocked";
+    if (risk !== "write") return "blocked";
+    if (isDirectExecutionTool(tool.toolkit, tool.slug, policies)) return "write";
+    if (isApprovalGatedTool(tool.toolkit, tool.slug, policies)) {
+      return "approval_required";
+    }
+    return "blocked";
   }
   // Connected apps share the same read-only path. The slug classifier must
   // identify an unambiguous read; toolkit ownership and the server allowlist
