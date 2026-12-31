@@ -21,7 +21,6 @@ import {
   type ToolkitPolicy,
   classifyTool,
   isApprovalGatedTool,
-  isReadActionAnywhere
 } from "./tool-policy";
 
 export type DiscoveredToolKind = "read" | "write" | "destructive";
@@ -167,6 +166,10 @@ export function executionPermissionFor(
   const explicit = classifyTool(tool.toolkit, tool.slug, policies);
   if (risk === "destructive" || explicit === "destructive") return "blocked";
   if (explicit === "read") return risk === "write" ? "blocked" : "read";
+  // Connected apps share the same read-only path. The slug classifier must
+  // identify an unambiguous read; toolkit ownership and the server allowlist
+  // are checked again by runAppTool before a provider session is opened.
+  if (risk === "read") return "read";
   // A write needs an exact approvalRequired policy entry for this toolkit.
   // An explicit write outside approvalRequired, an unlisted write slug and
   // every other case fail closed.
@@ -180,13 +183,15 @@ export function executionPermissionFor(
 }
 
 /**
- * Recovery may search only for an exact read action approved by policy.
- *
- * This is a provider-call gate, not a permission grant. The full policy gate
- * still runs after recovery.
+ * Recovery may search for an unambiguous read action. The toolkit must still
+ * be owner-allowlisted, match the discovered slug prefix, and pass the full
+ * policy gate after recovery. This is only a provider-call gate.
  */
 export function isReadCandidateSlug(slug: unknown): boolean {
-  return isReadActionAnywhere(slug);
+  return (
+    typeof slug === "string" &&
+    classifyDiscoveredTool({ slug, description: "" }) === "read"
+  );
 }
 
 /**
