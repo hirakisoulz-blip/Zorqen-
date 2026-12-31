@@ -557,8 +557,7 @@ export interface AppToolDeps {
 export async function runAppTool(
   deps: AppToolDeps,
   toolSlug: unknown,
-  toolArguments: unknown,
-  approvedWrite = false
+  toolArguments: unknown
 ): Promise<AppToolResult> {
   // 1. Identity is checked first, against this registry's own owner.
   deps.registry.claim(deps.clerkUserId);
@@ -618,13 +617,11 @@ export async function runAppTool(
     throw notAllowed();
   }
 
-  // 5. Apply the server policy. An unambiguous read action may run for any
-  //    owner-allowlisted toolkit; exact `approvalRequired` writes need this
-  //    call's signed approval. Other writes, destructive, ambiguous and
-  //    unknown actions fail closed. Descriptions are never trusted.
+  // 5. Apply the server policy. Unambiguous reads and writes can execute for
+  //    owner-allowlisted toolkits. Destructive, ambiguous and unknown actions
+  //    remain blocked. Descriptions are never trusted.
   const permission = executionPermissionFor(entry);
   if (permission === "blocked") throw notAllowed();
-  if (permission === "approval_required" && !approvedWrite) throw notAllowed();
   // The provider session is narrowed to this one exact action, not the full
   // toolkit allowlist. A write session cannot expose sibling actions.
   const allowedTools = [toolSlug];
