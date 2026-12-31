@@ -142,7 +142,7 @@ const FORBIDDEN_ARGUMENT_KEYS = new Set([
 function notAllowed(): ComposioSetupError {
   return new ComposioSetupError(
     "not_allowed_action",
-    "That app action is not approved to run right now."
+    "That app action is not permitted to run right now."
   );
 }
 
@@ -657,7 +657,7 @@ export async function runAppTool(
   // 8. Arguments must fit the discovered schema and the hard limits.
   const args = validateToolArguments(entry.inputSchema, toolArguments);
   // The original Gmail draft flow remains plain-text only. This validation is
-  // separate from the generic policy-driven approval gate for future writes.
+  // separate from the generic policy-driven permission check for writes.
   if (toolkit === "gmail" && toolSlug === "GMAIL_CREATE_EMAIL_DRAFT") {
     const recipient = args.recipient_email;
     const subject = args.subject;
@@ -687,7 +687,7 @@ export async function runAppTool(
         toolkits: [toolkit],
         tools: { [toolkit]: { enable: allowedTools } },
         // Read sessions disable write hints. A write session is possible only
-        // after the AI SDK approval gate and exposes this exact action alone.
+        // after the server policy check and exposes this exact action alone.
         blockWriteHints: permission === "read"
       },
       deps.sessionStore
