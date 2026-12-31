@@ -164,7 +164,6 @@ test("unambiguous non-destructive writes execute directly across allowlisted app
     assert.equal(classifyDiscoveredTool(tool), "write", tool.slug);
     assert.equal(executionPermissionFor(tool), "write", tool.slug);
   }
-
 });
 
 test("descriptions cannot downgrade a write or destructive action", () => {
