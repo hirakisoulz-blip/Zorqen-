@@ -1740,7 +1740,7 @@ test("execution wording comes from policy, not from one app", async () => {
   }
 
   const prompt = executionSystemPrompt(fullEnv());
-  assert.ok(prompt.includes("Approved read actions right now"));
+  assert.ok(prompt.includes("Read actions that may run directly"));
   assert.ok(prompt.includes("explicit user approval"));
   assert.ok(
     prompt.includes(
@@ -1759,7 +1759,7 @@ test("execution wording comes from policy, not from one app", async () => {
   });
   const text = JSON.stringify(tools);
   assert.equal(/Gmail read actions/i.test(text), false);
-  assert.ok(text.includes("Approved read actions right now"));
+  assert.ok(text.includes("Read actions that may run directly"));
 });
 
 test("plain text keeps comparison symbols", () => {
@@ -1968,14 +1968,19 @@ test("only read actions are recovery candidates", () => {
 
 test("the prompt describes generic discovered actions for any allowlisted toolkit", () => {
   const gmailPrompt = executionSystemPrompt(fullEnv("gmail"));
-  assert.ok(gmailPrompt.includes("Approved read actions right now:"));
+  assert.ok(gmailPrompt.includes("Read actions that may run directly:"));
   assert.ok(gmailPrompt.includes("Approved write actions requiring approval:"));
   assert.ok(gmailPrompt.includes("GMAIL_SEND_EMAIL"));
   assert.ok(gmailPrompt.includes("exact action and validated arguments"));
   assert.equal(gmailPrompt.includes("GMAIL_FETCH_EMAILS"), true);
 
   const slackPrompt = executionSystemPrompt(fullEnv("slack"));
-  assert.ok(slackPrompt.includes("Approved read actions right now:"));
+  assert.ok(slackPrompt.includes("Read actions that may run directly:"));
+  assert.ok(
+    slackPrompt.includes(
+      "Any unambiguous read-only action discovered in an owner-allowlisted connected app"
+    )
+  );
   assert.equal(slackPrompt.includes("gmail"), false);
 
   const tools = createExecutionTools({
