@@ -113,30 +113,30 @@ test("write and destructive action names stay classified when descriptions are q
     "gmail"
   );
   assert.equal(classifyDiscoveredTool(draft), "write");
-  assert.equal(executionPermissionFor(draft), "approval_required");
+  assert.equal(executionPermissionFor(draft), "write");
   const send = discovered("GMAIL_SEND_EMAIL", "Mailbox helper.", "gmail");
   assert.equal(classifyDiscoveredTool(send), "write");
-  assert.equal(executionPermissionFor(send), "approval_required");
+  assert.equal(executionPermissionFor(send), "write");
   const create = discovered(
     "GOOGLECALENDAR_CREATE_EVENT",
     "Calendar helper.",
     "googlecalendar"
   );
   assert.equal(classifyDiscoveredTool(create), "write");
-  assert.equal(executionPermissionFor(create), "approval_required");
+  assert.equal(executionPermissionFor(create), "write");
   const remove = discovered("GMAIL_DELETE_MESSAGE", "Mailbox helper.", "gmail");
   assert.equal(classifyDiscoveredTool(remove), "destructive");
   assert.equal(executionPermissionFor(remove), "blocked");
 });
 
-test("only exact approvalRequired policy write slugs may request approval", () => {
+test("unambiguous non-destructive writes execute directly across allowlisted apps", () => {
   const draft = discovered(
     "GMAIL_CREATE_EMAIL_DRAFT",
     "Create a Gmail draft.",
     "gmail"
   );
   assert.equal(classifyTool("gmail", draft.slug), "write");
-  assert.equal(executionPermissionFor(draft), "approval_required");
+  assert.equal(executionPermissionFor(draft), "write");
 
   for (const tool of [
     discovered("GMAIL_CREATE_LABEL", "Create a label.", "gmail"),
@@ -145,7 +145,7 @@ test("only exact approvalRequired policy write slugs may request approval", () =
     discovered("SLACK_SEND_MESSAGE", "Send a message.", "slack")
   ]) {
     assert.equal(classifyDiscoveredTool(tool), "write", tool.slug);
-    assert.equal(executionPermissionFor(tool), "blocked", tool.slug);
+    assert.equal(executionPermissionFor(tool), "write", tool.slug);
   }
 
   for (const tool of [
@@ -162,7 +162,7 @@ test("only exact approvalRequired policy write slugs may request approval", () =
     )
   ]) {
     assert.equal(classifyDiscoveredTool(tool), "write", tool.slug);
-    assert.equal(executionPermissionFor(tool), "approval_required", tool.slug);
+    assert.equal(executionPermissionFor(tool), "write", tool.slug);
   }
 
   // The same write slug may request approval only when policy lists it.
@@ -178,8 +178,8 @@ test("only exact approvalRequired policy write slugs may request approval", () =
       : policy
   );
   const send = discovered("GMAIL_SEND_EMAIL", "Send an email.", "gmail");
-  assert.equal(executionPermissionFor(send, policies), "approval_required");
-  assert.equal(executionPermissionFor(draft, policies), "approval_required");
+  assert.equal(executionPermissionFor(send, policies), "write");
+  assert.equal(executionPermissionFor(draft, policies), "write");
   const github = discovered(
     "GITHUB_CREATE_AN_ISSUE",
     "Create an issue.",
