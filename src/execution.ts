@@ -12,9 +12,8 @@
 // - The toolkit is read from the discovery registry entry for the exact slug,
 //   then checked against the owner allowlist and action/toolkit slug ownership.
 //   A model value never picks an app.
-// - Discovery does not grant permission. Unambiguous read-only actions may
-//   run for owner-allowlisted toolkits. Only exact `approvalRequired` write
-//   slugs may use per-call approval. Other writes, destructive and ambiguous
+// - Discovery does not grant permission. Unambiguous reads and ordinary writes
+//   may run for owner-allowlisted toolkits. Destructive, ambiguous and unknown
 //   actions are refused.
 // - The session is narrowed to the one toolkit and exact discovered action.
 // - Only `session.execute()` runs a tool. There is no `executeMeta`, no
@@ -582,8 +581,8 @@ export async function runAppTool(
   if (!entry) {
     // The agent's memory is empty after hibernation or on a new instance.
     // One bounded, user-scoped search may recover a read-like action. Writes
-    // require a discovered schema and an approval token, so they are never
-    // recovered and executed from an empty registry.
+    // require a discovered schema, so they are never recovered from an empty
+    // registry and executed without an exact schema.
     const mayRecoverRead = isReadCandidateSlug(toolSlug);
     if (!mayRecoverRead) throw notAllowed();
     budgetTaken = true;
