@@ -624,7 +624,7 @@ test("Gmail draft creation executes directly without approval", async () => {
   assert.equal(config.proxyExecute, undefined);
 });
 
-test("Gmail draft validation rejects missing fields and HTML", async () => {
+test("direct Gmail draft execution still enforces strict input validation", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [DRAFT_TOOL],
     accounts: [ACCOUNT]
@@ -642,8 +642,7 @@ test("Gmail draft validation rejects missing fields and HTML", async () => {
         {
           recipient_email: "person@example.com",
           subject: "Missing body"
-        },
-        true
+        }
       )
     ),
     "invalid_arguments"
@@ -658,8 +657,7 @@ test("Gmail draft validation rejects missing fields and HTML", async () => {
           subject: "HTML is not enabled",
           body: "<b>Not allowed</b>",
           is_html: true
-        },
-        true
+        }
       )
     ),
     "invalid_arguments"
@@ -673,8 +671,7 @@ test("Gmail draft validation rejects missing fields and HTML", async () => {
           recipient_email: "person@example.com",
           subject: "HTML mode must be explicit",
           body: "Plain text without an explicit format flag."
-        },
-        true
+        }
       )
     ),
     "invalid_arguments"
