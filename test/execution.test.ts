@@ -1961,7 +1961,7 @@ test("the prompt describes generic discovered actions for any allowlisted toolki
   });
   assert.ok(
     JSON.stringify(tools).includes(
-      "No app action is approved to run right now."
+      "Run one permitted read or write action for the signed-in user."
     )
   );
 });
