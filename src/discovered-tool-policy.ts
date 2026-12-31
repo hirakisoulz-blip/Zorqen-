@@ -10,9 +10,9 @@
 // or downgrade permission.
 //
 // The owner-controlled Composio toolkit allowlist is the app boundary. An
-// unambiguous read-only action can run across any allowlisted toolkit. Writes
-// still require an exact per-toolkit approval policy. Destructive, ambiguous,
-// unlisted and unknown actions are blocked.
+// unambiguous read-only action can run across any allowlisted toolkit. Unambiguous, non-destructive writes execute directly after identity, toolkit
+// ownership, schema and active-connection checks. Destructive, ambiguous and
+// unknown actions remain blocked.
 import type { DiscoveredTool } from "./discovery";
 import {
   TOOL_POLICIES,
@@ -146,10 +146,10 @@ export function classifyDiscoveredTool(
  * Decide whether one discovered action may run, and how.
  *
  * - Explicitly listed read actions on an enabled profile may run as reads.
- * - Only an exact write slug listed in that toolkit's `approvalRequired`
- *   policy may ask for approval and later consume it.
- * - Destructive actions, conflicting signals, unlisted read-looking actions,
- *   unlisted writes, ambiguous slugs and unknown actions are blocked.
+ * - Unambiguous writes can execute directly after the execution core
+ *   validates identity, toolkit ownership, schema and active connection.
+ * - Destructive actions, conflicting signals, ambiguous slugs and unknown
+ *   actions are blocked.
  *
  * Descriptions are never read here either. Only the slug and the server
  * policy decide. A policy read that the slug classifier sees as a write is a
