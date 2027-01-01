@@ -1160,3 +1160,21 @@ test("keeps useful schemas larger than the old 12 KB cutoff", async () => {
     250
   );
 });
+
+
+test("accepts opaque provider-issued workflow session IDs", () => {
+  const registry = new DiscoveryRegistry("user_one");
+  const sessionId = "trs_session:provider.value/opaque";
+  registry.setWorkflowSessionId(sessionId);
+  assert.equal(registry.getWorkflowSessionId(), sessionId);
+});
+
+test("rejects empty, oversized, or control-character workflow session IDs", () => {
+  for (const sessionId of ["", "   ", "x".repeat(513), "trs_bad\\nvalue"]) {
+    const registry = new DiscoveryRegistry("user_one");
+    assert.equal(
+      codeOf(() => registry.setWorkflowSessionId(sessionId)),
+      "discovery_failed"
+    );
+  }
+});
