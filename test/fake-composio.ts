@@ -56,7 +56,10 @@ export interface FakeOptions {
     data?: unknown;
     error?: string | null;
     resultType?: "completed" | "failed" | "blocked";
-    blockReason?: { type: "request_blocked" | "response_blocked"; hookId: string };
+    blockReason?: {
+      type: "request_blocked" | "response_blocked";
+      hookId: string;
+    };
   };
   /** One message for each method that must fail. */
   fail?: Partial<
