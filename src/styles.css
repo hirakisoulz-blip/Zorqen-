@@ -1,0 +1,68 @@
+@import "tailwindcss";
+@import "@cloudflare/kumo/styles/tailwind";
+@source "../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+@source "../node_modules/streamdown/dist/*.js";
+@source "../node_modules/@streamdown/code/dist/*.js";
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+/* Zorqen brand palette: black, charcoal, white, and the logo's green. */
+:root {
+  color-scheme: dark;
+  --color-kumo-canvas: #070b08;
+  --color-kumo-elevated: #0b100d;
+  --color-kumo-base: #101713;
+  --color-kumo-recessed: #0a100c;
+  --color-kumo-control: #17221a;
+  --color-kumo-tint: #1b2a20;
+  --color-kumo-line: #293a2e;
+  --color-kumo-hairline: #203026;
+  --color-kumo-brand: #19c653;
+  --color-kumo-brand-hover: #12a341;
+  --color-kumo-focus: #49e77b;
+  --color-kumo-success: #16c653;
+  --text-color-kumo-brand: #24d65e;
+  --text-color-kumo-success: #4be879;
+}
+
+:root[data-mode="dark"] {
+  color-scheme: dark;
+  --color-kumo-canvas: #070b08;
+  --color-kumo-elevated: #0b100d;
+  --color-kumo-base: #101713;
+  --color-kumo-recessed: #0a100c;
+  --color-kumo-control: #17221a;
+  --color-kumo-tint: #1b2a20;
+  --color-kumo-line: #293a2e;
+  --color-kumo-hairline: #203026;
+  --color-kumo-brand: #19c653;
+  --color-kumo-brand-hover: #12a341;
+  --color-kumo-focus: #49e77b;
+  --color-kumo-success: #16c653;
+  --text-color-kumo-brand: #24d65e;
+  --text-color-kumo-success: #4be879;
+}
+
+:root[data-mode="light"] {
+  color-scheme: light;
+  --color-kumo-canvas: #f2f7f3;
+  --color-kumo-elevated: #f8fcf9;
+  --color-kumo-base: #ffffff;
+  --color-kumo-recessed: #eaf2ec;
+  --color-kumo-control: #ffffff;
+  --color-kumo-tint: #e4f1e7;
+  --color-kumo-line: #d2e2d6;
+  --color-kumo-hairline: #dce9df;
+  --color-kumo-brand: #147a36;
+  --color-kumo-brand-hover: #11652e;
+  --color-kumo-focus: #147a36;
+  --color-kumo-success: #15803d;
+  --text-color-kumo-brand: #126b31;
+  --text-color-kumo-success: #166534;
+}

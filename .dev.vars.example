@@ -1,0 +1,27 @@
+# Copy this file to `.dev.vars` and fill in your own values.
+# `.dev.vars` is git-ignored. Never commit real keys.
+
+# Clerk Secret Key (server-side only, never prefix with VITE_).
+CLERK_SECRET_KEY=sk_test_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+# Random string with 32 or more characters. Signs the Zorqen chat cookie.
+# Generate one with: openssl rand -base64 32
+CHAT_SESSION_SECRET=change-me-to-a-random-string
+
+# Optional: comma-separated origins allowed to use Clerk tokens here.
+# CLERK_AUTHORIZED_PARTIES=http://localhost:5173,https://zorqen.example.workers.dev
+
+# Composio project API key (server-side only, never prefix with VITE_).
+# The Apps tab and the connection routes use it. Never expose it to the browser.
+COMPOSIO_API_KEY=ak_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+# Owner-controlled app allowlist: comma-separated Composio toolkit slugs.
+# The server rejects the whole list if one entry is malformed.
+COMPOSIO_TOOLKITS=gmail,googlecalendar,slack,github
+
+# The OAuth callback verifier URL, exactly as set in the Composio project
+# (Settings -> General). It must be this Worker's own callback path, for
+# example https://zorqen.example.com/api/apps/callback. While this is unset or
+# different, connecting apps stays closed: Composio would otherwise activate a
+# link by itself, and a shared link could attach another person's account.
+COMPOSIO_OAUTH_VERIFIER_URL=https://zorqen.example.com/api/apps/callback
