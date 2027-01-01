@@ -116,6 +116,8 @@ export function createFakeClient(options: FakeOptions = {}) {
       arguments: Record<string, unknown>;
       toolkits?: string[];
       tools?: Record<string, unknown>;
+      inputResponses?: Record<string, unknown>;
+      requestState?: unknown;
     }>
   };
 
@@ -242,7 +244,14 @@ export function createFakeClient(options: FakeOptions = {}) {
     // Execute one tool inside the session. Like the real API, the session
     // toolkit list and the per-toolkit enable list both apply, so a missing
     // server check still fails a test.
-    execute: async (toolSlug: string, args?: Record<string, unknown>) => {
+    execute: async (
+      toolSlug: string,
+      args?: Record<string, unknown>,
+      executeOptions?: {
+        inputResponses?: Record<string, unknown>;
+        requestState?: unknown;
+      }
+    ) => {
       const config = (calls.create.at(-1)?.config ?? {}) as {
         toolkits?: string[];
         tools?: Record<string, { enable?: string[] } | string[]>;
@@ -251,10 +260,12 @@ export function createFakeClient(options: FakeOptions = {}) {
         toolSlug,
         arguments: args ?? {},
         toolkits: config.toolkits,
-        tools: config.tools as Record<string, unknown> | undefined
+        tools: config.tools as Record<string, unknown> | undefined,
+        inputResponses: executeOptions?.inputResponses,
+        requestState: executeOptions?.requestState
       });
       mustFail("execute");
-      if (options.inputRequired) {
+      if (options.inputRequired && !executeOptions?.inputResponses) {
         const error = new Error("Additional input is required");
         error.name = "ComposioToolInputRequiredError";
         Object.assign(error, {
