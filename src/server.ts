@@ -24,7 +24,6 @@ import {
 } from "./auth";
 import { DiscoveryRegistry } from "./discovery";
 import type { ComposioSessionStore } from "./composio";
-import { DurableWriteApprovalStore } from "./approval-store";
 import {
   DISCOVERY_SYSTEM_PROMPT,
   createDiscoveryTools,
@@ -486,18 +485,6 @@ export class ChatAgent extends AIChatAgent<
     };
   }
 
-  /** Durable write approvals for this agent's verified user. */
-  #writeApprovals(userId: string): DurableWriteApprovalStore {
-    if (!this.#approvalStore || this.#approvalStoreUserId !== userId) {
-      this.#approvalStore = new DurableWriteApprovalStore({
-        storage: this.ctx.storage,
-        userId
-      });
-      this.#approvalStoreUserId = userId;
-    }
-    return this.#approvalStore;
-  }
-
   /**
    * The server-only AI SDK approval signing secret, or undefined.
    *
@@ -541,9 +528,7 @@ export class ChatAgent extends AIChatAgent<
       clerkUserId: user.userId,
       registry: user.registry,
       limiter: this.#executionLimiter,
-      sessionStore: this.#composioSessionStore(),
-      approvalStore: this.#writeApprovals(user.userId),
-      toolApprovalSecret: this.#toolApprovalSecret()
+      sessionStore: this.#composioSessionStore()
     });
   }
 
