@@ -285,9 +285,12 @@ function completedMetaData(result: unknown): MetaRecord {
     );
   }
   const data = record(envelope.data);
-  return Object.keys(record(data.data)).length > 0 &&
-    !Array.isArray(data.results)
-    ? record(data.data)
+  const nested = record(data.data);
+  // Some Composio SDK response shapes wrap the tool payload in data.data
+  // while keeping workflow metadata (including session_id) beside it.
+  // Preserve both levels so the session ID is not discarded while unwrapping.
+  return Object.keys(nested).length > 0 && !Array.isArray(data.results)
+    ? { ...data, ...nested }
     : data;
 }
 function normaliseSearchMetaData(value: MetaRecord): {
