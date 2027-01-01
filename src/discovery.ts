@@ -751,7 +751,10 @@ export async function getAppToolSchemas(
         sessionStore
       );
       if (repaired) {
-        registry.remember([repaired], workflowSessionId);
+        registry.remember(
+          [repaired],
+          registry.getWorkflowSessionIdForTool(entry.slug) ?? null
+        );
         entry = repaired;
       } else {
         failedSlugs.push(slug);
