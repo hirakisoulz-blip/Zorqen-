@@ -17,7 +17,11 @@ import {
   describeComposioError
 } from "./composio";
 import { type DiscoveryRegistry } from "./discovery";
-import { type ExecutionLimiter, runAppTool, resumeAppTool } from "./execution";
+import {
+  type ExecutionLimiter,
+  resumeAppTool,
+  runAppTool
+} from "./execution";
 import { type ComposioContinuationStore } from "./execution-continuations";
 import { executableToolSlugs } from "./tool-policy";
 
