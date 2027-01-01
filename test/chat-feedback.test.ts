@@ -19,7 +19,9 @@ test("an empty assistant stream still displays an in-progress status", () => {
 
 test("failed attachment preparation preserves the draft and attachment", () => {
   const source = readFileSync("src/app.tsx", "utf8");
-  assert.ok(source.includes("Your message hasn’t been sent; please try again."));
+  assert.ok(
+    source.includes("Your message hasn’t been sent; please try again.")
+  );
   assert.ok(source.includes("pendingMessageTextRef.current = text"));
   assert.ok(source.includes("setIsSending(false)"));
 });
