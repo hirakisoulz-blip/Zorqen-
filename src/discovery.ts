@@ -282,6 +282,18 @@ function normaliseRawTool(
 export class DiscoveryRegistry {
   readonly userId: string;
   private readonly entries = new Map<string, DiscoveredTool>();
+  private workflowSessionId: string | null = null;
+
+  setWorkflowSessionId(value: string): void {
+    if (!/^[A-Za-z0-9_-]{8,256}$/.test(value)) {
+      throw new ComposioSetupError("discovery_failed", "Composio did not return a valid workflow session.");
+    }
+    this.workflowSessionId = value;
+  }
+
+  getWorkflowSessionId(): string | undefined {
+    return this.workflowSessionId ?? undefined;
+  }
 
   constructor(userId: string) {
     this.userId = userId;
@@ -321,6 +333,57 @@ export class DiscoveryRegistry {
 // ── Search ────────────────────────────────────────────────────────────
 
 type SearchResponse = Awaited<ReturnType<ComposioSession["search"]>>;
+
+type MetaRecord = Record<string, unknown>;
+function record(value: unknown): MetaRecord {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as MetaRecord : {};
+}
+function array(value: unknown): unknown[] { return Array.isArray(value) ? value : []; }
+function completedMetaData(result: unknown): MetaRecord {
+  const envelope = record(result);
+  if (envelope.resultType !== "completed") {
+    throw new ComposioSetupError("discovery_failed", "Composio could not complete the requested app lookup.");
+  }
+  const data = record(envelope.data);
+  return Object.keys(record(data.data)).length > 0 && !Array.isArray(data.results) ? record(data.data) : data;
+}
+function normaliseSearchMetaData(value: MetaRecord): { response: SearchResponse; workflowSessionId: string } {
+  const session = record(value.session);
+  const id = value.session_id ?? value.sessionId ?? session.session_id ?? session.id;
+  if (typeof id !== "string" || !id.trim()) {
+    throw new ComposioSetupError("discovery_failed", "Composio did not return a workflow session. Please search again.");
+  }
+  const rawSchemas = record(value.toolSchemas ?? value.tool_schemas);
+  const toolSchemas: Record<string, unknown> = {};
+  for (const [slug, raw] of Object.entries(rawSchemas)) {
+    const item = record(raw);
+    toolSchemas[slug] = {
+      ...item,
+      toolkit: item.toolkit ?? item.toolkit_slug,
+      inputSchema: item.inputSchema ?? item.input_schema ?? item.input_parameters,
+      outputSchema: item.outputSchema ?? item.output_schema
+    };
+  }
+  const results = array(value.results).map((raw) => {
+    const item = record(raw);
+    return {
+      ...item,
+      toolkits: item.toolkits ?? item.toolkit_slugs ?? [],
+      primaryToolSlugs: item.primaryToolSlugs ?? item.primary_tool_slugs ?? [],
+      relatedToolSlugs: item.relatedToolSlugs ?? item.related_tool_slugs ?? [],
+      executionGuidance: item.executionGuidance ?? item.execution_guidance,
+      knownPitfalls: item.knownPitfalls ?? item.known_pitfalls ?? []
+    };
+  });
+  const statuses = array(value.toolkitConnectionStatuses ?? value.toolkit_connection_statuses).map((raw) => {
+    const item = record(raw);
+    return { ...item, toolkit: item.toolkit ?? item.toolkit_slug, hasActiveConnection: item.hasActiveConnection ?? item.has_active_connection };
+  });
+  return {
+    workflowSessionId: id.trim(),
+    response: { results, toolSchemas, toolkitConnectionStatuses: statuses } as unknown as SearchResponse
+  };
+}
 
 /**
  * Copy the safe part of one provider search response.
@@ -440,7 +503,14 @@ export async function searchAppTools(
       {},
       sessionStore
     );
-    response = await session.search({ query: cleanQuery, toolkits });
+    const meta = await session.executeMeta("COMPOSIO_SEARCH_TOOLS", {
+      queries: [{ use_case: cleanQuery }],
+      session: { generate_id: true },
+      search_strategy: "auto"
+    });
+    const normalized = normaliseSearchMetaData(completedMetaData(meta));
+    registry.setWorkflowSessionId(normalized.workflowSessionId);
+    response = normalized.response;
   } catch (error) {
     if (error instanceof ComposioSetupError) throw error;
     throw new ComposioSetupError(
@@ -472,55 +542,41 @@ export async function searchAppTools(
  */
 export async function getFullToolSchema(
   client: ComposioClient,
+  clerkUserId: string,
   entry: DiscoveredTool,
-  toolkits: string[]
+  env: Pick<Env, "COMPOSIO_TOOLKITS">,
+  registry: DiscoveryRegistry,
+  sessionStore?: ComposioSessionStore
 ): Promise<DiscoveredTool | null> {
-  if (!isSafeToolSlug(entry.slug) || !toolkits.includes(entry.toolkit)) {
+  const toolkits = allowlistFromEnv(env);
+  if (!isSafeToolSlug(entry.slug) || !toolkits.includes(entry.toolkit)) return null;
+  const workflowSessionId = registry.getWorkflowSessionId();
+  if (!workflowSessionId) return null;
+  try {
+    const { session } = await createUserSession(client, clerkUserId, env, {}, sessionStore);
+    const result = await session.executeMeta("COMPOSIO_GET_TOOL_SCHEMAS", {
+      tool_slugs: [entry.slug],
+      include: ["input_schema"],
+      session_id: workflowSessionId
+    });
+    const data = completedMetaData(result);
+    const schemas = record(data.tool_schemas ?? data.toolSchemas ?? data.schemas);
+    const candidate = schemas[entry.slug] ?? array(data.tools).find((item) => record(item).slug === entry.slug);
+    const schema = record(candidate);
+    const inputSchema = boundedSchema(schema.input_schema ?? schema.inputSchema ?? schema.input_parameters ?? schema.inputParameters);
+    if (!inputSchema) return null;
+    const reportedSlug = schema.slug ?? schema.tool_slug ?? entry.slug;
+    const reportedToolkit = schema.toolkit ?? schema.toolkit_slug ?? entry.toolkit;
+    if (reportedSlug !== entry.slug || normaliseToolkitIdentifier(reportedToolkit) !== normaliseToolkitIdentifier(entry.toolkit)) return null;
+    return {
+      ...entry,
+      description: entry.description || shortText(schema.description, MAX_DESCRIPTION_LENGTH),
+      inputSchema,
+      schemaAvailable: true
+    };
+  } catch {
     return null;
   }
-
-  // The SDK's single-tool endpoint is preferred. A missing, partial or
-  // differently-shaped response is not treated as a valid schema.
-  let resolved: ReturnType<typeof normaliseRawTool> = null;
-  try {
-    resolved = normaliseRawTool(
-      await client.tools.getRawComposioToolBySlug(entry.slug),
-      entry,
-      toolkits
-    );
-  } catch {
-    // Fall through to the documented exact-slug list endpoint.
-  }
-
-  if (!resolved) {
-    try {
-      const result = await client.tools.getRawComposioTools({
-        tools: [entry.slug]
-      });
-      const exact = rawToolEntries(result).find(
-        (candidate) =>
-          candidate &&
-          typeof candidate === "object" &&
-          !Array.isArray(candidate) &&
-          (candidate as Record<string, unknown>).slug === entry.slug
-      );
-      resolved = normaliseRawTool(exact, entry, toolkits);
-    } catch {
-      return null;
-    }
-  }
-
-  if (!resolved) return null;
-  const { tool, inputSchema } = resolved;
-
-  return {
-    ...entry,
-    description:
-      entry.description ||
-      shortText(tool.description, MAX_DESCRIPTION_LENGTH),
-    inputSchema,
-    schemaAvailable: true
-  };
 }
 
 /**
@@ -554,8 +610,14 @@ export async function recoverDiscoveredTool(
       {},
       sessionStore
     );
-    const response = await session.search({ query, toolkits });
-    registry.remember(mapSearchResponse(response, toolkits).tools);
+    const meta = await session.executeMeta("COMPOSIO_SEARCH_TOOLS", {
+      queries: [{ use_case: query }],
+      session: { generate_id: true },
+      search_strategy: "auto"
+    });
+    const normalized = normaliseSearchMetaData(completedMetaData(meta));
+    registry.setWorkflowSessionId(normalized.workflowSessionId);
+    registry.remember(mapSearchResponse(normalized.response, toolkits).tools);
   } catch {
     // Best effort. The user can search again from chat.
   }
@@ -617,7 +679,7 @@ export async function getAppToolSchemas(
 
     // Search returned only a schema reference (or a schema too large to keep).
     if (!entry.inputSchema) {
-      const repaired = await getFullToolSchema(client, entry, toolkits);
+      const repaired = await getFullToolSchema(client, clerkUserId, entry, env, registry, sessionStore);
       if (repaired) {
         registry.remember([repaired]);
         entry = repaired;
