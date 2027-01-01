@@ -8,6 +8,7 @@
 export interface ComposioInputContinuation {
   ownerUserId: string;
   sessionId: string;
+  workflowSessionId: string;
   toolSlug: string;
   toolkit: string;
   arguments: Record<string, unknown>;
