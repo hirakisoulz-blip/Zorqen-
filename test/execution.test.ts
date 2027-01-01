@@ -436,6 +436,20 @@ test("runs one discovered read action with the exact arguments", async () => {
   });
   assert.equal(calls.execute.length, 1);
   assert.equal(
+    calls.meta.filter((call) => call.slug === "COMPOSIO_MULTI_EXECUTE_TOOL").length,
+    1
+  );
+  const multiCall = calls.meta.find(
+    (call) => call.slug === "COMPOSIO_MULTI_EXECUTE_TOOL"
+  );
+  assert.deepEqual(multiCall?.arguments.tools, [
+    {
+      tool_slug: "GMAIL_FETCH_EMAILS",
+      arguments: { query: "from:alice", max_results: 3 }
+    }
+  ]);
+  assert.equal(multiCall?.arguments.session_id, "workflow_test");
+  assert.equal(
     (result.data as { messages?: unknown }).messages !== undefined,
     true
   );
