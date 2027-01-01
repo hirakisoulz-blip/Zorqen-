@@ -110,8 +110,8 @@ test("two Clerk users receive distinct Composio identities and execute in their 
 
   assert.equal(clientA.calls.create.length, 1);
   assert.equal(clientB.calls.create.length, 1);
-  assert.equal(clientA.calls.create[0]?.userId, "zorqen_user_alpha");
-  assert.equal(clientB.calls.create[0]?.userId, "zorqen_user_beta");
+  assert.equal(clientA.calls.create[0]?.userId, "user_alpha");
+  assert.equal(clientB.calls.create[0]?.userId, "user_beta");
   assert.notEqual(
     clientA.calls.create[0]?.userId,
     clientB.calls.create[0]?.userId
@@ -182,7 +182,7 @@ test("the Clerk agent identity and Composio identity use one deterministic user 
   for (const clerkUserId of ["user_alpha", "user_beta"]) {
     const agentName = agentNameForUser(clerkUserId);
     assert.equal(clerkUserIdFromAgentName(agentName), clerkUserId);
-    assert.equal(composioUserId(clerkUserId), `zorqen_${clerkUserId}`);
+    assert.equal(composioUserId(clerkUserId), `${clerkUserId}`);
   }
   assert.notEqual(
     agentNameForUser("user_alpha"),
@@ -210,7 +210,7 @@ test("durable Composio session storage uses separate keys for separate Clerk use
   assert.equal(client.calls.create.length, 2);
   assert.deepEqual(
     client.calls.create.map((call) => call.userId),
-    ["zorqen_user_alpha", "zorqen_user_beta"]
+    ["user_alpha", "user_beta"]
   );
   assert.equal(values.size, 2);
   assert.equal(new Set(values.keys()).size, 2);
