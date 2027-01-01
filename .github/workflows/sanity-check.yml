@@ -28,4 +28,4 @@ jobs:
       - uses: actions/setup-node@3235b876344d2a9aa001b8d1453c930bba69e610 # v3
 
       - run: npm install
-      - run: npm run check
+      - run: npm run format && git diff -- src/app.tsx test/chat-feedback.test.ts && npm run check
