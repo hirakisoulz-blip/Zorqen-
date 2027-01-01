@@ -399,7 +399,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     });
     const registry = new DiscoveryRegistry("user_one");
     await searchAppTools(client, "user_one", "send an email", env(), registry);
-  
+
     const result = await getAppToolSchemas(
       client,
       "user_one",
@@ -415,7 +415,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       JSON.stringify(result).includes("COMPOSIO_GET_TOOL_SCHEMAS"),
       false
     );
-  
+
     // The repaired entry is cached, so a second read needs no provider call.
     await getAppToolSchemas(
       client,
@@ -426,7 +426,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     );
     assert.equal(calls.retrieveTool.length, 1);
   });
-  
+
   test("falls back to the raw tool-list endpoint when single schema retrieval fails", async () => {
     const full = {
       type: "object",
@@ -452,7 +452,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       env(),
       registry
     );
-  
+
     const result = await getAppToolSchemas(
       client,
       "user_one",
@@ -460,14 +460,14 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       env(),
       registry
     );
-  
+
     assert.deepEqual(result.failedSlugs, []);
     assert.equal(result.schemas[0]?.schemaAvailable, true);
     assert.deepEqual(result.schemas[0]?.inputSchema, full);
     assert.deepEqual(calls.retrieveTool, ["GOOGLECALENDAR_CREATE_EVENT"]);
     assert.deepEqual(calls.retrieveTools, [["GOOGLECALENDAR_CREATE_EVENT"]]);
   });
-  
+
   test("falls back when the single-tool endpoint returns metadata without a schema", async () => {
     const full = {
       type: "object",
@@ -493,7 +493,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       env(),
       registry
     );
-  
+
     const result = await getAppToolSchemas(
       client,
       "user_one",
@@ -501,14 +501,14 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       env(),
       registry
     );
-  
+
     assert.deepEqual(result.failedSlugs, []);
     assert.equal(result.schemas[0]?.schemaAvailable, true);
     assert.deepEqual(result.schemas[0]?.inputSchema, full);
     assert.deepEqual(calls.retrieveTool, ["GOOGLECALENDAR_CREATE_EVENT"]);
     assert.deepEqual(calls.retrieveTools, [["GOOGLECALENDAR_CREATE_EVENT"]]);
   });
-  
+
   test("a missing full schema is reported safely", async () => {
     const { client, calls } = createFakeClient({
       searchTools: [
@@ -517,7 +517,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     });
     const registry = new DiscoveryRegistry("user_one");
     await searchAppTools(client, "user_one", "send an email", env(), registry);
-  
+
     const result = await getAppToolSchemas(
       client,
       "user_one",
@@ -531,7 +531,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     assert.equal(calls.retrieveTool.length, 1);
     assert.equal(JSON.stringify(result).includes("404"), false);
   });
-  
+
   test("a catalogue toolkit mismatch is refused", async () => {
     const { client } = createFakeClient({
       searchTools: [
@@ -545,7 +545,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     });
     const registry = new DiscoveryRegistry("user_one");
     await searchAppTools(client, "user_one", "send an email", env(), registry);
-  
+
     const result = await getAppToolSchemas(
       client,
       "user_one",
@@ -556,7 +556,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     assert.equal(result.schemas[0]?.schemaAvailable, false);
     assert.deepEqual(result.failedSlugs, ["GMAIL_SEND_EMAIL"]);
   });
-  
+
   test("a catalogue read failure is safe and typed", async () => {
     const { client } = createFakeClient({
       searchTools: [{ ...GMAIL_TOOL, schemaRefOnly: true }],
@@ -567,7 +567,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     });
     const registry = new DiscoveryRegistry("user_one");
     await searchAppTools(client, "user_one", "send an email", env(), registry);
-  
+
     const result = await getAppToolSchemas(
       client,
       "user_one",
@@ -579,12 +579,12 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     assert.equal(JSON.stringify(result).includes("upstream"), false);
     assert.equal(JSON.stringify(result).includes("ak_live_secret"), false);
   });
-  
+
   test("a toolkit removed by the owner is no longer readable", async () => {
     const { client } = createFakeClient({ searchTools: APP_TOOLS });
     const registry = new DiscoveryRegistry("user_one");
     await searchAppTools(client, "user_one", "send an email", env(), registry);
-  
+
     const result = await getAppToolSchemas(
       client,
       "user_one",
@@ -595,7 +595,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     assert.deepEqual(result.schemas, []);
     assert.deepEqual(result.unknownSlugs, ["GMAIL_SEND_EMAIL"]);
   });
-  
+
   test("unknown tool names are reported, not invented", async () => {
     const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
     const registry = new DiscoveryRegistry("user_one");
@@ -611,9 +611,9 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     // A name is never fetched from the catalogue on its own.
     assert.equal(calls.retrieveTool.length, 0);
   });
-  
+
   // ── Registry recovery ────────────────────────────────────────────────
-  
+
   test("a tool is recovered by search after the registry is lost", async () => {
     const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
     // The old registry is gone, as after hibernation or recreation.
@@ -624,7 +624,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       env(),
       new DiscoveryRegistry("user_one")
     );
-  
+
     const fresh = new DiscoveryRegistry("user_one");
     const result = await getAppToolSchemas(
       client,
@@ -639,7 +639,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     assert.ok(calls.search.length >= 2, "a recovery search happened");
     assert.equal(calls.create.at(-1)?.userId, "zorqen_user_one");
   });
-  
+
   test("recovery is capped and stays inside the allowlist", async () => {
     const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
     const registry = new DiscoveryRegistry("user_one");
@@ -661,9 +661,9 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     );
     assert.equal(calls.retrieveTool.length, 0);
   });
-  
+
   // ── Input limits ──────────────────────────────────────────────────────
-  
+
   test("invalid tool identifiers are refused", () => {
     const bad: unknown[] = [
       [],
@@ -685,13 +685,13 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       );
     }
   });
-  
+
   test("duplicate tool names are read once", () => {
     assert.deepEqual(sanitizeToolSlugs(["A_TOOL", "A_TOOL"]), ["A_TOOL"]);
     assert.equal(isSafeToolSlug("GMAIL_SEND_EMAIL"), true);
     assert.equal(isSafeToolSlug("not a slug"), false);
   });
-  
+
   test("oversized or empty queries are refused", () => {
     const bad: unknown[] = [
       undefined,
@@ -714,7 +714,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       MAX_QUERY_LENGTH
     );
   });
-  
+
   test("search results and schemas are capped", async () => {
     const many: FakeSearchTool[] = Array.from({ length: 15 }, (_, index) => ({
       slug: `GMAIL_TOOL_${index}`,
@@ -723,7 +723,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       inputSchema: { type: "object" }
     }));
     const { client } = createFakeClient({ searchTools: many });
-  
+
     const result = await searchAppTools(
       client,
       "user_one",
@@ -731,7 +731,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       env(),
       new DiscoveryRegistry("user_one")
     );
-  
+
     assert.equal(result.tools.length, MAX_SEARCH_TOOLS);
     assert.equal(result.truncated, true);
     assert.ok(result.guidance[0]!.length <= 500);
@@ -740,7 +740,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       true
     );
   });
-  
+
   test("the discovery registry never keeps more than its configured cap", () => {
     const registry = new DiscoveryRegistry("user_one");
     const total = MAX_REGISTRY_ENTRIES + 5;
@@ -759,7 +759,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     assert.equal(registry.get("GMAIL_CAP_0"), undefined);
     assert.ok(registry.get(`GMAIL_CAP_${total - 1}`));
   });
-  
+
   test("a search that returns exactly the cap is not marked as truncated", async () => {
     const exact: FakeSearchTool[] = Array.from(
       { length: MAX_SEARCH_TOOLS },
@@ -771,7 +771,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       })
     );
     const { client } = createFakeClient({ searchTools: exact });
-  
+
     const result = await searchAppTools(
       client,
       "user_one",
@@ -779,11 +779,11 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       env(),
       new DiscoveryRegistry("user_one")
     );
-  
+
     assert.equal(result.tools.length, MAX_SEARCH_TOOLS);
     assert.equal(result.truncated, false);
   });
-  
+
   test("an oversized schema or description is cut safely", async () => {
     const large: FakeSearchTool = {
       slug: "GMAIL_HUGE_SCHEMA",
@@ -808,7 +808,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       env(),
       registry
     );
-  
+
     assert.equal(result.tools[0]?.schemaAvailable, false);
     assert.equal(result.tools[0]?.description.length <= 301, true);
     const schemas = await getAppToolSchemas(
@@ -821,9 +821,9 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     assert.equal(schemas.schemas[0]?.inputSchema, undefined);
     assert.deepEqual(schemas.failedSlugs, ["GMAIL_HUGE_SCHEMA"]);
   });
-  
+
   // ── Provider errors ───────────────────────────────────────────────────
-  
+
   test("a provider search failure is safe and typed", async () => {
     const { client, calls } = createFakeClient({
       searchTools: APP_TOOLS,
@@ -846,7 +846,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       assert.equal(calls.search.length, 1);
     }
   });
-  
+
   test("a missing allowlist never reaches the provider", async () => {
     const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
     assert.equal(
@@ -864,9 +864,9 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     assert.equal(calls.create.length, 0);
     assert.equal(calls.search.length, 0);
   });
-  
+
   // ── No execution, no meta-tools ───────────────────────────────────────
-  
+
   test("discovery exposes exactly two read-only tools", () => {
     const { client } = createFakeClient({ searchTools: APP_TOOLS });
     const tools = createDiscoveryTools({
@@ -875,7 +875,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       registry: new DiscoveryRegistry("user_one"),
       createClient: () => client
     });
-  
+
     assert.deepEqual(Object.keys(tools).sort(), [
       "getAppToolSchemas",
       "searchAppTools"
@@ -899,7 +899,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       assert.equal(text.includes(forbidden), false, forbidden);
     }
   });
-  
+
   test("meta and execution tool names in provider data are dropped", async () => {
     const { client } = createFakeClient({
       searchTools: [
@@ -916,13 +916,13 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       env(),
       new DiscoveryRegistry("user_one")
     );
-  
+
     assert.deepEqual(
       result.tools.map((tool) => tool.slug),
       ["GMAIL_SEND_EMAIL"]
     );
   });
-  
+
   test("search never runs an app action", async () => {
     const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
     await searchAppTools(
@@ -932,7 +932,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       env(),
       new DiscoveryRegistry("user_one")
     );
-  
+
     assert.equal(calls.search.length, 1);
     assert.equal(calls.authorize.length, 0);
     assert.equal(calls.list.length, 0);
@@ -940,9 +940,9 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     assert.equal(calls.completed.length, 0);
     assert.equal(calls.getMany.length, 0);
   });
-  
+
   // ── Tool wrappers ─────────────────────────────────────────────────────
-  
+
   test("the search tool returns safe data and marks it untrusted", async () => {
     const { client } = createFakeClient({ searchTools: [GMAIL_TOOL] });
     const tools = createDiscoveryTools({
@@ -951,7 +951,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       registry: new DiscoveryRegistry("user_one"),
       createClient: () => client
     });
-  
+
     const result = await runTool(tools, "searchAppTools", {
       query: "send an email"
     });
@@ -963,7 +963,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     );
     assert.equal(JSON.stringify(result).includes("ak_test_key"), false);
   });
-  
+
   test("the schema tool reads a tool found by the search tool", async () => {
     const { client } = createFakeClient({ searchTools: APP_TOOLS });
     const tools = createDiscoveryTools({
@@ -972,7 +972,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       registry: new DiscoveryRegistry("user_one"),
       createClient: () => client
     });
-  
+
     await runTool(tools, "searchAppTools", { query: "send an email" });
     const result = await runTool(tools, "getAppToolSchemas", {
       toolSlugs: ["GMAIL_SEND_EMAIL"]
@@ -982,7 +982,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       "GMAIL_SEND_EMAIL"
     );
   });
-  
+
   test("tool wrappers return safe errors instead of throwing", async () => {
     const { client } = createFakeClient({
       searchTools: APP_TOOLS,
@@ -994,14 +994,14 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       registry: new DiscoveryRegistry("user_one"),
       createClient: () => client
     });
-  
+
     const failed = await runTool(tools, "searchAppTools", { query: "email" });
     assert.equal(failed.error, "discovery_failed");
     assert.equal(JSON.stringify(failed).includes("secret provider"), false);
-  
+
     const invalid = await runTool(tools, "searchAppTools", { query: "  " });
     assert.equal(invalid.error, "invalid_query");
-  
+
     const unconfigured = createDiscoveryTools({
       env: {
         ...fullEnv(),
@@ -1014,13 +1014,13 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       query: "email"
     });
     assert.equal(missing.error, "not_configured");
-  
+
     const badTool = await runTool(tools, "getAppToolSchemas", {
       toolSlugs: ["not a tool"]
     });
     assert.equal(badTool.error, "invalid_tool");
   });
-  
+
   test("a tool call can never pick another user", async () => {
     const { client, calls } = createFakeClient({ searchTools: APP_TOOLS });
     const tools = createDiscoveryTools({
@@ -1029,21 +1029,21 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       registry: new DiscoveryRegistry("user_one"),
       createClient: () => client
     });
-  
+
     // Extra model arguments are ignored; identity comes from the closure.
     await runTool(tools, "searchAppTools", {
       query: "send an email",
       userId: "user_two",
       clerkUserId: "user_two"
     });
-  
+
     assert.equal(calls.create[0]?.userId, "zorqen_user_one");
     assert.equal(
       calls.create.some((call) => call.userId === "zorqen_user_two"),
       false
     );
   });
-  
+
   test("discovery is only configured with a key and a valid allowlist", () => {
     assert.equal(isDiscoveryConfigured(fullEnv()), true);
     assert.equal(
@@ -1061,10 +1061,10 @@ test("a schema reference is filled from the read-only catalogue", async () => {
       false
     );
   });
-  
-  test(
-    "normalises Composio SDK display metadata and snake-case schema responses",
-    async () => {
+
+test(
+  "normalises Composio SDK display metadata and snake-case schema responses",
+  async () => {
     const full = {
       type: "object",
       properties: { to: { type: "string" }, body: { type: "string" } },
@@ -1077,7 +1077,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     });
     const registry = new DiscoveryRegistry("user_one");
     await searchAppTools(client, "user_one", "send an email", env(), registry);
-  
+
     const tools = (
       client as unknown as {
         tools: {
@@ -1099,7 +1099,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
         }
       ]
     });
-  
+
     const result = await getAppToolSchemas(
       client,
       "user_one",
