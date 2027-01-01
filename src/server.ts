@@ -536,8 +536,7 @@ export class ChatAgent extends AIChatAgent<
       env: this.env,
       clerkUserId: user.userId,
       registry: user.registry,
-      sessionStore: this.#composioSessionStore(),
-      continuationStore: this.#composioContinuationStore()
+      sessionStore: this.#composioSessionStore()
     });
   }
 
@@ -558,7 +557,8 @@ export class ChatAgent extends AIChatAgent<
       clerkUserId: user.userId,
       registry: user.registry,
       limiter: this.#executionLimiter,
-      sessionStore: this.#composioSessionStore()
+      sessionStore: this.#composioSessionStore(),
+      continuationStore: this.#composioContinuationStore()
     });
   }
 
