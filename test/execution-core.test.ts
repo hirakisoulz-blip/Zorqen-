@@ -23,7 +23,7 @@ test("validates standard composition keywords and preserves values unchanged", (
       query: {
         allOf: [
           { type: "string", minLength: 3 },
-          { anyOf: [{ pattern: "@" }, { pattern: "github" }] }
+          { anyOf: [{ type: "string", pattern: "@" }, { type: "string", pattern: "github" }] }
         ]
       },
       limit: { type: "integer", minimum: 1, maximum: 10 }
