@@ -47,7 +47,10 @@ export interface SessionAdapterContinuation {
 }
 
 export interface SessionAdapterContinuationStore {
+  get(key: string): Promise<SessionAdapterContinuation | undefined>;
   put(key: string, value: SessionAdapterContinuation): Promise<void>;
+  delete(key: string): Promise<void>;
+  withLock?<T>(key: string, operation: () => Promise<T>): Promise<T>;
 }
 
 function plainRecord(value: unknown): value is Record<string, unknown> {
@@ -75,6 +78,33 @@ function safeInputRequests(value: unknown): Record<string, unknown> | null {
   }
   const encoded = JSON.stringify(output);
   return encoded && encoded.length <= 12000 ? output : null;
+}
+
+function validateInputResponses(
+  requests: Record<string, unknown>,
+  value: unknown
+): Record<string, unknown> | null {
+  if (!plainRecord(value)) return null;
+  const expected = Object.keys(requests).sort();
+  const received = Object.keys(value).sort();
+  if (
+    expected.length === 0 ||
+    expected.length !== received.length ||
+    expected.some((key, index) => key !== received[index])
+  ) {
+    return null;
+  }
+  for (const answer of Object.values(value)) {
+    if (!plainRecord(answer)) return null;
+    if (!["accept", "decline", "cancel"].includes(String(answer.action))) {
+      return null;
+    }
+    if (answer.action === "accept" && !plainRecord(answer.content)) {
+      return null;
+    }
+  }
+  const encoded = JSON.stringify(value);
+  return encoded && encoded.length <= 8000 ? value : null;
 }
 
 export interface SessionAdapterDeps {
@@ -453,3 +483,191 @@ export async function executeDiscoveredAction(
     );
   }
 }
+
+/**
+ * Resume a single-use input request in the same Composio router session.
+ * The continuation is locked and consumed before the provider call, so a
+ * retry cannot accidentally execute the same side effect twice.
+ */
+export async function resumeDiscoveredAction(
+  deps: SessionAdapterDeps,
+  continuationId: unknown,
+  rawInputResponses: unknown
+): Promise<SessionAdapterResult> {
+  deps.registry.claim(deps.clerkUserId);
+  composioUserId(deps.clerkUserId);
+  const store = deps.continuationStore;
+  if (
+    typeof continuationId !== "string" ||
+    !/^[0-9a-f-]{36}$/i.test(continuationId) ||
+    !store?.withLock
+  ) {
+    return fail(
+      "invalid_continuation",
+      "That request can no longer be continued. Start the action again if it is still needed."
+    );
+  }
+
+  const key = continuationKey(deps.clerkUserId, continuationId);
+  return store.withLock(key, async () => {
+    const record = await store.get(key);
+    if (
+      !record ||
+      record.ownerUserId !== deps.clerkUserId ||
+      record.expiresAt <= Date.now()
+    ) {
+      if (record) await store.delete(key);
+      return fail(
+        "invalid_continuation",
+        "That request can no longer be continued. Start the action again if it is still needed."
+      );
+    }
+
+    const tool = deps.registry.get(record.toolSlug);
+    const workflowSessionId = deps.registry.getWorkflowSessionIdForTool(
+      record.toolSlug
+    );
+    const allowlist = allowlistFromEnv(deps.env);
+    if (
+      !tool ||
+      tool.toolkit !== record.toolkit ||
+      !allowlist.includes(record.toolkit) ||
+      !discoveredToolMatchesToolkit(tool) ||
+      executionPermissionFor(tool) !== "read" ||
+      workflowSessionId !== record.workflowSessionId
+    ) {
+      return fail(
+        "invalid_continuation",
+        "The original app action is no longer available. Search for it again."
+      );
+    }
+
+    const inputResponses = validateInputResponses(
+      record.inputRequests,
+      rawInputResponses
+    );
+    if (!inputResponses) {
+      return fail(
+        "invalid_continuation",
+        "The answers do not match the app's request. Nothing was run."
+      );
+    }
+
+    if (!deps.sessionStore && !deps.createSession) {
+      return fail(
+        "session_failed",
+        "The original app session could not be restored. Search for the action again."
+      );
+    }
+
+    // Consume before any provider execution. A failure after this point is
+    // never retried automatically; the user must check the app or start over.
+    await store.delete(key);
+
+    let session: ComposioSession;
+    try {
+      const createSession = deps.createSession ?? createUserSession;
+      const created = await createSession(
+        deps.client,
+        deps.clerkUserId,
+        deps.env,
+        {},
+        deps.sessionStore
+      );
+      if (
+        created.userId !== deps.clerkUserId ||
+        created.session.sessionId !== record.sessionId
+      ) {
+        return fail(
+          "invalid_identity",
+          "The original app session could not be confirmed. Nothing was run."
+        );
+      }
+      session = created.session;
+    } catch (error) {
+      if (error instanceof ComposioSetupError) throw error;
+      return fail(
+        "session_failed",
+        "The original app session could not be restored. Start the action again."
+      );
+    }
+
+    try {
+      const page = await session.toolkits({ toolkits: [record.toolkit] });
+      const connected = page.items.some(
+        (item) =>
+          item.slug === record.toolkit && item.connection?.isActive === true
+      );
+      if (!connected) {
+        return fail(
+          "not_connected",
+          "This app is no longer connected to your account. Connect it in the Apps tab."
+        );
+      }
+    } catch (error) {
+      if (error instanceof ComposioSetupError) throw error;
+      return fail(
+        "execution_failed",
+        "Could not check the app connection. Nothing was run."
+      );
+    }
+
+    try {
+      const result = await session.executeMeta(
+        "COMPOSIO_MULTI_EXECUTE_TOOL",
+        multiExecuteArguments(
+          record.toolSlug,
+          record.arguments,
+          record.workflowSessionId
+        ),
+        { inputResponses, requestState: record.requestState }
+      );
+
+      if (result?.resultType === "failed" || result?.resultType === "blocked") {
+        return fail(
+          "execution_failed",
+          "The app did not confirm that the action completed. Check the app before trying again."
+        );
+      }
+      if (result?.resultType !== "completed") {
+        return fail(
+          "execution_failed",
+          "The app did not confirm that the action completed. Check the app before trying again."
+        );
+      }
+      return {
+        status: "completed",
+        toolSlug: record.toolSlug,
+        toolkit: record.toolkit,
+        data: projectActionResult(
+          record.toolkit,
+          record.toolSlug,
+          extractActionResult(result.data, record.toolSlug)
+        )
+      };
+    } catch (error) {
+      const pending = inputRequiredState(error);
+      if (pending) {
+        const continuation = await saveInputRequired(
+          deps,
+          session,
+          record.workflowSessionId,
+          tool,
+          record.arguments,
+          error
+        );
+        if (continuation) return continuation;
+        return fail(
+          "input_required",
+          "The app needs more information before it can continue. Nothing was executed."
+        );
+      }
+      if (error instanceof ComposioSetupError) throw error;
+      return fail(
+        "execution_failed",
+        "The app did not return a confirmed result. Check the app before trying again."
+      );
+    }
+  });
+}
+
