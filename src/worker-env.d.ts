@@ -18,6 +18,12 @@ interface Env {
    * When it is unset or different, connecting stays closed.
    */
   COMPOSIO_OAUTH_VERIFIER_URL?: string;
+  /** viaSocket workspace ID. Server-side only. */
+  VIASOCKET_ORG_ID?: string;
+  /** viaSocket project ID. Server-side only. */
+  VIASOCKET_PROJECT_ID?: string;
+  /** viaSocket HS256 signing secret. Server-side only; never expose to Vite. */
+  VIASOCKET_EMBED_SECRET?: string;
   /**
    * Secret used to sign and verify AI SDK tool approvals (HMAC-SHA256).
    * Server-side only. It must contain at least 32 non-whitespace characters;
