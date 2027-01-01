@@ -8,9 +8,10 @@ import { z } from "zod";
 import {
   type ComposioClient,
   type ComposioSessionStore,
-  describeComposioError,
   allowlistFromEnv,
-  createComposioClient
+  createComposioClient,
+  describeComposioError,
+  listAppAccountChoices
 } from "./composio";
 import {
   DiscoveryRegistry,
@@ -35,9 +36,10 @@ export interface DiscoveryToolDeps {
 /** Appended to the chat system prompt only when discovery is enabled. */
 export const DISCOVERY_SYSTEM_PROMPT = `## Connected app discovery
 
-You can look up what the user's connected apps can do, with two read-only tools:
+You can look up what the user's connected apps can do, with three read-only tools:
 - searchAppTools: find app tools with a plain-language request.
 - getAppToolSchemas: read the input schema of tool names that searchAppTools returned.
+- listAppAccounts: list the user's connected accounts for an app as safe choices. Use it when a user has several accounts for the same app and ask which one they mean.
 
 Rules:
 - Search before you say an app or an action is unavailable or unsupported.
@@ -69,6 +71,48 @@ export function createDiscoveryTools(deps: DiscoveryToolDeps) {
   const createClient = deps.createClient ?? createComposioClient;
 
   return {
+    listAppAccounts: tool({
+      description:
+        "List the signed-in user's active connected accounts for one app, or for all enabled apps. Read-only. Use the returned accountRef when the user chooses an account. Never invent an account ID.",
+      inputSchema: z.object({
+        toolkit: z
+          .string()
+          .optional()
+          .describe(
+            "Optional app slug to filter, for example gmail. Omit to list all enabled apps."
+          )
+      }),
+      execute: async ({ toolkit }) => {
+        try {
+          const allowlist = allowlistFromEnv(deps.env);
+          let requested: string[] | undefined;
+          if (toolkit !== undefined) {
+            const slug = toolkit.trim().toLowerCase();
+            if (!allowlist.includes(slug)) {
+              return {
+                error: "unsupported_toolkit",
+                message: "This app is not available in Zorqen."
+              };
+            }
+            requested = [slug];
+          }
+          const groups = await listAppAccountChoices(
+            createClient(deps.env),
+            deps.clerkUserId,
+            deps.env,
+            requested
+          );
+          return {
+            untrustedData: true,
+            note: "Account choices come from your connected apps. Use only the returned accountRef values.",
+            groups
+          };
+        } catch (error) {
+          const { code, message } = describeComposioError(error);
+          return { error: code, message };
+        }
+      }
+    }),
     searchAppTools: tool({
       description:
         "Search the user's connected apps for tools that can do a task. Read-only: it finds capabilities and does not run them. Call this before saying a capability is unavailable.",

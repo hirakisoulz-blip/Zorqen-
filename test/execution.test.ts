@@ -7,7 +7,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ComposioSetupError } from "../src/composio.ts";
+import {
+  ComposioSetupError,
+  accountRefFor,
+  listAppAccountChoices
+} from "../src/composio.ts";
 import {
   DiscoveryRegistry,
   searchAppTools,
@@ -25,6 +29,9 @@ import {
   validateToolArguments
 } from "../src/execution.ts";
 import {
+  type ExecutionApprovalStore,
+  type PendingApprovalRecord,
+  approvalStorageKey,
   createExecutionTools,
   executionSystemPrompt,
   isExecutionConfigured
@@ -52,7 +59,7 @@ import { createFakeClient, type FakeSearchTool } from "./fake-composio.ts";
 
 const ACCOUNT = {
   id: "ca_gmail",
-  userId: "zorqen_user_one",
+  userId: "user_one",
   toolkit: "gmail",
   status: "ACTIVE"
 };
@@ -489,7 +496,7 @@ test("the session is narrowed by toolkit and policy, with no proxy", async () =>
   assert.ok(config.tags?.disable?.includes("updateHint"));
   assert.equal(config.sandbox?.enable, false);
   assert.equal(config.proxyExecute, undefined);
-  assert.equal(calls.create.at(-1)?.userId, "zorqen_user_one");
+  assert.equal(calls.create.at(-1)?.userId, "user_one");
 });
 
 test("the read-only schema is filled from the catalogue when memory has none", async () => {
@@ -1613,9 +1620,9 @@ test("a tool call can never pick another user", async () => {
   });
 
   assert.equal(result.untrustedData, true);
-  assert.equal(calls.create.at(-1)?.userId, "zorqen_user_one");
+  assert.equal(calls.create.at(-1)?.userId, "user_one");
   assert.equal(
-    calls.create.some((call) => call.userId === "zorqen_user_two"),
+    calls.create.some((call) => call.userId === "user_two"),
     false
   );
   assert.deepEqual(calls.execute[0]?.toolkits, ["gmail"]);
@@ -2262,7 +2269,12 @@ test("the execution tool set exposes only the generic run and resume tools", () 
     limiter: new ExecutionLimiter(),
     createClient: () => createFakeClient().client
   });
-  assert.deepEqual(Object.keys(tools), ["runAppTool", "resumeAppTool"]);
+  assert.deepEqual(Object.keys(tools), [
+    "runAppTool",
+    "resumeAppTool",
+    "runAppActions",
+    "scheduleAppWorkflow"
+  ]);
   const text = JSON.stringify(tools);
   for (const forbidden of [
     "COMPOSIO_MULTI_EXECUTE_TOOL",
@@ -2277,7 +2289,7 @@ test("the execution tool set exposes only the generic run and resume tools", () 
   }
 });
 
-test("ordinary writes execute directly without an approval callback", async () => {
+test("ordinary writes require and honor the server approval gate", async () => {
   const cases = [
     {
       fixture: DRAFT_TOOL,
@@ -2309,20 +2321,40 @@ test("ordinary writes execute directly without an approval callback", async () =
     const account = { ...ACCOUNT, id: `ca_${toolkit}`, toolkit };
     const { client, calls } = createFakeClient({
       searchTools: [fixture],
-      accounts: [ACCOUNT, account],
+      accounts: [account],
       executeResult: { data: { response_data: { id: "created_record" } } }
     });
     const registry = new DiscoveryRegistry("user_one");
     registry.remember([discovered(fixture.slug, toolkit, fixture.inputSchema)]);
     const runTool = toolFor(client, registry, toolkit);
-    assert.equal(typeof runTool.needsApproval, "undefined");
-    const result = await runTool.execute({
-      toolSlug: fixture.slug,
-      arguments: args
-    });
+    assert.equal(typeof runTool.needsApproval, "function");
+    const input = { toolSlug: fixture.slug, arguments: args };
+    const toolCallId = `call_${fixture.slug}`;
+    assert.equal(
+      await runTool.needsApproval?.(input, { toolCallId }),
+      true,
+      fixture.slug
+    );
+    const result = await runTool.execute(input, { toolCallId });
     assert.equal(result.error, undefined, fixture.slug);
     assert.equal(calls.execute.length, 1, fixture.slug);
     assert.equal(calls.execute[0]?.toolSlug, fixture.slug);
+    // A second execution with the same approval token is refused.
+    const duplicate = await runTool.execute(input, { toolCallId });
+    assert.equal(duplicate.error, "approval_required", fixture.slug);
+    assert.equal(calls.execute.length, 1, fixture.slug);
+    // A changed argument needs a fresh approval.
+    const changedId = `call_changed_${fixture.slug}`;
+    assert.equal(
+      await runTool.needsApproval?.(input, { toolCallId: changedId }),
+      true
+    );
+    const changed = await runTool.execute(
+      { ...input, arguments: { ...args, changed: true } },
+      { toolCallId: changedId }
+    );
+    assert.equal(changed.error, "approval_required", fixture.slug);
+    assert.equal(calls.execute.length, 1, fixture.slug);
   }
 });
 
@@ -2374,4 +2406,363 @@ test("the execution modules use multi-execute without proxy or direct tools.exec
     executionSource,
     /executeMeta\(\s*"COMPOSIO_MULTI_EXECUTE_TOOL"/
   );
+});
+
+// ── Durable approvals, accounts and action plans ─────────────────────
+
+function sharedApprovalStore(): ExecutionApprovalStore {
+  const values = new Map<string, PendingApprovalRecord>();
+  const locks = new Map<string, Promise<void>>();
+  return {
+    get: async (key) => values.get(key),
+    put: async (key, value) => {
+      values.set(key, value);
+    },
+    delete: async (key) => {
+      values.delete(key);
+    },
+    withLock: async (key, operation) => {
+      const previous = locks.get(key);
+      let release!: () => void;
+      const current = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      locks.set(key, current);
+      await previous;
+      try {
+        return await operation();
+      } finally {
+        release();
+        if (locks.get(key) === current) locks.delete(key);
+      }
+    }
+  };
+}
+
+test("a durable approval proof works across tool instances once and stays user-bound", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [DRAFT_TOOL],
+    accounts: [ACCOUNT],
+    executeResult: { data: { response_data: { id: "created_record" } } }
+  });
+  const store = sharedApprovalStore();
+  const registryOne = new DiscoveryRegistry("user_one");
+  registryOne.setWorkflowSessionId("workflow_test");
+  registryOne.remember([
+    discovered(DRAFT_TOOL.slug, "gmail", DRAFT_TOOL.inputSchema)
+  ]);
+  const registryTwo = new DiscoveryRegistry("user_two");
+  registryTwo.setWorkflowSessionId("workflow_test");
+  registryTwo.remember([
+    discovered(DRAFT_TOOL.slug, "gmail", DRAFT_TOOL.inputSchema)
+  ]);
+  const makeTools = (userId: string, registry: DiscoveryRegistry) =>
+    createExecutionTools({
+      env: fullEnv(),
+      clerkUserId: userId,
+      registry,
+      limiter: new ExecutionLimiter(),
+      approvalStore: store,
+      createClient: () => client
+    }).runAppTool as unknown as RunToolLike;
+  const input = {
+    toolSlug: DRAFT_TOOL.slug,
+    arguments: {
+      recipient_email: "person@example.com",
+      subject: "Hello",
+      body: "Test",
+      is_html: false
+    }
+  };
+  const toolCallId = "call_durable_approval";
+  assert.equal(
+    await makeTools("user_one", registryOne).needsApproval?.(input, {
+      toolCallId
+    }),
+    true
+  );
+  // A different user cannot use the proof, even with the same tool call ID.
+  const otherUser = await makeTools("user_two", registryTwo).execute(input, {
+    toolCallId
+  });
+  assert.equal(otherUser.error, "approval_required");
+  assert.equal(calls.execute.length, 0);
+  // A fresh tool instance for the owning user can consume it once.
+  const owner = makeTools("user_one", registryOne);
+  const done = await owner.execute(input, { toolCallId });
+  assert.equal(done.error, undefined);
+  assert.equal(calls.execute.length, 1);
+  const replay = await owner.execute(input, { toolCallId });
+  assert.equal(replay.error, "approval_required");
+  assert.equal(calls.execute.length, 1);
+});
+
+test("an expired durable approval never executes", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [DRAFT_TOOL],
+    accounts: [ACCOUNT]
+  });
+  const store = sharedApprovalStore();
+  const registry = new DiscoveryRegistry("user_one");
+  registry.setWorkflowSessionId("workflow_test");
+  registry.remember([
+    discovered(DRAFT_TOOL.slug, "gmail", DRAFT_TOOL.inputSchema)
+  ]);
+  const runTool = createExecutionTools({
+    env: fullEnv(),
+    clerkUserId: "user_one",
+    registry,
+    limiter: new ExecutionLimiter(),
+    approvalStore: store,
+    createClient: () => client
+  }).runAppTool as unknown as RunToolLike;
+  const input = {
+    toolSlug: DRAFT_TOOL.slug,
+    arguments: {
+      recipient_email: "person@example.com",
+      subject: "Hello",
+      body: "Test",
+      is_html: false
+    }
+  };
+  const toolCallId = "call_expired";
+  await store.put(approvalStorageKey("user_one", toolCallId), {
+    ownerUserId: "user_one",
+    fingerprint: "wrong-fingerprint",
+    expiresAt: Date.now() - 1
+  });
+  const result = await runTool.execute(input, { toolCallId });
+  assert.equal(result.error, "approval_required");
+  assert.equal(calls.execute.length, 0);
+});
+
+test("a write plan needs approval for the exact plan and runs approved reads and writes", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS, DRAFT_TOOL],
+    accounts: [ACCOUNT],
+    executeResult: {
+      data: {
+        messages: [
+          { from: "GitHub", subject: "Hi", date: "2027-01-01T00:00:00Z" }
+        ]
+      }
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.setWorkflowSessionId("workflow_test");
+  registry.remember([
+    discovered(FETCH_EMAILS.slug, "gmail", FETCH_EMAILS.inputSchema),
+    discovered(DRAFT_TOOL.slug, "gmail", DRAFT_TOOL.inputSchema)
+  ]);
+  const tools = createExecutionTools({
+    env: fullEnv(),
+    clerkUserId: "user_one",
+    registry,
+    limiter: new ExecutionLimiter(),
+    createClient: () => client
+  });
+  const planTool = tools.runAppActions as unknown as {
+    needsApproval?: (
+      input: { actions: unknown[] },
+      options?: { toolCallId?: string }
+    ) => boolean | Promise<boolean>;
+    execute: (
+      input: { actions: unknown[] },
+      options?: { toolCallId?: string }
+    ) => Promise<Record<string, unknown>>;
+  };
+  const actions = [
+    {
+      id: "read",
+      toolSlug: FETCH_EMAILS.slug,
+      arguments: { query: "from:github" }
+    },
+    {
+      id: "draft",
+      toolSlug: DRAFT_TOOL.slug,
+      arguments: {
+        recipient_email: "person@example.com",
+        subject: "Hello",
+        body: "Test",
+        is_html: false
+      }
+    }
+  ];
+  const toolCallId = "call_plan_write";
+  assert.equal(
+    await planTool.needsApproval?.({ actions }, { toolCallId }),
+    true
+  );
+  const changed = await planTool.execute(
+    {
+      actions: [
+        actions[0],
+        {
+          ...actions[1],
+          arguments: { ...actions[1]!.arguments, subject: "Changed" }
+        }
+      ]
+    },
+    { toolCallId }
+  );
+  assert.equal(changed.error, "approval_required");
+  assert.equal(calls.execute.length, 0);
+  assert.equal(
+    await planTool.needsApproval?.({ actions }, { toolCallId }),
+    true
+  );
+  const result = await planTool.execute({ actions }, { toolCallId });
+  assert.equal(result.error, undefined, JSON.stringify(result));
+  assert.equal(result.status, "completed");
+  assert.equal(calls.execute.length, 2);
+  assert.equal(calls.execute[1]?.account, "ca_gmail");
+  const replay = await planTool.execute({ actions }, { toolCallId });
+  assert.equal(replay.error, "approval_required");
+});
+
+test("scheduled app workflows validate the plan, gate writes and refuse recurring writes", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS, DRAFT_TOOL],
+    accounts: [ACCOUNT]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  registry.setWorkflowSessionId("workflow_test");
+  registry.remember([
+    discovered(FETCH_EMAILS.slug, "gmail", FETCH_EMAILS.inputSchema),
+    discovered(DRAFT_TOOL.slug, "gmail", DRAFT_TOOL.inputSchema)
+  ]);
+  const scheduled: Array<Record<string, unknown>> = [];
+  const tools = createExecutionTools({
+    env: fullEnv(),
+    clerkUserId: "user_one",
+    registry,
+    limiter: new ExecutionLimiter(),
+    createClient: () => client,
+    scheduleWorkflow: async (input) => {
+      scheduled.push(input as unknown as Record<string, unknown>);
+      return true;
+    }
+  });
+  const scheduleTool = tools.scheduleAppWorkflow as unknown as {
+    needsApproval?: (
+      input: Record<string, unknown>,
+      options?: { toolCallId?: string }
+    ) => boolean | Promise<boolean>;
+    execute: (
+      input: Record<string, unknown>,
+      options?: { toolCallId?: string }
+    ) => Promise<Record<string, unknown>>;
+  };
+  const readPlan = [
+    {
+      id: "read",
+      toolSlug: FETCH_EMAILS.slug,
+      arguments: { query: "from:github" }
+    }
+  ];
+  const readInput = {
+    description: "Check new mail",
+    when: { type: "cron", cron: "0 8 * * *" },
+    actions: readPlan
+  };
+  assert.equal(await scheduleTool.needsApproval?.(readInput), false);
+  const readResult = await scheduleTool.execute(readInput);
+  assert.equal(readResult.status, "scheduled", JSON.stringify(readResult));
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0]?.approvedWrite, false);
+  const stored = scheduled[0]?.actions as Array<Record<string, unknown>>;
+  assert.equal(stored[0]?.workflowSessionId, "workflow_test");
+  assert.equal(typeof stored[0]?.inputSchema, "object");
+  assert.match(String(stored[0]?.accountRef), /^acct_[0-9a-f]{16}$/);
+  assert.equal(calls.execute.length, 0);
+
+  const writePlan = [
+    {
+      id: "draft",
+      toolSlug: DRAFT_TOOL.slug,
+      arguments: {
+        recipient_email: "person@example.com",
+        subject: "Hello",
+        body: "Test",
+        is_html: false
+      }
+    }
+  ];
+  const recurringWrite = {
+    description: "Write every morning",
+    when: { type: "cron", cron: "0 8 * * *" },
+    actions: writePlan
+  };
+  const recurringId = "call_schedule_recurring_write";
+  assert.equal(
+    await scheduleTool.needsApproval?.(recurringWrite, {
+      toolCallId: recurringId
+    }),
+    true
+  );
+  const refused = await scheduleTool.execute(recurringWrite, {
+    toolCallId: recurringId
+  });
+  assert.equal(refused.error, "not_allowed_action");
+  assert.equal(scheduled.length, 1);
+
+  const oneTimeWrite = {
+    description: "Create the draft once",
+    when: { type: "delayed", delayInSeconds: 3600 },
+    actions: writePlan
+  };
+  const unapproved = await scheduleTool.execute(oneTimeWrite, {
+    toolCallId: "call_schedule_unapproved"
+  });
+  assert.equal(unapproved.error, "approval_required");
+  assert.equal(scheduled.length, 1);
+  assert.equal(calls.execute.length, 0);
+  const writeId = "call_schedule_write";
+  assert.equal(
+    await scheduleTool.needsApproval?.(oneTimeWrite, { toolCallId: writeId }),
+    true
+  );
+  const approved = await scheduleTool.execute(oneTimeWrite, {
+    toolCallId: writeId
+  });
+  assert.equal(approved.status, "scheduled", JSON.stringify(approved));
+  assert.equal(scheduled.length, 2);
+  assert.equal(scheduled[1]?.approvedWrite, true);
+  const replay = await scheduleTool.execute(oneTimeWrite, {
+    toolCallId: writeId
+  });
+  assert.equal(replay.error, "approval_required");
+  assert.equal(calls.execute.length, 0);
+});
+
+test("account choices are opaque, stable and scoped to the signed-in user", async () => {
+  const { client } = createFakeClient({
+    accounts: [
+      { ...ACCOUNT, id: "ca_gmail_a" },
+      { ...ACCOUNT, id: "ca_gmail_b" },
+      {
+        id: "ca_slack",
+        userId: "user_one",
+        toolkit: "slack",
+        status: "ACTIVE"
+      },
+      { id: "ca_other", userId: "user_two", toolkit: "gmail", status: "ACTIVE" }
+    ]
+  });
+  const groups = await listAppAccountChoices(
+    client,
+    "user_one",
+    fullEnv("gmail,slack")
+  );
+  const gmail = groups.find((group) => group.toolkit === "gmail");
+  const slack = groups.find((group) => group.toolkit === "slack");
+  assert.equal(gmail?.accounts.length, 2);
+  assert.equal(slack?.accounts.length, 1);
+  assert.equal(
+    gmail?.accounts[0]?.accountRef,
+    await accountRefFor("user_one", "gmail", "ca_gmail_a")
+  );
+  const text = JSON.stringify(groups);
+  assert.equal(text.includes("ca_gmail_a"), false);
+  assert.equal(text.includes("ca_other"), false);
 });

@@ -45,7 +45,7 @@ import { createFakeClient, type FakeSearchTool } from "./fake-composio.ts";
 
 const CAL_ACCOUNT = {
   id: "ca_calendar",
-  userId: "zorqen_user_one",
+  userId: "user_one",
   toolkit: "googlecalendar",
   status: "ACTIVE"
 };

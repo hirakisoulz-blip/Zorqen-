@@ -117,7 +117,7 @@ test("a browser user ID is never used as identity", async () => {
     }
   );
   assert.ok(body.includes("connect.composio.dev"));
-  assert.equal(calls.create[0]?.userId, "zorqen_user_one");
+  assert.equal(calls.create[0]?.userId, "user_one");
   assert.ok(!JSON.stringify(calls).includes("user_attacker"));
 });
 
@@ -214,7 +214,7 @@ test("a browser cannot disconnect an app outside the allowlist", async () => {
     "/api/apps/github/disconnect",
     testEnv(),
     {
-      accounts: [account("ca_gh", "zorqen_user_one", "github", "ACTIVE")]
+      accounts: [account("ca_gh", "user_one", "github", "ACTIVE")]
     },
     { method: "POST" }
   );
@@ -256,7 +256,7 @@ test("the provider callback URL is the configured verifier", async () => {
 
 test("two users see their own connection state", async () => {
   const options: FakeOptions = {
-    accounts: [account("ca_a", "zorqen_user_a", "gmail", "ACTIVE")]
+    accounts: [account("ca_a", "user_a", "gmail", "ACTIVE")]
   };
 
   const first = await call("/api/apps", testEnv(), options, {
@@ -281,7 +281,7 @@ test("two users see their own connection state", async () => {
 
 test("a pending connection is never reported as connected", async () => {
   const { body } = await call("/api/apps", testEnv(), {
-    accounts: [account("ca_pending", "zorqen_user_one", "gmail", "INITIATED")]
+    accounts: [account("ca_pending", "user_one", "gmail", "INITIATED")]
   });
   const apps = (
     JSON.parse(body) as { apps: Array<{ slug: string; state: string }> }
@@ -295,7 +295,7 @@ test("a user cannot disconnect another user's account", async () => {
     "/api/apps/gmail/disconnect",
     testEnv(),
     {
-      accounts: [account("ca_victim", "zorqen_user_victim", "gmail", "ACTIVE")]
+      accounts: [account("ca_victim", "user_victim", "gmail", "ACTIVE")]
     },
     {
       method: "POST",
@@ -305,7 +305,7 @@ test("a user cannot disconnect another user's account", async () => {
 
   assert.equal(response.status, 404);
   assert.ok(body.includes("not_connected"));
-  assert.deepEqual(calls.list[0]?.userIds, ["zorqen_user_one"]);
+  assert.deepEqual(calls.list[0]?.userIds, ["user_one"]);
   assert.deepEqual(calls.deleted, []);
 });
 
@@ -314,7 +314,7 @@ test("a user can disconnect their own account", async () => {
     "/api/apps/gmail/disconnect",
     testEnv(),
     {
-      accounts: [account("ca_mine", "zorqen_user_one", "gmail", "ACTIVE")]
+      accounts: [account("ca_mine", "user_one", "gmail", "ACTIVE")]
     },
     { method: "DELETE" }
   );
@@ -328,7 +328,7 @@ test("a user can cancel their own pending connection", async () => {
     "/api/apps/gmail/disconnect",
     testEnv(),
     {
-      accounts: [account("ca_pending", "zorqen_user_one", "gmail", "INITIATED")]
+      accounts: [account("ca_pending", "user_one", "gmail", "INITIATED")]
     },
     { method: "POST" }
   );
@@ -423,14 +423,14 @@ test("a valid verifier URI connects the signed-in user", async () => {
     testEnv(),
     {
       completedToolkit: "gmail",
-      accounts: [account("ca_new", "zorqen_user_one", "gmail", "INITIALIZING")]
+      accounts: [account("ca_new", "user_one", "gmail", "INITIALIZING")]
     }
   );
 
   const params = callbackLocation(response);
   assert.equal(params.get("result"), "connected");
   assert.equal(params.get("app"), "gmail");
-  assert.deepEqual(calls.completed[0]?.userId, "zorqen_user_one");
+  assert.deepEqual(calls.completed[0]?.userId, "user_one");
 });
 
 test("the callback is refused when the verifier is not configured", async () => {
@@ -439,7 +439,7 @@ test("the callback is refused when the verifier is not configured", async () => 
     testEnv({ COMPOSIO_OAUTH_VERIFIER_URL: "" }),
     {
       completedToolkit: "gmail",
-      accounts: [account("ca_new", "zorqen_user_one", "gmail", "INITIALIZING")]
+      accounts: [account("ca_new", "user_one", "gmail", "INITIALIZING")]
     }
   );
   assert.equal(callbackLocation(response).get("result"), "error");
@@ -452,7 +452,7 @@ test("a missing verifier URI creates nothing", async () => {
     testEnv(),
     {
       completedToolkit: "gmail",
-      accounts: [account("ca_new", "zorqen_user_one", "gmail", "INITIALIZING")]
+      accounts: [account("ca_new", "user_one", "gmail", "INITIALIZING")]
     }
   );
   assert.equal(callbackLocation(response).get("result"), "error");
@@ -467,7 +467,7 @@ test("a replayed callback is refused", async () => {
     testEnv(),
     {
       completedToolkit: "gmail",
-      accounts: [account("ca_new", "zorqen_user_one", "gmail", "INITIALIZING")],
+      accounts: [account("ca_new", "user_one", "gmail", "INITIALIZING")],
       usedSessionUris: [uri]
     }
   );
@@ -493,7 +493,7 @@ test("a callback identity mismatch never reports success", async () => {
     { completedToolkit: "gmail" }
   );
   assert.equal(callbackLocation(response).get("result"), "error");
-  assert.equal(calls.completed[0]?.userId, "zorqen_user_one");
+  assert.equal(calls.completed[0]?.userId, "user_one");
 });
 
 test("a callback for an app outside the allowlist is refused", async () => {
@@ -502,7 +502,7 @@ test("a callback for an app outside the allowlist is refused", async () => {
     testEnv(),
     {
       completedToolkit: "github",
-      accounts: [account("ca_gh", "zorqen_user_one", "github", "INITIALIZING")]
+      accounts: [account("ca_gh", "user_one", "github", "INITIALIZING")]
     }
   );
   assert.equal(callbackLocation(response).get("result"), "unsupported");

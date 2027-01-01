@@ -63,6 +63,15 @@ export interface FakeOptions {
       hookId: string;
     };
   };
+  /** Per-tool results for multi-action tests. */
+  perToolResults?: Record<
+    string,
+    {
+      data?: unknown;
+      error?: string | null;
+      resultType?: "completed" | "failed" | "blocked";
+    }
+  >;
   /** One message for each method that must fail. */
   fail?: Partial<
     Record<
@@ -122,6 +131,7 @@ export function createFakeClient(options: FakeOptions = {}) {
       arguments: Record<string, unknown>;
       toolkits?: string[];
       tools?: Record<string, unknown>;
+      account?: string;
       inputResponses?: Record<string, unknown>;
       requestState?: unknown;
     }>
@@ -217,47 +227,61 @@ export function createFakeClient(options: FakeOptions = {}) {
       }
       if (slug === "COMPOSIO_MULTI_EXECUTE_TOOL") {
         const rows = Array.isArray(args.tools) ? args.tools : [];
-        if (rows.length !== 1) {
+        if (rows.length === 0) {
           return {
             resultType: "completed",
             data: { successful: false, results: [] }
           };
         }
-        const item =
-          rows[0] && typeof rows[0] === "object"
-            ? (rows[0] as Record<string, unknown>)
-            : {};
-        const toolSlug =
-          typeof item.tool_slug === "string" ? item.tool_slug : "";
-        const toolArgs =
-          item.arguments && typeof item.arguments === "object"
-            ? (item.arguments as Record<string, unknown>)
-            : {};
-        const result = await session.execute(
-          toolSlug,
-          toolArgs,
-          executeOptions
-        );
+        const outcomeRows: Array<Record<string, unknown>> = [];
+        let topResultType: "completed" | "failed" | "blocked" = "completed";
+        let topBlock: Record<string, unknown> | undefined;
+        for (const [index, raw] of rows.entries()) {
+          const item =
+            raw && typeof raw === "object"
+              ? (raw as Record<string, unknown>)
+              : {};
+          const toolSlug =
+            typeof item.tool_slug === "string" ? item.tool_slug : "";
+          const toolArgs =
+            item.arguments && typeof item.arguments === "object"
+              ? (item.arguments as Record<string, unknown>)
+              : {};
+          const account =
+            typeof item.account === "string" ? item.account : undefined;
+          const result = await session.execute(toolSlug, toolArgs, {
+            ...executeOptions,
+            ...(account ? { account } : {})
+          });
+          if (rows.length === 1) {
+            topResultType = result.resultType;
+            if (result.blockReason) topBlock = result.blockReason;
+          }
+          outcomeRows.push({
+            tool_slug: toolSlug,
+            index,
+            ...(account ? { account } : {}),
+            response: {
+              resultType: result.resultType,
+              successful: result.resultType === "completed",
+              data: result.data,
+              error: result.error
+            },
+            ...(result.error ? { error: result.error } : {})
+          });
+        }
+        const successCount = outcomeRows.filter(
+          (row) =>
+            (row.response as { resultType?: string }).resultType === "completed"
+        ).length;
         return {
-          resultType: result.resultType,
-          ...(result.blockReason ? { blockReason: result.blockReason } : {}),
+          resultType: topResultType,
+          ...(topBlock ? { blockReason: topBlock } : {}),
           data: {
-            results: [
-              {
-                tool_slug: toolSlug,
-                index: 0,
-                response: {
-                  resultType: result.resultType,
-                  successful: result.resultType === "completed",
-                  data: result.data,
-                  error: result.error
-                },
-                ...(result.error ? { error: result.error } : {})
-              }
-            ],
-            total_count: 1,
-            success_count: result.resultType === "completed" ? 1 : 0,
-            error_count: result.resultType === "completed" ? 0 : 1
+            results: outcomeRows,
+            total_count: outcomeRows.length,
+            success_count: successCount,
+            error_count: outcomeRows.length - successCount
           }
         };
       }
@@ -355,6 +379,7 @@ export function createFakeClient(options: FakeOptions = {}) {
       toolSlug: string,
       args?: Record<string, unknown>,
       executeOptions?: {
+        account?: string;
         inputResponses?: Record<string, unknown>;
         requestState?: unknown;
       }
@@ -368,6 +393,7 @@ export function createFakeClient(options: FakeOptions = {}) {
         arguments: args ?? {},
         toolkits: config.toolkits,
         tools: config.tools as Record<string, unknown> | undefined,
+        ...(executeOptions?.account ? { account: executeOptions.account } : {}),
         inputResponses: executeOptions?.inputResponses,
         requestState: executeOptions?.requestState
       });
@@ -400,24 +426,28 @@ export function createFakeClient(options: FakeOptions = {}) {
         );
       }
       const filter = toolkit ? config.tools?.[toolkit] : undefined;
-      const enabled = Array.isArray(filter) ? filter : filter?.enable;
-      if (!enabled || !enabled.includes(toolSlug)) {
-        throw new Error(
-          `[Session Restriction] Tool '${toolSlug}' is not enabled for this session.`
-        );
+      if (filter !== undefined) {
+        const enabled = Array.isArray(filter) ? filter : filter?.enable;
+        if (!enabled || !enabled.includes(toolSlug)) {
+          throw new Error(
+            `[Session Restriction] Tool '${toolSlug}' is not enabled for this session.`
+          );
+        }
       }
 
-      const resultType = options.executeResult?.resultType ?? "completed";
+      const override = options.perToolResults?.[toolSlug];
+      const selected = override
+        ? { ...options.executeResult, ...override }
+        : options.executeResult;
+      const resultType = selected?.resultType ?? "completed";
       return {
-        data: options.executeResult?.data ?? {
+        data: selected?.data ?? {
           messages: [{ id: "msg_one", subject: "Test message" }]
         },
-        error: options.executeResult?.error ?? null,
+        error: selected?.error ?? null,
         logId: "log_test",
         resultType,
-        ...(options.executeResult?.blockReason
-          ? { blockReason: options.executeResult.blockReason }
-          : {})
+        ...(selected?.blockReason ? { blockReason: selected.blockReason } : {})
       };
     },
 

@@ -18,9 +18,6 @@ import { isVerifiedClerkUserId } from "./auth";
 
 // ── Settings ──────────────────────────────────────────────────────────
 
-/** Prefix for every Zorqen-owned Composio user ID. */
-export const COMPOSIO_USER_PREFIX = "zorqen_";
-
 /** Toolkit slugs are lowercase: a letter, then letters, digits or underscores. */
 const TOOLKIT_SLUG_PATTERN = /^[a-z][a-z0-9_]{1,62}$/;
 
@@ -76,6 +73,10 @@ export type ComposioErrorCode =
   | "invalid_tool"
   | "discovery_failed"
   | "not_allowed_action"
+  | "approval_required"
+  | "account_required"
+  | "invalid_account"
+  | "cancelled"
   | "invalid_arguments"
   | "schema_unavailable"
   | "rate_limited"
@@ -120,13 +121,13 @@ const BAD_ALLOWLIST_MESSAGE =
 // ── Identity ──────────────────────────────────────────────────────────
 
 /**
- * Derive the Composio user ID from a verified Clerk user ID.
+ * Use the verified Clerk user ID directly as the Composio user ID.
  *
- * The only input is the server-side Clerk identity. The check is the same
- * canonical rule the chat agent mapping uses (`isVerifiedClerkUserId`), so
- * both layers accept exactly the same IDs. The value is used unchanged: no
- * trim and no replacement. A missing or unusual ID is rejected instead of
- * cleaned up, so two users can never collapse into one Composio identity.
+ * The only input is the server-side Clerk identity. The same canonical
+ * validation used by chat routing applies here. The ID is returned exactly
+ * unchanged: no prefix, trim, or replacement. A missing or unusual ID is
+ * rejected instead of cleaned up, so two users can never collapse into one
+ * Composio identity.
  */
 export function composioUserId(clerkUserId: string): string {
   if (!isVerifiedClerkUserId(clerkUserId)) {
@@ -135,7 +136,7 @@ export function composioUserId(clerkUserId: string): string {
       "We could not confirm your account. Please sign in again."
     );
   }
-  return `${COMPOSIO_USER_PREFIX}${clerkUserId}`;
+  return clerkUserId;
 }
 
 // ── Toolkit allowlist ─────────────────────────────────────────────────
@@ -320,6 +321,10 @@ export function sessionConfig(
 
   return {
     toolkits: narrowed,
+    // Multi-account sessions let the server select one exact account for each
+    // action. Explicit selection is required by Zorqen policy too, so neither
+    // side silently chooses an account when a user has several.
+    multiAccount: { enable: true, requireExplicitSelection: true },
     // Deliberately do not set requireApproval: Zorqen's server-side policy
     // decides whether a requested action may run, and permitted actions run
     // directly. Composio input-required flows are not an extra Zorqen gate.
@@ -385,6 +390,7 @@ function sessionStoreKey(
     .sort();
   const scope = {
     toolkits: scopedToolkits,
+    multiAccount: true,
     tools: Object.entries(access.tools ?? {})
       .filter(([toolkit]) => scopedToolkits.includes(toolkit))
       .sort(([a], [b]) => a.localeCompare(b))
@@ -594,6 +600,154 @@ async function listUserAccounts(
     const slug = item.toolkit?.slug?.toLowerCase() ?? "";
     return toolkits.includes(slug);
   });
+}
+
+/**
+ * A private, stable reference for one connected account.
+ *
+ * The reference is a one-way digest bound to the verified user, toolkit and
+ * provider account, so the model and browser never see a provider account ID
+ * and one user cannot derive another user's reference.
+ */
+export async function accountRefFor(
+  userId: string,
+  toolkit: string,
+  accountId: string
+): Promise<string> {
+  const input = new TextEncoder().encode(
+    `zorqen-account-ref:${userId}:${toolkit}:${accountId}`
+  );
+  const digest = await crypto.subtle.digest("SHA-256", input);
+  const hex = Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return `acct_${hex.slice(0, 16)}`;
+}
+
+/** Safe account choice for one app. No provider IDs or secrets. */
+export interface AppAccountChoice {
+  accountRef: string;
+  label: string;
+}
+
+/** Active accounts grouped by toolkit for the signed-in user. */
+export interface AppAccountGroup {
+  toolkit: string;
+  accounts: AppAccountChoice[];
+}
+
+async function activeAccountsForToolkit(
+  client: ComposioClient,
+  userId: string,
+  toolkit: string
+): Promise<Array<{ id: string; toolkit: string }>> {
+  let page: Awaited<ReturnType<ComposioClient["connectedAccounts"]["list"]>>;
+  try {
+    page = await client.connectedAccounts.list({
+      userIds: [userId],
+      toolkitSlugs: [toolkit]
+    });
+  } catch {
+    throw new ComposioSetupError(
+      "execution_failed",
+      "Could not check the app connection. Nothing was run."
+    );
+  }
+  return page.items
+    .filter(
+      (item) =>
+        item.status === "ACTIVE" &&
+        item.toolkit?.slug?.toLowerCase() === toolkit
+    )
+    .map((item) => ({ id: item.id, toolkit }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/**
+ * List this user's active accounts for allowlisted apps as opaque choices.
+ * The provider call is scoped to the server-derived user ID.
+ */
+export async function listAppAccountChoices(
+  client: ComposioClient,
+  clerkUserId: string,
+  env: Pick<Env, "COMPOSIO_TOOLKITS">,
+  requestedToolkits?: string[]
+): Promise<AppAccountGroup[]> {
+  const allowlist = allowlistFromEnv(env);
+  const userId = composioUserId(clerkUserId);
+  const toolkits = allowlist.filter(
+    (slug) => !requestedToolkits || requestedToolkits.includes(slug)
+  );
+  const groups: AppAccountGroup[] = [];
+  for (const toolkit of toolkits) {
+    const active = await activeAccountsForToolkit(client, userId, toolkit);
+    if (active.length === 0) continue;
+    const accounts: AppAccountChoice[] = [];
+    for (const [index, account] of active.entries()) {
+      accounts.push({
+        accountRef: await accountRefFor(userId, toolkit, account.id),
+        label: `${toolkit} account ${index + 1}`
+      });
+    }
+    groups.push({ toolkit, accounts });
+  }
+  return groups;
+}
+
+/**
+ * Resolve the exact active account for one action.
+ *
+ * - No active account: fail with `not_connected`.
+ * - Several active accounts and no selection: fail with `account_required`.
+ * - Selection that does not match this user's active account for the toolkit:
+ *   fail with `invalid_account`.
+ * The server resolves the opaque reference itself; a model-supplied provider
+ * account ID is never accepted.
+ */
+export async function resolveActiveAccount(
+  client: ComposioClient,
+  clerkUserId: string,
+  toolkit: string,
+  accountRef?: string
+): Promise<{ accountRef: string; accountId: string }> {
+  const userId = composioUserId(clerkUserId);
+  const active = await activeAccountsForToolkit(client, userId, toolkit);
+  if (active.length === 0) {
+    throw new ComposioSetupError(
+      "not_connected",
+      "This app is not connected to your account. Connect it in the Apps tab."
+    );
+  }
+  if (accountRef === undefined || accountRef === "") {
+    if (active.length > 1) {
+      throw new ComposioSetupError(
+        "account_required",
+        "You have more than one connected account for this app. Choose the account you want Zorqen to use."
+      );
+    }
+    const only = active[0]!;
+    return {
+      accountRef: await accountRefFor(userId, toolkit, only.id),
+      accountId: only.id
+    };
+  }
+  if (
+    typeof accountRef !== "string" ||
+    !/^acct_[0-9a-f]{16}$/.test(accountRef)
+  ) {
+    throw new ComposioSetupError(
+      "invalid_account",
+      "That connected account is not available for this app. Choose one of your connected accounts."
+    );
+  }
+  for (const account of active) {
+    const ref = await accountRefFor(userId, toolkit, account.id);
+    if (ref === accountRef) return { accountRef: ref, accountId: account.id };
+  }
+  throw new ComposioSetupError(
+    "invalid_account",
+    "That connected account is not available for this app. Choose one of your connected accounts."
+  );
 }
 
 /**

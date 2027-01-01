@@ -295,14 +295,62 @@ export function approvalDetail(tool: string, input: unknown): string | null {
     }
     return null;
   }
-  if (tool === "scheduleTask") {
+  if (tool === "scheduleTask" || tool === "scheduleAppWorkflow") {
     const description = record.description;
     return typeof description === "string" && description.trim()
       ? `Schedule: ${clipPlain(description, 120)}`
       : "Schedule a reminder";
   }
-  if (tool === "runAppTool" && record.toolSlug === "GMAIL_CREATE_EMAIL_DRAFT") {
-    return "Create a Gmail draft";
+  if (tool === "runAppActions") {
+    const actions = Array.isArray(record.actions) ? record.actions : [];
+    if (actions.length === 0) return "Run a plan of app actions";
+    if (actions.length === 1) {
+      const only =
+        actions[0] && typeof actions[0] === "object"
+          ? (actions[0] as Record<string, unknown>)
+          : {};
+      const slug = typeof only.toolSlug === "string" ? only.toolSlug : "";
+      const detail = approvalDetail("runAppTool", only);
+      if (detail) return detail;
+      const app = appName(slug);
+      return app ? `Change something in ${app}` : "Run one app action";
+    }
+    return `Run ${actions.length} app actions`;
+  }
+  if (tool === "runAppTool") {
+    const slug = typeof record.toolSlug === "string" ? record.toolSlug : "";
+    if (
+      /(^|_)(FETCH|LIST|GET|SEARCH|FIND|READ|LOOKUP|DESCRIBE|VIEW|SHOW|CHECK|INSPECT)(_|$)/i.test(
+        slug
+      )
+    ) {
+      return null;
+    }
+    if (slug === "GMAIL_CREATE_EMAIL_DRAFT") return "Create a Gmail draft";
+    if (slug === "GMAIL_SEND_EMAIL") return "Send an email";
+    const args =
+      record.arguments &&
+      typeof record.arguments === "object" &&
+      !Array.isArray(record.arguments)
+        ? (record.arguments as Record<string, unknown>)
+        : {};
+    const target = [
+      args.to,
+      args.recipient_email,
+      args.channel,
+      args.owner && args.repo
+        ? `${String(args.owner)}/${String(args.repo)}`
+        : undefined,
+      args.repository,
+      args.title,
+      args.summary,
+      args.subject
+    ].find((value) => typeof value === "string" && value.trim());
+    const app = appName(slug);
+    if (typeof target === "string") {
+      return `In ${app ?? "your app"}: ${clipPlain(target, 140)}`;
+    }
+    return app ? `Change something in ${app}` : null;
   }
   return null;
 }
@@ -328,6 +376,8 @@ export function actionTitle(tool: string, slug: unknown): string {
   }
   if (name) return `${verb} in ${name}`;
   if (tool === "runAppTool") return "Review this action";
+  if (tool === "runAppActions") return "Review these actions";
+  if (tool === "scheduleAppWorkflow") return "Review this scheduled action";
   return "Review this request";
 }
 
@@ -345,6 +395,14 @@ export function friendlyError(code: unknown): string {
       return "That app is not connected to your account. Connect it in the Apps tab, then ask me again.";
     case "not_allowed_action":
       return "I'm not able to make that change. Only specifically approved actions are available.";
+    case "approval_required":
+      return "That change needs your approval before it can run. Nothing was run.";
+    case "account_required":
+      return "You have more than one connected account for that app. Tell me which account to use, then ask again.";
+    case "invalid_account":
+      return "That connected account is not available for that app. Choose one of your connected accounts and ask again.";
+    case "cancelled":
+      return "That task was cancelled. Nothing else will run.";
     case "rate_limited":
       return "That was a lot of requests at once. Please wait a minute, then ask me again.";
     case "discovery_failed":
@@ -582,7 +640,7 @@ export function answerFallback(output: unknown): string {
 
 /** Internal names, slugs and codes that must never reach a user bubble. */
 const INTERNAL_TOOL_NAMES =
-  /\b(?:runAppTool|searchAppTools|getAppToolSchemas)\b/gi;
+  /\b(?:runAppTool|runAppActions|resumeAppTool|scheduleAppWorkflow|searchAppTools|getAppToolSchemas|listAppAccounts)\b/gi;
 
 // A slug is an app prefix or an action verb, then more capitals. This pattern
 // leaves normal identifiers such as ISO_8601, PR_12 or MY_CONSTANT_VALUE
@@ -597,16 +655,18 @@ const TOOL_SLUG = new RegExp(
 );
 // Error codes only. A plain English word such as "toolkit" is not a code.
 const ERROR_CODES =
-  /\b(?:invalid_arguments|invalid_tool|schema_unavailable|not_connected|not_allowed_action|rate_limited|discovery_failed|execution_failed|unsupported_toolkit|invalid_allowlist|invalid_identity|not_configured|untrustedData|schemaAvailable|toolSlug|inputSchema)\b/g;
+  /\b(?:invalid_arguments|invalid_tool|schema_unavailable|not_connected|not_allowed_action|approval_required|account_required|invalid_account|cancelled|rate_limited|discovery_failed|execution_failed|unsupported_toolkit|invalid_allowlist|invalid_identity|not_configured|untrustedData|schemaAvailable|toolSlug|inputSchema|accountRef)\b/g;
 
 const INTERNAL_MARKERS =
-  /toolSlug|inputSchema|schemaAvailable|untrustedData|"toolkit"|"arguments"|"hint"|"error":/;
+  /toolSlug|inputSchema|schemaAvailable|untrustedData|accountRef|"toolkit"|"arguments"|"hint"|"error":/;
 
 /** True when a string still holds internal execution detail. */
 export function hasInternalDetail(text: string): boolean {
   // Fresh patterns, because a global pattern keeps state between calls.
   return (
-    /\b(?:runAppTool|searchAppTools|getAppToolSchemas)\b/i.test(text) ||
+    /\b(?:runAppTool|runAppActions|resumeAppTool|scheduleAppWorkflow|searchAppTools|getAppToolSchemas|listAppAccounts)\b/i.test(
+      text
+    ) ||
     new RegExp(TOOL_SLUG.source).test(text) ||
     new RegExp(ERROR_CODES.source).test(text) ||
     /```json[\s\S]*?\b(toolSlug|toolkit|inputSchema)\b[\s\S]*?```/.test(text)

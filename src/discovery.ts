@@ -221,6 +221,7 @@ function hasControlCharacters(value: string): boolean {
 export class DiscoveryRegistry {
   readonly userId: string;
   private readonly entries = new Map<string, DiscoveredTool>();
+  private readonly workflowSessionIds = new Map<string, string>();
   private workflowSessionId: string | null = null;
 
   setWorkflowSessionId(value: string): void {
@@ -244,6 +245,11 @@ export class DiscoveryRegistry {
     return this.workflowSessionId ?? undefined;
   }
 
+  /** Return the workflow that discovered this exact action, never the latest search. */
+  getWorkflowSessionIdForTool(slug: string): string | undefined {
+    return this.workflowSessionIds.get(slug);
+  }
+
   constructor(userId: string) {
     this.userId = userId;
   }
@@ -258,14 +264,24 @@ export class DiscoveryRegistry {
     }
   }
 
-  remember(tools: DiscoveredTool[]): void {
+  remember(
+    tools: DiscoveredTool[],
+    workflowSessionId: string | null = this.workflowSessionId
+  ): void {
     for (const tool of tools) {
       // Re-insert so the oldest entry is always first for eviction.
       this.entries.delete(tool.slug);
+      this.workflowSessionIds.delete(tool.slug);
       this.entries.set(tool.slug, tool);
+      if (workflowSessionId) {
+        this.workflowSessionIds.set(tool.slug, workflowSessionId);
+      }
       if (this.entries.size > MAX_REGISTRY_ENTRIES) {
         const oldest = this.entries.keys().next().value;
-        if (typeof oldest === "string") this.entries.delete(oldest);
+        if (typeof oldest === "string") {
+          this.entries.delete(oldest);
+          this.workflowSessionIds.delete(oldest);
+        }
       }
     }
   }
@@ -568,7 +584,7 @@ export async function getFullToolSchema(
   const toolkits = allowlistFromEnv(env);
   if (!isSafeToolSlug(entry.slug) || !toolkits.includes(entry.toolkit))
     return null;
-  const workflowSessionId = registry.getWorkflowSessionId();
+  const workflowSessionId = registry.getWorkflowSessionIdForTool(entry.slug);
   if (!workflowSessionId) return null;
   try {
     const { session } = await createUserSession(
@@ -735,7 +751,10 @@ export async function getAppToolSchemas(
         sessionStore
       );
       if (repaired) {
-        registry.remember([repaired]);
+        registry.remember(
+          [repaired],
+          registry.getWorkflowSessionIdForTool(entry.slug) ?? null
+        );
         entry = repaired;
       } else {
         failedSlugs.push(slug);

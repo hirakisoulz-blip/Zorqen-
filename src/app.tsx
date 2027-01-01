@@ -236,8 +236,21 @@ interface AutomationRun {
   id: string;
   schedule_id: string;
   description: string;
-  status: "triggered" | "failed";
+  status:
+    | "scheduled"
+    | "triggered"
+    | "running"
+    | "completed"
+    | "failed"
+    | "cancelled"
+    | "skipped"
+    | "input_required"
+    | "approval_required"
+    | "partially_completed";
   executed_at: number;
+  kind?: "automation" | "execution";
+  app?: string;
+  approval_status?: string;
 }
 
 function appStatusText(app: AppItem): string {
@@ -838,7 +851,7 @@ function HistoryPanel({ onLoad }: { onLoad: () => Promise<AutomationRun[]> }) {
       <div className="max-w-3xl mx-auto px-5 py-6 space-y-5">
         <SectionHeader
           title="History"
-          description="Your recent scheduled reminder activity."
+          description="Your recent scheduled reminder activity. Connected-app executions are included too."
         />
         {error && (
           <Text size="sm" variant="secondary">
@@ -852,11 +865,11 @@ function HistoryPanel({ onLoad }: { onLoad: () => Promise<AutomationRun[]> }) {
         ) : items.length === 0 ? (
           <EmptyCard
             icon={<ClockCounterClockwiseIcon size={30} />}
-            title="No reminder activity yet"
+            title="No activity yet"
           >
             <Text size="sm" variant="secondary">
-              When a scheduled reminder is triggered, its record will appear
-              here.
+              When a reminder or connected-app action runs, its record will
+              appear here.
             </Text>
           </EmptyCard>
         ) : (
@@ -874,9 +887,25 @@ function HistoryPanel({ onLoad }: { onLoad: () => Promise<AutomationRun[]> }) {
                     {new Date(item.executed_at).toLocaleString()}
                   </Text>
                   <Text size="xs" variant="secondary">
-                    {item.status === "triggered"
-                      ? "Reminder triggered"
-                      : "Failed"}
+                    {item.status === "scheduled"
+                      ? "Scheduled"
+                      : item.status === "triggered"
+                        ? "Reminder triggered"
+                        : item.status === "running"
+                          ? "Running"
+                          : item.status === "completed"
+                            ? "Completed"
+                            : item.status === "cancelled"
+                              ? "Cancelled"
+                              : item.status === "skipped"
+                                ? "Skipped"
+                                : item.status === "input_required"
+                                  ? "Waiting for your answer"
+                                  : item.status === "approval_required"
+                                    ? "Waiting for approval"
+                                    : item.status === "partially_completed"
+                                      ? "Partially completed"
+                                      : "Failed"}
                   </Text>
                 </div>
               </Surface>
