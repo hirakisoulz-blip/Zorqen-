@@ -499,9 +499,7 @@ export function createFakeClient(options: FakeOptions = {}) {
               slug: tool.catalogueToolkit ?? tool.toolkit,
               name: tool.catalogueToolkit ?? tool.toolkit
             },
-            inputParameters: tool.emptySingleSchema
-              ? undefined
-              : tool.fullSchema ?? tool.inputSchema
+            inputParameters: tool.fullSchema ?? tool.inputSchema
           }))
           .filter((tool) => tool.inputParameters);
       }
