@@ -562,6 +562,7 @@ test("a Composio blocked result is reported as blocked and is never retried", as
     executeResult: {
       resultType: "blocked",
       error: "blocked by a session hook",
+      blockReason: { type: "request_blocked", hookId: "hook_test" },
       data: {}
     }
   });
@@ -575,6 +576,31 @@ test("a Composio blocked result is reported as blocked and is never retried", as
       })
     ),
     "not_allowed_action"
+  );
+  assert.equal(calls.execute.length, 1);
+});
+
+test("a Composio response-blocked result is treated as possibly executed", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    executeResult: {
+      resultType: "blocked",
+      error: "result blocked by an after-execute hook",
+      blockReason: { type: "response_blocked", hookId: "hook_test" },
+      data: {}
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_FETCH_EMAILS", {
+        query: "from:alice"
+      })
+    ),
+    "execution_failed"
   );
   assert.equal(calls.execute.length, 1);
 });

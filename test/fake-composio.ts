@@ -56,6 +56,7 @@ export interface FakeOptions {
     data?: unknown;
     error?: string | null;
     resultType?: "completed" | "failed" | "blocked";
+    blockReason?: { type: "request_blocked" | "response_blocked"; hookId: string };
   };
   /** One message for each method that must fail. */
   fail?: Partial<
@@ -274,7 +275,10 @@ export function createFakeClient(options: FakeOptions = {}) {
         },
         error: options.executeResult?.error ?? null,
         logId: "log_test",
-        resultType
+        resultType,
+        ...(options.executeResult?.blockReason
+          ? { blockReason: options.executeResult.blockReason }
+          : {})
       };
     },
 

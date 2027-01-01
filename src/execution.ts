@@ -736,9 +736,21 @@ export async function runAppTool(
   }
 
   if (result?.resultType === "blocked") {
+    if (result.blockReason?.type === "request_blocked") {
+      throw new ComposioSetupError(
+        "not_allowed_action",
+        "The app blocked this action before it ran."
+      );
+    }
+    if (result.blockReason?.type === "response_blocked") {
+      throw new ComposioSetupError(
+        "execution_failed",
+        "The action may have run, but its result was blocked. Check the app before trying again."
+      );
+    }
     throw new ComposioSetupError(
-      "not_allowed_action",
-      "The app blocked this action, so it was not run."
+      "execution_failed",
+      "The app blocked the result and Zorqen cannot confirm whether the action ran. Check the app before trying again."
     );
   }
 
