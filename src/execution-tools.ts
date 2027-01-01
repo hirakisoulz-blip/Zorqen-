@@ -239,7 +239,7 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
           const { code, message } = describeComposioError(error);
           // Log only the failure category and fixed stage. Never log the action
           // slug, arguments, user identity, provider response, or account data.
-          console.error(
+          console.warn(
             JSON.stringify({
               event: "composio_execution_failure",
               stage: "execute_app_action",
