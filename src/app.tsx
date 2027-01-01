@@ -1249,11 +1249,7 @@ function Chat() {
 
   const send = useCallback(async () => {
     const text = input.trim();
-    if (
-      (!text && attachments.length === 0) ||
-      isStreaming ||
-      !connected
-    ) {
+    if ((!text && attachments.length === 0) || isStreaming || !connected) {
       return;
     }
 
@@ -1625,9 +1621,7 @@ function Chat() {
                   {isStreaming &&
                     messages[messages.length - 1]?.role !== "assistant" && (
                       <div className="flex justify-start">
-                        <Surface
-                          className="max-w-[85%] px-4 py-2.5 rounded-xl ring ring-kumo-line"
-                        >
+                        <Surface className="max-w-[85%] px-4 py-2.5 rounded-xl ring ring-kumo-line">
                           <Text size="sm" variant="secondary">
                             Zorqen is working…
                           </Text>
@@ -1636,9 +1630,7 @@ function Chat() {
                     )}
                   {chatError && (
                     <div className="flex justify-start" role="alert">
-                      <Surface
-                        className="max-w-[85%] px-4 py-2.5 rounded-xl ring ring-kumo-danger"
-                      >
+                      <Surface className="max-w-[85%] px-4 py-2.5 rounded-xl ring ring-kumo-danger">
                         <Text size="sm" variant="secondary">
                           {chatError}
                         </Text>

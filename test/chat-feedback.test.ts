@@ -17,7 +17,7 @@ test("chat submission exposes progress and a visible recovery message", () => {
 
 test("an empty assistant stream still displays an in-progress status", () => {
   const source = readFileSync("src/chat-parts.tsx", "utf8");
-  assert.ok(source.includes('if (streaming && !hasText)'));
+  assert.ok(source.includes("if (streaming && !hasText)"));
   assert.ok(source.includes('<ActivityLine busy text="Zorqen is working…" />'));
 });
 
