@@ -45,6 +45,7 @@ import {
   type ComposioContinuationStore,
   type ComposioInputContinuation
 } from "./execution-continuations";
+import { CHAT_MODEL_ID, CHAT_MODEL_OPTIONS } from "./model-config";
 
 interface AutomationHistoryRecord {
   id: string;
@@ -573,8 +574,9 @@ export class ChatAgent extends AIChatAgent<
     const hasExecution = Object.keys(executionTools).length > 0;
 
     const result = streamText({
-      model: workersai("@cf/google/gemma-4-26b-a4b-it", {
-        sessionAffinity: this.sessionAffinity
+      model: workersai(CHAT_MODEL_ID, {
+        sessionAffinity: this.sessionAffinity,
+        ...CHAT_MODEL_OPTIONS
       }),
       system: `You are a helpful assistant that can understand images. You can check the weather, get the user's timezone, run calculations, and schedule tasks. When users share images, describe what you see and answer questions about them.
 
