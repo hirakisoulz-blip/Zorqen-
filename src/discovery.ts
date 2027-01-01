@@ -200,6 +200,15 @@ function normaliseToolkitIdentifier(value: unknown): string {
     : "";
 }
 
+/** True when a provider-issued identifier contains ASCII controls. */
+function hasControlCharacters(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 32 || code === 127) return true;
+  }
+  return false;
+}
+
 // ── Per-user registry ─────────────────────────────────────────────────
 
 /**
@@ -215,15 +224,13 @@ export class DiscoveryRegistry {
   private workflowSessionId: string | null = null;
 
   setWorkflowSessionId(value: string): void {
-    // Composio owns this opaque identifier. Its API documents it as a string
-    // (for example, a tool-router session ID such as "trs_...") but does not
-    // define a restricted character set. Validate its type, size and control
-    // characters without rejecting provider-issued punctuation.
+    // Composio owns this opaque identifier. Keep only basic bounds here;
+    // provider-issued punctuation is not interpreted by Zorqen.
     const sessionId = value.trim();
     if (
       !sessionId ||
       sessionId.length > 512 ||
-      /[\u0000-\u001f\u007f]/.test(sessionId)
+      hasControlCharacters(sessionId)
     ) {
       throw new ComposioSetupError(
         "discovery_failed",
@@ -477,6 +484,15 @@ export async function searchAppTools(
   const cleanQuery = sanitizeQuery(query);
 
   let response: SearchResponse;
+  let stage = "open_session";
+  let workflowSessionShape:
+    | {
+        length: number;
+        hasTrsPrefix: boolean;
+        matchesPreviousValidation: boolean;
+        hasControlCharacters: boolean;
+      }
+    | undefined;
   try {
     const { session } = await createUserSession(
       client,
@@ -485,15 +501,38 @@ export async function searchAppTools(
       {},
       sessionStore
     );
+    stage = "execute_search_meta";
     const meta = await session.executeMeta("COMPOSIO_SEARCH_TOOLS", {
       queries: [{ use_case: cleanQuery }],
       session: { generate_id: true },
       search_strategy: "auto"
     });
+    stage = "normalise_search_response";
     const normalized = normaliseSearchMetaData(completedMetaData(meta));
-    registry.setWorkflowSessionId(normalized.workflowSessionId);
+    const workflowSessionId = normalized.workflowSessionId;
+    workflowSessionShape = {
+      length: workflowSessionId.length,
+      hasTrsPrefix: workflowSessionId.startsWith("trs_"),
+      matchesPreviousValidation:
+        /^[A-Za-z0-9_-]{8,256}$/.test(workflowSessionId),
+      hasControlCharacters: hasControlCharacters(workflowSessionId)
+    };
+    stage = "validate_workflow_session";
+    registry.setWorkflowSessionId(workflowSessionId);
     response = normalized.response;
   } catch (error) {
+    // Keep diagnostics useful without logging provider messages, IDs, tokens,
+    // user content, email content, or raw SDK responses.
+    console.error(
+      JSON.stringify({
+        event: "composio_discovery_failure",
+        stage,
+        errorName: error instanceof Error ? error.name : typeof error,
+        errorCode:
+          error instanceof ComposioSetupError ? error.code : undefined,
+        workflowSessionShape
+      })
+    );
     if (error instanceof ComposioSetupError) throw error;
     throw new ComposioSetupError(
       "discovery_failed",
