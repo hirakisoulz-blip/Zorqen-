@@ -2240,7 +2240,7 @@ test("execution requires a key and at least one owner-allowlisted toolkit", () =
   );
 });
 
-test("the execution tool set is one generic tool", () => {
+test("the execution tool set exposes only the two generic app tools", () => {
   const tools = createExecutionTools({
     env: fullEnv(),
     clerkUserId: "user_one",
@@ -2248,7 +2248,7 @@ test("the execution tool set is one generic tool", () => {
     limiter: new ExecutionLimiter(),
     createClient: () => createFakeClient().client
   });
-  assert.deepEqual(Object.keys(tools), ["runAppTool"]);
+  assert.deepEqual(Object.keys(tools), ["runAppTool", "resumeAppTool"]);
   const text = JSON.stringify(tools);
   for (const forbidden of [
     "COMPOSIO_MULTI_EXECUTE_TOOL",
