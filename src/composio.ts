@@ -38,8 +38,8 @@ const MAX_DESCRIPTION_LENGTH = 160;
  * - `COMPOSIO_MANAGE_CONNECTIONS`: starts and checks connections for the
  *   session's allowlisted toolkits only.
  * - `COMPOSIO_MULTI_EXECUTE_TOOL`: runs toolkit tools for the signed-in
- *   user. Some calls change data in the user's external apps, so a later
- *   stage must gate these calls with explicit user approval.
+ *   user. This meta-tool is not used for Zorqen app-action execution; the
+ *   dedicated execution engine applies its own identity and action policy.
  */
 export const ALLOWED_META_TOOLS = [
   "COMPOSIO_SEARCH_TOOLS",
