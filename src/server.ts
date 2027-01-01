@@ -41,6 +41,7 @@ import {
   isExecutionConfigured,
   usableToolApprovalSecret
 } from "./execution-tools";
+import { type ComposioContinuationStore, type ComposioInputContinuation } from "./execution-continuations";
 
 interface AutomationHistoryRecord {
   id: string;
@@ -80,6 +81,7 @@ export class ChatAgent extends AIChatAgent<
   // resets after hibernation, so it is not a security boundary.
   #executionLimiter = new ExecutionLimiter();
   #composioSessionLocks = new Map<string, Promise<void>>();
+  #composioContinuationLocks = new Map<string, Promise<void>>();
 
   #ownerUserId: string | null = null;
   #conversationId: string | null = null;
@@ -489,6 +491,37 @@ export class ChatAgent extends AIChatAgent<
    * too short, AI SDK approval signatures cannot be verified. This secret
    * is retained only for unrelated AI SDK tools that explicitly request approval.
    */
+  /** Private durable input continuations, scoped to this user's Agent. */
+  #composioContinuationStore(): ComposioContinuationStore {
+    return {
+      get: async (key) =>
+        this.ctx.storage.get<ComposioInputContinuation>(key),
+      put: async (key, value) => {
+        await this.ctx.storage.put(key, value);
+      },
+      delete: async (key) => {
+        await this.ctx.storage.delete(key);
+      },
+      withLock: async <T>(key: string, operation: () => Promise<T>) => {
+        const previous = this.#composioContinuationLocks.get(key);
+        let release!: () => void;
+        const current = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        this.#composioContinuationLocks.set(key, current);
+        await previous;
+        try {
+          return await operation();
+        } finally {
+          release();
+          if (this.#composioContinuationLocks.get(key) === current) {
+            this.#composioContinuationLocks.delete(key);
+          }
+        }
+      }
+    };
+  }
+
   #toolApprovalSecret(): string | undefined {
     return usableToolApprovalSecret(this.env.TOOL_APPROVAL_SECRET);
   }
@@ -503,7 +536,8 @@ export class ChatAgent extends AIChatAgent<
       env: this.env,
       clerkUserId: user.userId,
       registry: user.registry,
-      sessionStore: this.#composioSessionStore()
+      sessionStore: this.#composioSessionStore(),
+      continuationStore: this.#composioContinuationStore()
     });
   }
 
