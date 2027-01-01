@@ -1062,8 +1062,9 @@ test("discovery is only configured with a key and a valid allowlist", () => {
   );
 });
 
-
-test("normalises Composio SDK display metadata and snake-case schema responses", async () => {
+test(
+  "normalises Composio SDK display metadata and snake-case schema responses",
+  async () => {
   const full = {
     type: "object",
     properties: { to: { type: "string" }, body: { type: "string" } },
@@ -1108,8 +1109,9 @@ test("normalises Composio SDK display metadata and snake-case schema responses",
   );
   assert.deepEqual(result.failedSlugs, []);
   assert.equal(result.schemas[0]?.schemaAvailable, true);
-  assert.deepEqual(result.schemas[0]?.inputSchema, full);
-});
+    assert.deepEqual(result.schemas[0]?.inputSchema, full);
+  }
+);
 
 test("keeps useful schemas larger than the old 12 KB cutoff", async () => {
   const inputSchema = {
