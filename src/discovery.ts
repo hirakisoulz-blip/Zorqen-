@@ -215,13 +215,22 @@ export class DiscoveryRegistry {
   private workflowSessionId: string | null = null;
 
   setWorkflowSessionId(value: string): void {
-    if (!/^[A-Za-z0-9_-]{8,256}$/.test(value)) {
+    // Composio owns this opaque identifier. Its API documents it as a string
+    // (for example, a tool-router session ID such as "trs_...") but does not
+    // define a restricted character set. Validate its type, size and control
+    // characters without rejecting provider-issued punctuation.
+    const sessionId = value.trim();
+    if (
+      !sessionId ||
+      sessionId.length > 512 ||
+      /[\u0000-\u001f\u007f]/.test(sessionId)
+    ) {
       throw new ComposioSetupError(
         "discovery_failed",
         "Composio did not return a valid workflow session."
       );
     }
-    this.workflowSessionId = value;
+    this.workflowSessionId = sessionId;
   }
 
   getWorkflowSessionId(): string | undefined {
