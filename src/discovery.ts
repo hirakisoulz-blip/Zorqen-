@@ -200,8 +200,7 @@ function normaliseToolkitIdentifier(value: unknown): string {
     : "";
 }
 
-/** Extract tool records from the SDK list response without trusting its
- * shape. */
+/** Extract tool records from the SDK list response without trusting its shape. */
 function rawToolEntries(value: unknown): unknown[] {
   if (Array.isArray(value)) return value;
   if (!value || typeof value !== "object") return [];
