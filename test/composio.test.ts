@@ -281,6 +281,21 @@ test("session config uses the allowlist and disables the sandbox", () => {
   });
 });
 
+test("a permitted write session exposes only its exact action and does not add a Composio approval gate", () => {
+  const config = sessionConfig(["gmail"], {
+    toolkits: ["gmail"],
+    tools: { gmail: { enable: ["GMAIL_SEND_EMAIL"] } }
+  });
+
+  assert.deepEqual(config.toolkits, ["gmail"]);
+  assert.deepEqual(config.tools, {
+    gmail: { enable: ["GMAIL_SEND_EMAIL"] }
+  });
+  assert.equal(JSON.stringify(config).includes("requireApproval"), false);
+  assert.equal(JSON.stringify(config).includes("require_approval"), false);
+  assert.deepEqual(config.sandbox, { enable: false });
+});
+
 test("each user gets a session under their own identity only", async () => {
   const { client, calls } = createFakeClient();
   await createUserSession(client, "user_one", env("gmail"));

@@ -318,6 +318,9 @@ export function sessionConfig(
 
   return {
     toolkits: narrowed,
+    // Deliberately do not set requireApproval: Zorqen's server-side policy
+    // decides whether a requested action may run, and permitted actions run
+    // directly. Composio input-required flows are not an extra Zorqen gate.
     ...(access.tools ? { tools: access.tools } : {}),
     ...(access.blockWriteHints
       ? { tags: { disable: ["createHint", "updateHint", "destructiveHint"] } }
