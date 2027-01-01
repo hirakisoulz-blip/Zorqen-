@@ -1181,7 +1181,7 @@ test("rejects empty, oversized, or control-character workflow session IDs", () =
 test(
   "discovery diagnostics identify the failing stage without logging provider IDs",
   async () => {
-    const providerSessionId = "trs_bad\\nvalue";
+    const providerSessionId = "trs_bad\nvalue";
     const { client } = createFakeClient({
       searchResponse: {
         session_id: providerSessionId,
@@ -1206,7 +1206,7 @@ test(
     } finally {
       console.error = originalError;
     }
-    const output = diagnostics.join("\\n");
+    const output = diagnostics.join("\n");
     assert.ok(output.includes("composio_discovery_failure"));
     assert.ok(output.includes("validate_workflow_session"));
     assert.ok(output.includes("matchesPreviousValidation"));
