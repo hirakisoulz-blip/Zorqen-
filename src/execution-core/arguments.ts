@@ -82,7 +82,7 @@ function argumentFailure(): ExecutionSchemaError {
   return new ExecutionSchemaError(
     "invalid_arguments",
     "The supplied arguments do not match this action's input schema. " +
-    "Nothing was run."
+      "Nothing was run."
   );
 }
 
@@ -101,10 +101,7 @@ function assertSafeJsonValue(
     if (!Number.isFinite(value)) throw argumentFailure();
     return;
   }
-  if (
-    value === null ||
-    typeof value === "boolean"
-  ) {
+  if (value === null || typeof value === "boolean") {
     return;
   }
   if (Array.isArray(value)) {
