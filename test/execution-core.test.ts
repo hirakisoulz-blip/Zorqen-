@@ -16,7 +16,9 @@ function expectCode(
   );
 }
 
-test("validates standard composition keywords and preserves values unchanged", () => {
+test(
+  "validates standard composition keywords and preserves values unchanged",
+  () => {
   const schema = {
     type: "object",
     properties: {
@@ -127,7 +129,9 @@ test("enforces string, numeric, array and object constraints", () => {
   );
 });
 
-test("does not coerce types, add defaults, or remove additional properties", () => {
+test(
+  "does not coerce types, add defaults, or remove additional properties",
+  () => {
   const schema = {
     type: "object",
     properties: {
@@ -147,7 +151,9 @@ test("does not coerce types, add defaults, or remove additional properties", () 
   );
 });
 
-test("allows schema-declared additional properties but blocks identity overrides", () => {
+test(
+  "allows schema-declared additional properties but blocks identity overrides",
+  () => {
   const schema = {
     type: "object",
     properties: {
@@ -186,7 +192,9 @@ test("allows schema-declared additional properties but blocks identity overrides
   );
 });
 
-test("rejects unsupported or unresolved schemas rather than ignoring constraints", () => {
+test(
+  "rejects unsupported or unresolved schemas rather than ignoring constraints",
+  () => {
   expectCode(
     () =>
       validateExecutionArguments(
