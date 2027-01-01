@@ -11,6 +11,7 @@ The existing implementation on `main` remains untouched while this replacement i
 Preserve the existing product foundations unless a concrete dependency requires a separately reviewed change:
 
 - Clerk authentication and verified server-side user identity.
+- The exact verified Clerk user ID is the canonical Composio user ID; do not add a prefix or accept a client/model-supplied identity.
 - Composio app connections and connection-management UX.
 - Apps, Chat, Automations and History product surfaces.
 - Existing server-only secret handling and deployment configuration.
@@ -39,6 +40,10 @@ The new execution design must be specified before implementation and must satisf
 - **Phase D — policy and identity:** connect the new core to verified Clerk identity, owner allowlist, connection checks and approval rules.
 - **Phase E — chat integration:** replace the legacy tool wiring only after the new core is independently tested.
 - **Phase F — verification:** unit, integration, security and production-like Gmail tests; document exact evidence and remaining gaps.
+
+## Identity migration
+
+Composio sessions and connections must use the exact verified Clerk user ID, without the former `zorqen_` prefix. Existing Composio connections created under the prefixed IDs will not be reassigned automatically; affected users must reconnect their apps after this identity change is deployed. Do not claim an existing connection is available under the new ID until verified.
 
 ## Migration and retirement rule
 
