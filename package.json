@@ -18,7 +18,7 @@
     "types": "wrangler types env.d.ts",
     "format": "oxfmt --write .",
     "lint": "oxlint src/",
-    "test": "node --import ./test/ts-resolver.mjs --test test/composio.test.ts test/apps.test.ts test/auth.test.ts test/routes.test.ts test/discovery.test.ts test/execution.test.ts test/identity-isolation.test.ts test/discovered-tool-policy.test.ts test/presentation.test.ts test/calendar.test.ts test/github.test.ts test/automations.test.ts test/model-config.test.ts",
+    "test": "node --import ./test/ts-resolver.mjs --test test/composio.test.ts test/apps.test.ts test/auth.test.ts test/routes.test.ts test/discovery.test.ts test/execution.test.ts test/execution-core.test.ts test/identity-isolation.test.ts test/discovered-tool-policy.test.ts test/presentation.test.ts test/calendar.test.ts test/github.test.ts test/automations.test.ts test/model-config.test.ts",
     "check": "oxfmt --check . && oxlint src/ && tsc"
   },
   "dependencies": {
@@ -36,7 +36,9 @@
     "react-dom": "^19.2.7",
     "streamdown": "^2.5.0",
     "workers-ai-provider": "^3.2.1",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1"
   },
   "devDependencies": {
     "@babel/plugin-proposal-decorators": "^8.0.2",
