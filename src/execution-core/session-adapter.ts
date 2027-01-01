@@ -282,7 +282,9 @@ export async function executeDiscoveredAction(
     );
   }
 
-  const workflowSessionId = deps.registry.getWorkflowSessionIdForTool(tool.slug);
+  const workflowSessionId = deps.registry.getWorkflowSessionIdForTool(
+    tool.slug
+  );
   if (!workflowSessionId) {
     return fail(
       "schema_unavailable",

@@ -195,8 +195,7 @@ test("blocks write actions until an explicit approval flow exists", async () => 
   await assert.rejects(
     executeDiscoveredAction(deps, writeTool.slug, { query: "test" }),
     (error: unknown) =>
-      error instanceof ComposioSetupError &&
-      error.code === "not_allowed_action"
+      error instanceof ComposioSetupError && error.code === "not_allowed_action"
   );
   assert.equal(calls.length, 0);
   assert.equal(accessCalls.length, 0);
