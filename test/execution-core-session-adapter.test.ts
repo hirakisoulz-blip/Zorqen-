@@ -929,3 +929,145 @@ test("cancellation stops a plan before any provider call", async () => {
   );
   assert.equal(calls.length, 0);
 });
+
+test("one failed action in a successful batch envelope is never completed", async () => {
+  const { deps, calls } = planSetup({
+    resultFor: (slug) =>
+      slug === READ_TWO.slug
+        ? { resultType: "failed", data: {} }
+        : {
+            resultType: "completed",
+            data: {
+              messages: [
+                {
+                  from: "GitHub",
+                  subject: "Independent success",
+                  date: "2027-01-01T10:00:00Z"
+                }
+              ]
+            }
+          }
+  });
+  const plan = await executeDiscoveredActionPlan(deps, [
+    { id: "one", toolSlug: READ_ONE.slug, arguments: { query: "a" } },
+    { id: "two", toolSlug: READ_TWO.slug, arguments: { query: "b" } }
+  ]);
+  assert.equal(calls.length, 1);
+  assert.equal(plan.status, "partially_completed");
+  assert.deepEqual(
+    plan.results.map((item) => [item.id, item.status]),
+    [
+      ["one", "completed"],
+      ["two", "failed"]
+    ]
+  );
+});
+
+test("missing and unexpected batch results fail safely", async () => {
+  const missing = planSetup({
+    resultFor: (slug) =>
+      slug === READ_TWO.slug
+        ? undefined
+        : { resultType: "completed", data: { messages: [] } }
+  });
+  const missingPlan = await executeDiscoveredActionPlan(missing.deps, [
+    { id: "one", toolSlug: READ_ONE.slug, arguments: { query: "a" } },
+    { id: "two", toolSlug: READ_TWO.slug, arguments: { query: "b" } }
+  ]);
+  assert.equal(missingPlan.status, "failed");
+  assert.deepEqual(
+    missingPlan.results.map((item) => item.status),
+    ["failed", "failed"]
+  );
+  assert.equal(missing.calls.length, 1);
+
+  const extra = planSetup({
+    result: {
+      resultType: "completed",
+      data: {
+        results: [
+          {
+            tool_slug: READ_ONE.slug,
+            index: 0,
+            response: { resultType: "completed", data: { messages: [] } }
+          },
+          {
+            tool_slug: READ_TWO.slug,
+            index: 1,
+            response: { resultType: "completed", data: { messages: [] } }
+          },
+          {
+            tool_slug: READ_TWO.slug,
+            index: 2,
+            response: { resultType: "completed", data: { messages: [] } }
+          }
+        ]
+      }
+    }
+  });
+  const extraPlan = await executeDiscoveredActionPlan(extra.deps, [
+    { id: "one", toolSlug: READ_ONE.slug, arguments: { query: "a" } },
+    { id: "two", toolSlug: READ_TWO.slug, arguments: { query: "b" } }
+  ]);
+  assert.equal(extraPlan.status, "failed");
+  assert.deepEqual(
+    extraPlan.results.map((item) => item.status),
+    ["failed", "failed"]
+  );
+
+  const duplicate = planSetup({
+    result: {
+      resultType: "completed",
+      data: {
+        results: [
+          {
+            tool_slug: READ_ONE.slug,
+            index: 0,
+            response: { resultType: "completed", data: { messages: [] } }
+          },
+          {
+            tool_slug: READ_ONE.slug,
+            index: 0,
+            response: { resultType: "completed", data: { messages: [] } }
+          }
+        ]
+      }
+    }
+  });
+  const duplicatePlan = await executeDiscoveredActionPlan(duplicate.deps, [
+    { id: "one", toolSlug: READ_ONE.slug, arguments: { query: "a" } },
+    { id: "two", toolSlug: READ_TWO.slug, arguments: { query: "b" } }
+  ]);
+  assert.equal(duplicatePlan.status, "failed");
+  assert.deepEqual(
+    duplicatePlan.results.map((item) => item.status),
+    ["failed", "failed"]
+  );
+});
+
+test("a dependent action does not run after its dependency fails", async () => {
+  const { deps, calls } = planSetup({
+    resultFor: (slug) =>
+      slug === READ_ONE.slug
+        ? { resultType: "failed", data: {} }
+        : { resultType: "completed", data: { messages: [] } }
+  });
+  const plan = await executeDiscoveredActionPlan(deps, [
+    { id: "first", toolSlug: READ_ONE.slug, arguments: { query: "a" } },
+    {
+      id: "second",
+      toolSlug: READ_TWO.slug,
+      arguments: { query: "b" },
+      dependsOn: ["first"]
+    }
+  ]);
+  assert.equal(calls.length, 1);
+  assert.equal(plan.status, "failed");
+  assert.deepEqual(
+    plan.results.map((item) => [item.id, item.status]),
+    [
+      ["first", "failed"],
+      ["second", "skipped"]
+    ]
+  );
+});

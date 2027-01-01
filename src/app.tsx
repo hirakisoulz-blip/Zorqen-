@@ -237,10 +237,13 @@ interface AutomationRun {
   schedule_id: string;
   description: string;
   status:
+    | "scheduled"
     | "triggered"
-    | "failed"
+    | "running"
     | "completed"
+    | "failed"
     | "cancelled"
+    | "skipped"
     | "input_required"
     | "approval_required"
     | "partially_completed";
@@ -884,19 +887,25 @@ function HistoryPanel({ onLoad }: { onLoad: () => Promise<AutomationRun[]> }) {
                     {new Date(item.executed_at).toLocaleString()}
                   </Text>
                   <Text size="xs" variant="secondary">
-                    {item.status === "triggered"
-                      ? "Reminder triggered"
-                      : item.status === "completed"
-                        ? "Completed"
-                        : item.status === "cancelled"
-                          ? "Cancelled"
-                          : item.status === "input_required"
-                            ? "Waiting for your answer"
-                            : item.status === "approval_required"
-                              ? "Waiting for approval"
-                              : item.status === "partially_completed"
-                                ? "Partially completed"
-                                : "Failed"}
+                    {item.status === "scheduled"
+                      ? "Scheduled"
+                      : item.status === "triggered"
+                        ? "Reminder triggered"
+                        : item.status === "running"
+                          ? "Running"
+                          : item.status === "completed"
+                            ? "Completed"
+                            : item.status === "cancelled"
+                              ? "Cancelled"
+                              : item.status === "skipped"
+                                ? "Skipped"
+                                : item.status === "input_required"
+                                  ? "Waiting for your answer"
+                                  : item.status === "approval_required"
+                                    ? "Waiting for approval"
+                                    : item.status === "partially_completed"
+                                      ? "Partially completed"
+                                      : "Failed"}
                   </Text>
                 </div>
               </Surface>

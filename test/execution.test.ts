@@ -2711,6 +2711,12 @@ test("scheduled app workflows validate the plan, gate writes and refuse recurrin
     when: { type: "delayed", delayInSeconds: 3600 },
     actions: writePlan
   };
+  const unapproved = await scheduleTool.execute(oneTimeWrite, {
+    toolCallId: "call_schedule_unapproved"
+  });
+  assert.equal(unapproved.error, "approval_required");
+  assert.equal(scheduled.length, 1);
+  assert.equal(calls.execute.length, 0);
   const writeId = "call_schedule_write";
   assert.equal(
     await scheduleTool.needsApproval?.(oneTimeWrite, { toolCallId: writeId }),

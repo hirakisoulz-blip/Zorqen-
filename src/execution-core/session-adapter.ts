@@ -946,46 +946,71 @@ function extractBatchOutcome(
   envelopeData: unknown,
   group: PreparedPlanAction[]
 ): Array<{ ok: true; data: unknown } | { ok: false }> {
-  const envelope = plainRecord(envelopeData) ? envelopeData : {};
-  const rows = Array.isArray(envelope.results) ? envelope.results : [];
+  const failAll = (): Array<{ ok: false }> =>
+    group.map(() => ({ ok: false as const }));
+  if (!plainRecord(envelopeData)) return failAll();
+  const envelope = envelopeData;
+  if (!Array.isArray(envelope.results)) return failAll();
+  const rows = envelope.results;
+  // A missing, duplicate or unexpected row can mis-correlate outcomes. Require
+  // exactly one result for every action in the batch before trusting any row.
+  if (rows.length !== group.length) return failAll();
+  if (!rows.every((row) => plainRecord(row))) return failAll();
+  const typedRows = rows as Array<Record<string, unknown>>;
+
+  const hasAnyIndex = typedRows.some((row) => row.index !== undefined);
+  if (
+    hasAnyIndex &&
+    typedRows.some(
+      (row) =>
+        typeof row.index !== "number" ||
+        !Number.isInteger(row.index) ||
+        row.index < 0 ||
+        row.index >= group.length
+    )
+  ) {
+    return failAll();
+  }
+  const seenIndexes = new Set<number>();
+  if (hasAnyIndex) {
+    for (const row of typedRows) {
+      const index = row.index as number;
+      if (seenIndexes.has(index)) return failAll();
+      seenIndexes.add(index);
+    }
+    if (seenIndexes.size !== group.length) return failAll();
+  }
+
+  const rowSlug = (row: Record<string, unknown>): unknown =>
+    row.tool_slug ?? row.toolSlug ?? row.slug;
   const used = new Set<number>();
   const aligned: Array<Record<string, unknown>> = [];
   for (const [index, prepared] of group.entries()) {
     let rowIndex = -1;
-    for (let i = 0; i < rows.length; i += 1) {
-      if (used.has(i) || !plainRecord(rows[i])) continue;
-      const row = rows[i] as Record<string, unknown>;
-      if (row.index === index) {
-        rowIndex = i;
-        break;
-      }
-    }
-    if (rowIndex === -1) {
-      for (let i = 0; i < rows.length; i += 1) {
-        if (used.has(i) || !plainRecord(rows[i])) continue;
-        const row = rows[i] as Record<string, unknown>;
-        if (
-          (row.tool_slug ?? row.toolSlug ?? row.slug) === prepared.tool.slug
-        ) {
+    if (hasAnyIndex) {
+      rowIndex = typedRows.findIndex((row) => row.index === index);
+      if (rowIndex === -1) return failAll();
+    } else {
+      for (let i = 0; i < typedRows.length; i += 1) {
+        if (used.has(i)) continue;
+        if (rowSlug(typedRows[i]!) === prepared.tool.slug) {
           rowIndex = i;
           break;
         }
       }
     }
-    if (rowIndex === -1) {
-      return group.map(() => ({ ok: false as const }));
-    }
+    if (rowIndex === -1 || used.has(rowIndex)) return failAll();
+    const row = typedRows[rowIndex]!;
+    if (rowSlug(row) !== prepared.tool.slug) return failAll();
     used.add(rowIndex);
-    aligned.push(rows[rowIndex] as Record<string, unknown>);
+    aligned.push(row);
   }
-  if (used.size !== group.length) {
-    return group.map(() => ({ ok: false as const }));
-  }
+  if (used.size !== group.length) return failAll();
   return group.map((prepared, index) => {
     try {
       return {
         ok: true as const,
-        data: extractRowData(aligned[index], prepared.tool.slug)
+        data: extractRowData(aligned[index]!, prepared.tool.slug)
       };
     } catch {
       return { ok: false as const };
