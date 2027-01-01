@@ -186,8 +186,9 @@ export function createFakeClient(options: FakeOptions = {}) {
         const tool_schemas: Record<string, unknown> = {};
         for (const value of slugs) {
           if (typeof value !== "string") continue;
-          const raw = await client.tools.getRawComposioToolBySlug(value);
-          const item = raw as Record<string, unknown>;
+          const rows = await client.tools.getRawComposioTools({ tools: [value] });
+          const item = rows[0] as Record<string, unknown> | undefined;
+          if (!item) continue;
           tool_schemas[value] = {
             slug: item.slug,
             toolkit: (item.toolkit as Record<string, unknown> | undefined)?.slug,
