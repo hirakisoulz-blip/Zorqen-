@@ -1178,8 +1178,9 @@ test("rejects empty, oversized, or control-character workflow session IDs", () =
   }
 });
 
-
-test("discovery diagnostics identify the failing stage without logging provider IDs", async () => {
+test(
+  "discovery diagnostics identify the failing stage without logging provider IDs",
+  async () => {
   const providerSessionId = "trs_bad\nvalue";
   const { client } = createFakeClient({
     searchResponse: {
@@ -1210,4 +1211,5 @@ test("discovery diagnostics identify the failing stage without logging provider 
   assert.ok(output.includes("validate_workflow_session"));
   assert.ok(output.includes("matchesPreviousValidation"));
   assert.ok(!output.includes(providerSessionId));
-});
+  }
+);
