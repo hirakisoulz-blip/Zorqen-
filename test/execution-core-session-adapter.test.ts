@@ -63,7 +63,11 @@ function setup(
         }
       ]
     }),
-    executeMeta: async (slug: string, args: unknown, executeOptions?: unknown) => {
+    executeMeta: async (
+      slug: string,
+      args: unknown,
+      executeOptions?: unknown
+    ) => {
       calls.push({ slug, args, options: executeOptions });
       const nextError = executionErrors.shift();
       if (nextError) throw nextError;
@@ -266,8 +270,7 @@ test("rejects a session returned for a different Composio user", async () => {
   await assert.rejects(
     executeDiscoveredAction(deps, TOOL.slug, { query: "from:github" }),
     (error: unknown) =>
-      error instanceof ComposioSetupError &&
-      error.code === "invalid_identity"
+      error instanceof ComposioSetupError && error.code === "invalid_identity"
   );
   assert.equal(calls.length, 0);
   assert.equal(accessCalls.length, 1);

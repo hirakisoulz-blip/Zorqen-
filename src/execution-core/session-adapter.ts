@@ -13,7 +13,11 @@ import {
   discoveredToolMatchesToolkit,
   executionPermissionFor
 } from "../discovered-tool-policy";
-import { projectGenericResult, projectGmailResult, projectGoogleCalendarResult } from "../result-projection";
+import {
+  projectGenericResult,
+  projectGmailResult,
+  projectGoogleCalendarResult
+} from "../result-projection";
 import { ExecutionSchemaError, validateExecutionArguments } from "./arguments";
 
 export interface SessionAdapterLimits {
@@ -65,7 +69,13 @@ function safeInputRequests(value: unknown): Record<string, unknown> | null {
   for (const [id, raw] of Object.entries(value)) {
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id) || !plainRecord(raw)) return null;
     const request: Record<string, unknown> = {};
-    for (const key of ["type", "mode", "message", "requestedSchema", "requested_schema"]) {
+    for (const key of [
+      "type",
+      "mode",
+      "message",
+      "requestedSchema",
+      "requested_schema"
+    ]) {
       if (raw[key] !== undefined) request[key] = raw[key];
     }
     if (
@@ -169,7 +179,8 @@ function inputRequiredState(error: unknown): {
     inputRequests?: unknown;
     requestState?: unknown;
   };
-  if (typeof value.requestState !== "string" || !value.requestState) return null;
+  if (typeof value.requestState !== "string" || !value.requestState)
+    return null;
   return {
     inputRequests: value.inputRequests,
     requestState: value.requestState
@@ -192,9 +203,14 @@ function multiExecuteArguments(
   };
 }
 
-function projectActionResult(toolkit: string, toolSlug: string, data: unknown): unknown {
+function projectActionResult(
+  toolkit: string,
+  toolSlug: string,
+  data: unknown
+): unknown {
   if (toolkit === "gmail") return projectGmailResult(toolSlug, data);
-  if (toolkit === "googlecalendar") return projectGoogleCalendarResult(toolSlug, data);
+  if (toolkit === "googlecalendar")
+    return projectGoogleCalendarResult(toolSlug, data);
   return projectGenericResult(data);
 }
 
@@ -457,7 +473,11 @@ export async function executeDiscoveredAction(
       status: "completed",
       toolSlug: tool.slug,
       toolkit: tool.toolkit,
-      data: projectActionResult(tool.toolkit, tool.slug, extractActionResult(result.data, tool.slug))
+      data: projectActionResult(
+        tool.toolkit,
+        tool.slug,
+        extractActionResult(result.data, tool.slug)
+      )
     };
   } catch (error) {
     const pending = inputRequiredState(error);
@@ -544,11 +564,10 @@ export async function resumeDiscoveredAction(
       );
     }
     try {
-      validateExecutionArguments(
-        record.inputSchema,
-        record.arguments,
-        { ...DEFAULT_SESSION_ADAPTER_LIMITS, ...deps.limits }
-      );
+      validateExecutionArguments(record.inputSchema, record.arguments, {
+        ...DEFAULT_SESSION_ADAPTER_LIMITS,
+        ...deps.limits
+      });
     } catch {
       return fail(
         "invalid_continuation",
@@ -687,4 +706,3 @@ export async function resumeDiscoveredAction(
     }
   });
 }
-
