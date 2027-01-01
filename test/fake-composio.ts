@@ -109,6 +109,7 @@ export function createFakeClient(options: FakeOptions = {}) {
     deleted: [] as string[],
     completed: [] as Array<{ userId: string; sessionUri: string }>,
     search: [] as Array<{ query: string; toolkits?: string[] }>,
+    meta: [] as Array<{ slug: string; arguments: Record<string, unknown>; inputResponses?: Record<string, unknown>; requestState?: unknown }>,
     retrieveTool: [] as string[],
     retrieveTools: [] as string[][],
     execute: [] as Array<{
@@ -156,6 +157,74 @@ export function createFakeClient(options: FakeOptions = {}) {
       };
     },
     tools: async () => options.metaTools ?? defaultMetaTools(),
+    executeMeta: async (
+      slug: string,
+      args: Record<string, unknown> = {},
+      executeOptions?: { inputResponses?: Record<string, unknown>; requestState?: unknown }
+    ) => {
+      calls.meta.push({
+        slug,
+        arguments: args,
+        inputResponses: executeOptions?.inputResponses,
+        requestState: executeOptions?.requestState
+      });
+      const allowed = (calls.create.at(-1)?.config.toolkits ?? []) as string[];
+      if (slug === "COMPOSIO_SEARCH_TOOLS") {
+        const queries = Array.isArray(args.queries) ? args.queries : [];
+        const first = queries[0] && typeof queries[0] === "object"
+          ? queries[0] as Record<string, unknown>
+          : {};
+        const query = typeof first.use_case === "string" ? first.use_case : "";
+        const found = await session.search({ query, toolkits: allowed });
+        return {
+          resultType: "completed",
+          data: { ...found, session_id: "workflow_test" }
+        };
+      }
+      if (slug === "COMPOSIO_GET_TOOL_SCHEMAS") {
+        const slugs = Array.isArray(args.tool_slugs) ? args.tool_slugs : [];
+        const tool_schemas: Record<string, unknown> = {};
+        for (const value of slugs) {
+          if (typeof value !== "string") continue;
+          const raw = await client.tools.getRawComposioToolBySlug(value);
+          const item = raw as Record<string, unknown>;
+          tool_schemas[value] = {
+            slug: item.slug,
+            toolkit: (item.toolkit as Record<string, unknown> | undefined)?.slug,
+            description: item.description,
+            input_schema: item.inputParameters
+          };
+        }
+        return { resultType: "completed", data: { tool_schemas } };
+      }
+      if (slug === "COMPOSIO_MULTI_EXECUTE_TOOL") {
+        const rows = Array.isArray(args.tools) ? args.tools : [];
+        if (rows.length !== 1) {
+          return { resultType: "completed", data: { successful: false, results: [] } };
+        }
+        const item = rows[0] && typeof rows[0] === "object"
+          ? rows[0] as Record<string, unknown>
+          : {};
+        const toolSlug = typeof item.tool_slug === "string" ? item.tool_slug : "";
+        const toolArgs = item.arguments && typeof item.arguments === "object"
+          ? item.arguments as Record<string, unknown>
+          : {};
+        const result = await session.execute(toolSlug, toolArgs, executeOptions);
+        return {
+          resultType: "completed",
+          data: {
+            successful: result.resultType === "completed",
+            results: [{
+              tool_slug: toolSlug,
+              successful: result.resultType === "completed",
+              data: result.data,
+              error: result.error
+            }]
+          }
+        };
+      }
+      throw new Error("Unexpected meta-tool: " + slug);
+    },
     search: async (params: { query: string; toolkits?: string[] }) => {
       calls.search.push(params);
       mustFail("search");
