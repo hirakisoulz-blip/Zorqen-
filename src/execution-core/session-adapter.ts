@@ -41,7 +41,7 @@ export interface SessionAdapterContinuation {
   toolSlug: string;
   toolkit: string;
   arguments: Record<string, unknown>;
-  requestState: unknown;
+  requestState: string;
   inputRequests: Record<string, unknown>;
   expiresAt: number;
 }
@@ -156,7 +156,7 @@ function continuationKey(userId: string, continuationId: string): string {
 
 function inputRequiredState(error: unknown): {
   inputRequests: unknown;
-  requestState: unknown;
+  requestState: string;
 } | null {
   if (
     !error ||
@@ -169,7 +169,7 @@ function inputRequiredState(error: unknown): {
     inputRequests?: unknown;
     requestState?: unknown;
   };
-  if (value.requestState === undefined) return null;
+  if (typeof value.requestState !== "string" || !value.requestState) return null;
   return {
     inputRequests: value.inputRequests,
     requestState: value.requestState
@@ -620,7 +620,10 @@ export async function resumeDiscoveredAction(
           record.arguments,
           record.workflowSessionId
         ),
-        { inputResponses, requestState: record.requestState }
+        {
+          inputResponses,
+          requestState: record.requestState
+        } as Parameters<ComposioSession["executeMeta"]>[2]
       );
 
       if (result?.resultType === "failed" || result?.resultType === "blocked") {
