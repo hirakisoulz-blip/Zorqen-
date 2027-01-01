@@ -2233,7 +2233,7 @@ test("execution requires a key and at least one owner-allowlisted toolkit", () =
   );
 });
 
-test("the execution tool set exposes only the two generic app tools", () => {
+test("the execution tool set exposes only the generic run and resume tools", () => {
   const tools = createExecutionTools({
     env: fullEnv(),
     clerkUserId: "user_one",
