@@ -227,11 +227,7 @@ export class DiscoveryRegistry {
     // Composio owns this opaque identifier. Keep only basic bounds here;
     // provider-issued punctuation is not interpreted by Zorqen.
     const sessionId = value.trim();
-    if (
-      !sessionId ||
-      sessionId.length > 512 ||
-      hasControlCharacters(sessionId)
-    ) {
+    if (!sessionId || sessionId.length > 512 || hasControlCharacters(sessionId)) {
       throw new ComposioSetupError(
         "discovery_failed",
         "Composio did not return a valid workflow session."
