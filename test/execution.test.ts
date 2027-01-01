@@ -28,7 +28,6 @@ import {
   executionSystemPrompt,
   isExecutionConfigured
 } from "../src/execution-tools.ts";
-import { DurableWriteApprovalStore } from "../src/approval-store.ts";
 import {
   MAX_PROJECTED_BODY,
   MAX_PROJECTED_PREVIEW,
