@@ -163,6 +163,45 @@ test("refuses an action when the user's app connection is inactive", async () =>
   assert.equal(calls.length, 0);
 });
 
+test("keeps each discovered action bound to its own search workflow", async () => {
+  const registry = new DiscoveryRegistry("user_one");
+  registry.setWorkflowSessionId("trs_first_search");
+  registry.remember([TOOL]);
+  registry.setWorkflowSessionId("trs_second_search");
+  registry.remember([
+    {
+      ...TOOL,
+      slug: "GMAIL_LIST_LABELS",
+      description: "List Gmail labels."
+    }
+  ]);
+  assert.equal(
+    registry.getWorkflowSessionIdForTool(TOOL.slug),
+    "trs_first_search"
+  );
+  assert.equal(
+    registry.getWorkflowSessionIdForTool("GMAIL_LIST_LABELS"),
+    "trs_second_search"
+  );
+});
+
+test("blocks write actions until an explicit approval flow exists", async () => {
+  const writeTool: DiscoveredTool = {
+    ...TOOL,
+    slug: "GMAIL_SEND_EMAIL",
+    description: "Send an email."
+  };
+  const { deps, calls, accessCalls } = setup({ tool: writeTool });
+  await assert.rejects(
+    executeDiscoveredAction(deps, writeTool.slug, { query: "test" }),
+    (error: unknown) =>
+      error instanceof ComposioSetupError &&
+      error.code === "not_allowed_action"
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(accessCalls.length, 0);
+});
+
 test("refuses execution when the discovery workflow has expired", async () => {
   const { deps, calls, accessCalls } = setup({ workflow: false });
   await assert.rejects(
