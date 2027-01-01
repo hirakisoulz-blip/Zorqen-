@@ -540,7 +540,7 @@ export interface AppToolResult {
   projected: boolean;
 }
 
-export interface AppToolInputRequired {
+export interface AppToolInputRequired extends Partial<AppToolResult> {
   inputRequired: true;
   continuationId: string;
   inputRequests: Record<string, unknown>;
