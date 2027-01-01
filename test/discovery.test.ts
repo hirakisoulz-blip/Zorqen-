@@ -1117,7 +1117,10 @@ test("keeps useful schemas larger than the old 12 KB cutoff", async () => {
     properties: Object.fromEntries(
       Array.from({ length: 250 }, (_, index) => [
         `field_${index}`,
-        { type: "string", description: `Input field number ${index} with useful detail` }
+        {
+          type: "string",
+          description: `Input field number ${index} with useful detail`
+        }
       ])
     )
   };
