@@ -18,8 +18,7 @@ import { isVerifiedClerkUserId } from "./auth";
 
 // ── Settings ──────────────────────────────────────────────────────────
 
-/** Prefix for every Zorqen-owned Composio user ID. */
-export const COMPOSIO_USER_PREFIX = "zorqen_";
+/** Composio uses the verified Clerk user ID directly as its user ID. */
 
 /** Toolkit slugs are lowercase: a letter, then letters, digits or underscores. */
 const TOOLKIT_SLUG_PATTERN = /^[a-z][a-z0-9_]{1,62}$/;
@@ -120,13 +119,13 @@ const BAD_ALLOWLIST_MESSAGE =
 // ── Identity ──────────────────────────────────────────────────────────
 
 /**
- * Derive the Composio user ID from a verified Clerk user ID.
+ * Use the verified Clerk user ID directly as the Composio user ID.
  *
- * The only input is the server-side Clerk identity. The check is the same
- * canonical rule the chat agent mapping uses (`isVerifiedClerkUserId`), so
- * both layers accept exactly the same IDs. The value is used unchanged: no
- * trim and no replacement. A missing or unusual ID is rejected instead of
- * cleaned up, so two users can never collapse into one Composio identity.
+ * The only input is the server-side Clerk identity. The same canonical
+ * validation used by chat routing applies here. The ID is returned exactly
+ * unchanged: no prefix, trim, or replacement. A missing or unusual ID is
+ * rejected instead of cleaned up, so two users can never collapse into one
+ * Composio identity.
  */
 export function composioUserId(clerkUserId: string): string {
   if (!isVerifiedClerkUserId(clerkUserId)) {
@@ -135,7 +134,7 @@ export function composioUserId(clerkUserId: string): string {
       "We could not confirm your account. Please sign in again."
     );
   }
-  return `${COMPOSIO_USER_PREFIX}${clerkUserId}`;
+  return clerkUserId;
 }
 
 // ── Toolkit allowlist ─────────────────────────────────────────────────
