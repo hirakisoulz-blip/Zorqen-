@@ -54,6 +54,13 @@ import {
 } from "./discovered-tool-policy";
 import { projectToolResult } from "./tool-policy";
 import { projectGenericResult } from "./result-projection";
+import {
+  type ComposioContinuationStore,
+  type ComposioInputContinuation,
+  publicInputRequests,
+  validateInputResponses,
+  COMPOSIO_CONTINUATION_TTL_MS
+} from "./execution-continuations";
 
 // ── Limits ────────────────────────────────────────────────────────────
 
@@ -533,8 +540,82 @@ export interface AppToolResult {
   projected: boolean;
 }
 
+export interface AppToolInputRequired {
+  inputRequired: true;
+  continuationId: string;
+  inputRequests: Record<string, unknown>;
+}
+
+function continuationKey(userId: string, continuationId: string): string {
+  return `composio:input-continuation:${userId}:${continuationId}`;
+}
+
+function inputRequiredError(
+  error: unknown
+): { inputRequests: unknown; requestState: unknown } | null {
+  if (
+    !error ||
+    typeof error !== "object" ||
+    (error as { name?: unknown }).name !== "ComposioToolInputRequiredError"
+  ) return null;
+  const value = error as { inputRequests?: unknown; requestState?: unknown };
+  if (value.requestState === undefined) return null;
+  return { inputRequests: value.inputRequests, requestState: value.requestState };
+}
+
+async function saveInputContinuation(
+  deps: AppToolDeps,
+  sessionId: string,
+  toolSlug: string,
+  toolkit: string,
+  args: Record<string, unknown>,
+  error: unknown
+): Promise<AppToolInputRequired | null> {
+  if (!deps.continuationStore) return null;
+  const required = inputRequiredError(error);
+  const inputRequests = publicInputRequests(required?.inputRequests);
+  if (!required || !inputRequests) return null;
+  const continuationId = crypto.randomUUID();
+  const record: ComposioInputContinuation = {
+    ownerUserId: deps.clerkUserId,
+    sessionId,
+    toolSlug,
+    toolkit,
+    arguments: args,
+    requestState: required.requestState,
+    inputRequests,
+    expiresAt: Date.now() + COMPOSIO_CONTINUATION_TTL_MS
+  };
+  await deps.continuationStore.put(
+    continuationKey(deps.clerkUserId, continuationId),
+    record
+  );
+  return { inputRequired: true, continuationId, inputRequests };
+}
+
+function projectCompletedResult(
+  toolkit: string,
+  toolSlug: string,
+  data: unknown
+): AppToolResult {
+  const projected = projectToolResult(toolkit, toolSlug, data);
+  const safeData = projected.projected
+    ? projected.data
+    : projectGenericResult(projected.data);
+  const bounded = boundToolOutput(safeData);
+  return {
+    toolSlug,
+    toolkit,
+    data: bounded.data,
+    truncated: bounded.truncated,
+    projected: true
+  };
+}
+
+
 export interface AppToolDeps {
   client: ComposioClient;
+  continuationStore?: ComposioContinuationStore;
   /** The verified Clerk user ID from this agent's own name. */
   clerkUserId: string;
   env: Pick<Env, "COMPOSIO_TOOLKITS">;
@@ -557,7 +638,7 @@ export async function runAppTool(
   deps: AppToolDeps,
   toolSlug: unknown,
   toolArguments: unknown
-): Promise<AppToolResult> {
+): Promise<AppToolResult | AppToolInputRequired> {
   // 1. Identity is checked first, against this registry's own owner.
   deps.registry.claim(deps.clerkUserId);
   const toolkits = allowlistFromEnv(deps.env);
@@ -727,16 +808,24 @@ export async function runAppTool(
   try {
     result = await session.execute(toolSlug, args);
   } catch (error) {
-    // Composio can pause a call for user input. Nothing has executed in this
-    // case. Zorqen does not enable an approval gate or resume opaque requests,
-    // so report this separately rather than pretending it failed or retrying.
+    // Composio guarantees that an input-required call has not executed. Keep
+    // its opaque state server-side and expose only a random continuation ID.
     if (
       error instanceof Error &&
       error.name === "ComposioToolInputRequiredError"
     ) {
+      const continuation = await saveInputContinuation(
+        deps,
+        session.sessionId,
+        toolSlug,
+        toolkit,
+        args,
+        error
+      );
+      if (continuation) return continuation;
       throw new ComposioSetupError(
         "input_required",
-        "The app requested additional input before running. Nothing was executed. Zorqen cannot continue this request yet."
+        "The app needs more information before it can run. Nothing was executed, and this request cannot be resumed safely."
       );
     }
 
@@ -790,16 +879,117 @@ export async function runAppTool(
 
   // 13. Use the toolkit projector when one exists; otherwise apply the generic
   //     secret-filtering projection. The size limit applies after projection.
-  const projected = projectToolResult(toolkit, toolSlug, result.data);
-  const safeData = projected.projected
-    ? projected.data
-    : projectGenericResult(projected.data);
-  const bounded = boundToolOutput(safeData);
-  return {
-    toolSlug,
-    toolkit,
-    data: bounded.data,
-    truncated: bounded.truncated,
-    projected: true
-  };
+  return projectCompletedResult(toolkit, toolSlug, result.data);
+}
+
+
+/**
+ * Resume one pending Composio input request. The continuation is scoped to
+ * the verified Clerk user, expires quickly, and is consumed before execution.
+ * If Composio asks another question, a fresh one-use continuation is issued.
+ */
+export async function resumeAppTool(
+  deps: AppToolDeps,
+  continuationId: unknown,
+  inputResponses: unknown
+): Promise<AppToolResult | AppToolInputRequired> {
+  deps.registry.claim(deps.clerkUserId);
+  composioUserId(deps.clerkUserId);
+  const toolkits = allowlistFromEnv(deps.env);
+  if (
+    typeof continuationId !== "string" ||
+    !/^[0-9a-f-]{36}$/i.test(continuationId) ||
+    !deps.continuationStore?.withLock
+  ) {
+    throw new ComposioSetupError(
+      "invalid_continuation",
+      "That request can no longer be continued. Start the action again if it is still needed."
+    );
+  }
+  const key = continuationKey(deps.clerkUserId, continuationId);
+  return deps.continuationStore.withLock(key, async () => {
+    const pending = await deps.continuationStore!.get(key);
+    if (
+      !pending ||
+      pending.ownerUserId !== deps.clerkUserId ||
+      pending.expiresAt <= Date.now() ||
+      !toolkits.includes(pending.toolkit) ||
+      !pending.sessionId ||
+      !isSafeToolSlug(pending.toolSlug)
+    ) {
+      await deps.continuationStore!.delete(key);
+      throw new ComposioSetupError(
+        "invalid_continuation",
+        "That request can no longer be continued. Start the action again if it is still needed."
+      );
+    }
+    const responses = validateInputResponses(
+      pending.inputRequests,
+      inputResponses
+    );
+    if (!responses) {
+      throw new ComposioSetupError(
+        "invalid_arguments",
+        "The requested answers were incomplete or invalid. Please answer each question and try again."
+      );
+    }
+
+    // Consume before the network call. A timeout or uncertain result must
+    // never allow a second submission of the same side effect.
+    await deps.continuationStore!.delete(key);
+    try {
+      const session = await deps.client.sessions.use(pending.sessionId);
+      const page = await session.toolkits({ toolkits: [pending.toolkit] });
+      const item = page.items.find((entry) => entry.slug === pending.toolkit);
+      if (!item?.connection?.isActive) {
+        throw new ComposioSetupError(
+          "not_connected",
+          "This app is no longer connected. Reconnect it before starting again."
+        );
+      }
+      const result = await session.execute(
+        pending.toolSlug,
+        pending.arguments,
+        {
+          inputResponses: responses,
+          requestState: pending.requestState
+        }
+      );
+      if (result?.resultType !== "completed") {
+        throw new ComposioSetupError(
+          "execution_failed",
+          "The app did not confirm that the action completed. Check the app before trying again."
+        );
+      }
+      return projectCompletedResult(
+        pending.toolkit,
+        pending.toolSlug,
+        result.data
+      );
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.name === "ComposioToolInputRequiredError"
+      ) {
+        const continuation = await saveInputContinuation(
+          deps,
+          pending.sessionId,
+          pending.toolSlug,
+          pending.toolkit,
+          pending.arguments,
+          error
+        );
+        if (continuation) return continuation;
+        throw new ComposioSetupError(
+          "input_required",
+          "The app needs more information before it can continue. Nothing was executed in this step."
+        );
+      }
+      if (error instanceof ComposioSetupError) throw error;
+      throw new ComposioSetupError(
+        "execution_failed",
+        "The app did not return a confirmed result. Check the app before trying again."
+      );
+    }
+  });
 }
