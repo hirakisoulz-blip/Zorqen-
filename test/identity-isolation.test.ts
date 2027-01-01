@@ -182,7 +182,7 @@ test("the Clerk agent identity and Composio identity use one deterministic user 
   for (const clerkUserId of ["user_alpha", "user_beta"]) {
     const agentName = agentNameForUser(clerkUserId);
     assert.equal(clerkUserIdFromAgentName(agentName), clerkUserId);
-    assert.equal(composioUserId(clerkUserId), `${clerkUserId}`);
+    assert.equal(composioUserId(clerkUserId), clerkUserId);
   }
   assert.notEqual(
     agentNameForUser("user_alpha"),
