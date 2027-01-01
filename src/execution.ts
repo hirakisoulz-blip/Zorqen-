@@ -574,8 +574,8 @@ async function saveInputContinuation(
   toolSlug: string,
   toolkit: string,
   args: Record<string, unknown>,
-  workflowSessionId: string,
-  error: unknown
+  error: unknown,
+  workflowSessionId: string
 ): Promise<AppToolInputRequired | null> {
   if (!deps.continuationStore) return null;
   const required = inputRequiredError(error);
