@@ -247,8 +247,7 @@ function normaliseRawTool(
       : undefined;
   const reportedToolkit =
     (typeof toolkitValue === "string" ? toolkitValue : undefined) ??
-    toolkitRecord?.slug ||
-    toolkitRecord?.name ??
+    (toolkitRecord?.slug || toolkitRecord?.name) ??
     tool.toolkitSlug ??
     tool.toolkit_slug;
   if (
