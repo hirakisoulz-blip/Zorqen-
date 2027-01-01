@@ -1,0 +1,275 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  ComposioSetupError,
+  type ComposioClient,
+  type ComposioSession
+} from "../src/composio.ts";
+import {
+  DiscoveryRegistry,
+  type DiscoveredTool
+} from "../src/discovery.ts";
+import {
+  executeDiscoveredAction,
+  type SessionAdapterDeps
+} from "../src/execution-core/session-adapter.ts";
+import type { ComposioInputContinuation } from "../src/execution-continuations.ts";
+
+const TOOL: DiscoveredTool = {
+  slug: "GMAIL_FETCH_EMAILS",
+  toolkit: "gmail",
+  description: "Search and list email messages.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      query: { type: "string", minLength: 1 },
+      max_results: { type: "integer", minimum: 1, maximum: 20 }
+    },
+    required: ["query"],
+    additionalProperties: false
+  },
+  knownPitfalls: [],
+  schemaAvailable: true
+};
+
+function setup(options: {
+  active?: boolean;
+  result?: unknown;
+  executeError?: unknown;
+  workflow?: boolean;
+  store?: {
+    put: (key: string, value: ComposioInputContinuation) => Promise<void>;
+  };
+} = {}) {
+  const registry = new DiscoveryRegistry("user_one");
+  registry.remember([TOOL]);
+  if (options.workflow !== false) {
+    registry.setWorkflowSessionId("trs_workflow_12345678");
+  }
+
+  const calls: Array<{ slug: string; args: unknown }> = [];
+  const accessCalls: unknown[] = [];
+  const fakeSession = {
+    sessionId: "session_123",
+    toolkits: async () => ({
+      items: [
+        {
+          slug: "gmail",
+          connection: { isActive: options.active !== false }
+        }
+      ]
+    }),
+    executeMeta: async (slug: string, args: unknown) => {
+      calls.push({ slug, args });
+      if (options.executeError) throw options.executeError;
+      return options.result ?? {
+        resultType: "completed",
+        data: {
+          results: [
+            {
+              tool_slug: "GMAIL_FETCH_EMAILS",
+              response: {
+                successful: true,
+                data: { messages: [{ subject: "GitHub notification" }] }
+              }
+            }
+          ]
+        }
+      };
+    }
+  } as unknown as ComposioSession;
+
+  const deps: SessionAdapterDeps = {
+    client: {} as ComposioClient,
+    clerkUserId: "user_one",
+    env: { COMPOSIO_TOOLKITS: "gmail" },
+    registry,
+    continuationStore: options.store
+      ? {
+          get: async () => undefined,
+          delete: async () => undefined,
+          put: options.store.put
+        }
+      : undefined,
+    createSession: async (_client, userId, _env, access) => {
+      accessCalls.push({ userId, access });
+      return { userId, session: fakeSession };
+    }
+  };
+
+  return { deps, calls, accessCalls, registry };
+}
+
+test("executes one discovered Gmail action through the session meta-tool", async () => {
+  const { deps, calls, accessCalls } = setup();
+  const result = await executeDiscoveredAction(deps, TOOL.slug, {
+    query: "from:github",
+    max_results: 5
+  });
+
+  assert.deepEqual(result, {
+    status: "completed",
+    toolSlug: TOOL.slug,
+    toolkit: "gmail",
+    data: { messages: [{ subject: "GitHub notification" }] }
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]?.slug, "COMPOSIO_MULTI_EXECUTE_TOOL");
+  const args = calls[0]?.args as {
+    tools: Array<{ tool_slug: string; arguments: Record<string, unknown> }>;
+    session_id: string;
+  };
+  assert.deepEqual(args.tools, [
+    {
+      tool_slug: TOOL.slug,
+      arguments: { query: "from:github", max_results: 5 }
+    }
+  ]);
+  assert.equal(args.session_id, "trs_workflow_12345678");
+  assert.deepEqual(accessCalls, [
+    {
+      userId: "user_one",
+      access: {
+        toolkits: ["gmail"],
+        tools: { gmail: { enable: [TOOL.slug] } },
+        blockWriteHints: true
+      }
+    }
+  ]);
+});
+
+test("refuses invalid arguments before creating a session or executing", async () => {
+  const { deps, calls, accessCalls } = setup();
+  await assert.rejects(
+    executeDiscoveredAction(deps, TOOL.slug, {
+      query: "from:github",
+      unexpected: true
+    }),
+    (error: unknown) =>
+      error instanceof ComposioSetupError &&
+      error.code === "invalid_arguments"
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(accessCalls.length, 0);
+});
+
+test("refuses an action when the user's app connection is inactive", async () => {
+  const { deps, calls } = setup({ active: false });
+  await assert.rejects(
+    executeDiscoveredAction(deps, TOOL.slug, { query: "from:github" }),
+    (error: unknown) =>
+      error instanceof ComposioSetupError && error.code === "not_connected"
+  );
+  assert.equal(calls.length, 0);
+});
+
+test("refuses execution when the discovery workflow has expired", async () => {
+  const { deps, calls, accessCalls } = setup({ workflow: false });
+  await assert.rejects(
+    executeDiscoveredAction(deps, TOOL.slug, { query: "from:github" }),
+    (error: unknown) =>
+      error instanceof ComposioSetupError &&
+      error.code === "schema_unavailable"
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(accessCalls.length, 0);
+});
+
+test("rejects a different user's registry before provider access", async () => {
+  const { deps, calls, accessCalls } = setup();
+  await assert.rejects(
+    executeDiscoveredAction(
+      { ...deps, clerkUserId: "user_two" },
+      TOOL.slug,
+      { query: "from:github" }
+    ),
+    (error: unknown) =>
+      error instanceof ComposioSetupError &&
+      error.code === "invalid_identity"
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(accessCalls.length, 0);
+});
+
+test("does not treat a failed session result as success", async () => {
+  const { deps, calls } = setup({
+    result: { resultType: "failed", data: { results: [] } }
+  });
+  await assert.rejects(
+    executeDiscoveredAction(deps, TOOL.slug, { query: "from:github" }),
+    (error: unknown) =>
+      error instanceof ComposioSetupError &&
+      error.code === "execution_failed"
+  );
+  assert.equal(calls.length, 1);
+});
+
+test("does not treat a blocked session result as success", async () => {
+  const { deps, calls } = setup({
+    result: {
+      resultType: "blocked",
+      blockReason: { type: "request_blocked" },
+      data: {}
+    }
+  });
+  await assert.rejects(
+    executeDiscoveredAction(deps, TOOL.slug, { query: "from:github" }),
+    (error: unknown) =>
+      error instanceof ComposioSetupError &&
+      error.code === "not_allowed_action"
+  );
+  assert.equal(calls.length, 1);
+});
+
+test("stores input-required state privately and returns only a continuation ID", async () => {
+  let saved: ComposioInputContinuation | undefined;
+  const inputError = Object.assign(new Error("private SDK error"), {
+    name: "ComposioToolInputRequiredError",
+    inputRequests: {
+      recipient: {
+        type: "text",
+        message: "Who should receive this?",
+        requestedSchema: { type: "string" }
+      }
+    },
+    requestState: { opaque: "provider-private-state" }
+  });
+  const { deps, calls } = setup({
+    executeError: inputError,
+    store: {
+      put: async (_key, value) => {
+        saved = value;
+      }
+    }
+  });
+  const result = await executeDiscoveredAction(deps, TOOL.slug, {
+    query: "from:github"
+  });
+
+  assert.equal(result.status, "input_required");
+  if (result.status !== "input_required") {
+    throw new Error("Expected input-required result");
+  }
+  assert.equal(result.inputRequests.recipient !== undefined, true);
+  assert.equal("requestState" in result, false);
+  assert.equal(saved?.requestState !== undefined, true);
+  assert.equal(saved?.ownerUserId, "user_one");
+  assert.equal(saved?.workflowSessionId, "trs_workflow_12345678");
+  assert.equal(calls.length, 1);
+});
+
+test("rejects a malformed multi-execute result", async () => {
+  const { deps, calls } = setup({
+    result: {
+      resultType: "completed",
+      data: { results: [] }
+    }
+  });
+  await assert.rejects(
+    executeDiscoveredAction(deps, TOOL.slug, { query: "from:github" }),
+    (error: unknown) =>
+      error instanceof ComposioSetupError &&
+      error.code === "execution_failed"
+  );
+  assert.equal(calls.length, 1);
+});
