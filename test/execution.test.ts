@@ -553,6 +553,56 @@ test("the profile and label reads also run", async () => {
   );
 });
 
+// ── Composio session result envelopes ─────────────────────────────────
+
+test("a Composio blocked result is reported as blocked and is never retried", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    executeResult: {
+      resultType: "blocked",
+      error: "blocked by a session hook",
+      data: {}
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_FETCH_EMAILS", {
+        query: "from:alice"
+      })
+    ),
+    "not_allowed_action"
+  );
+  assert.equal(calls.execute.length, 1);
+});
+
+test("a Composio failed result with empty error is still a failure and is never retried", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    executeResult: {
+      resultType: "failed",
+      error: null,
+      data: { successful: true }
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_FETCH_EMAILS", {
+        query: "from:alice"
+      })
+    ),
+    "execution_failed"
+  );
+  assert.equal(calls.execute.length, 1);
+});
+
 // ── No write path ─────────────────────────────────────────────────────
 
 test("destructive actions never reach the provider", async () => {
