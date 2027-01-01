@@ -10,7 +10,7 @@ import {
   executeDiscoveredAction,
   type SessionAdapterDeps
 } from "../src/execution-core/session-adapter.ts";
-import type { ComposioInputContinuation } from "../src/execution-continuations.ts";
+import type { SessionAdapterContinuation } from "../src/execution-core/session-adapter.ts";
 
 const TOOL: DiscoveredTool = {
   slug: "GMAIL_FETCH_EMAILS",
@@ -36,7 +36,7 @@ function setup(
     executeError?: unknown;
     workflow?: boolean;
     store?: {
-      put: (key: string, value: ComposioInputContinuation) => Promise<void>;
+      put: (key: string, value: SessionAdapterContinuation) => Promise<void>;
     };
   } = {}
 ) {
@@ -254,7 +254,7 @@ test("does not treat a blocked session result as success", async () => {
 });
 
 test("stores input-required state privately and returns only a continuation ID", async () => {
-  let saved: ComposioInputContinuation | undefined;
+  let saved: SessionAdapterContinuation | undefined;
   const inputError = Object.assign(new Error("private SDK error"), {
     name: "ComposioToolInputRequiredError",
     inputRequests: {
