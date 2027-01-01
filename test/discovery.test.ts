@@ -1169,12 +1169,7 @@ test("accepts opaque provider-issued workflow session IDs", () => {
 });
 
 test("rejects empty, oversized, or control-character workflow session IDs", () => {
-  for (const sessionId of [
-    "",
-    "   ",
-    "x".repeat(513),
-    "trs_bad\nvalue"
-  ]) {
+  for (const sessionId of ["", "   ", "x".repeat(513), "trs_bad\nvalue"]) {
     const registry = new DiscoveryRegistry("user_one");
     assert.equal(
       codeOf(() => registry.setWorkflowSessionId(sessionId)),
@@ -1183,38 +1178,34 @@ test("rejects empty, oversized, or control-character workflow session IDs", () =
   }
 });
 
-test(
-  "discovery diagnostics identify the failing stage without logging provider IDs",
-  async () => {
-    const providerSessionId = "trs_bad\nvalue";
-    const { client } = createFakeClient({
-      searchResponse: {
-        session_id: providerSessionId,
-        results: [],
-        tool_schemas: {},
-        toolkit_connection_statuses: []
-      }
-    });
-    const registry = new DiscoveryRegistry("user_one");
-    const originalError = console.error;
-    const diagnostics: string[] = [];
-    console.error = (...values: unknown[]) => {
-      diagnostics.push(values.map(String).join(" "));
-    };
-    try {
-      await assert.rejects(
-        searchAppTools(client, "user_one", "find emails", env(), registry),
-        (error: unknown) =>
-          error instanceof ComposioSetupError &&
-          error.code === "discovery_failed"
-      );
-    } finally {
-      console.error = originalError;
+test("discovery diagnostics identify the failing stage without logging provider IDs", async () => {
+  const providerSessionId = "trs_bad\nvalue";
+  const { client } = createFakeClient({
+    searchResponse: {
+      session_id: providerSessionId,
+      results: [],
+      tool_schemas: {},
+      toolkit_connection_statuses: []
     }
-    const output = diagnostics.join("\n");
-    assert.ok(output.includes("composio_discovery_failure"));
-    assert.ok(output.includes("validate_workflow_session"));
-    assert.ok(output.includes("matchesPreviousValidation"));
-    assert.ok(!output.includes(providerSessionId));
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  const originalError = console.error;
+  const diagnostics: string[] = [];
+  console.error = (...values: unknown[]) => {
+    diagnostics.push(values.map(String).join(" "));
+  };
+  try {
+    await assert.rejects(
+      searchAppTools(client, "user_one", "find emails", env(), registry),
+      (error: unknown) =>
+        error instanceof ComposioSetupError && error.code === "discovery_failed"
+    );
+  } finally {
+    console.error = originalError;
   }
-);
+  const output = diagnostics.join("\n");
+  assert.ok(output.includes("composio_discovery_failure"));
+  assert.ok(output.includes("validate_workflow_session"));
+  assert.ok(output.includes("matchesPreviousValidation"));
+  assert.ok(!output.includes(providerSessionId));
+});

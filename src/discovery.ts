@@ -227,7 +227,11 @@ export class DiscoveryRegistry {
     // Composio owns this opaque identifier. Keep only basic bounds here;
     // provider-issued punctuation is not interpreted by Zorqen.
     const sessionId = value.trim();
-    if (!sessionId || sessionId.length > 512 || hasControlCharacters(sessionId)) {
+    if (
+      !sessionId ||
+      sessionId.length > 512 ||
+      hasControlCharacters(sessionId)
+    ) {
       throw new ComposioSetupError(
         "discovery_failed",
         "Composio did not return a valid workflow session."
@@ -509,8 +513,9 @@ export async function searchAppTools(
     workflowSessionShape = {
       length: workflowSessionId.length,
       hasTrsPrefix: workflowSessionId.startsWith("trs_"),
-      matchesPreviousValidation:
-        /^[A-Za-z0-9_-]{8,256}$/.test(workflowSessionId),
+      matchesPreviousValidation: /^[A-Za-z0-9_-]{8,256}$/.test(
+        workflowSessionId
+      ),
       hasControlCharacters: hasControlCharacters(workflowSessionId)
     };
     stage = "validate_workflow_session";
@@ -524,8 +529,7 @@ export async function searchAppTools(
         event: "composio_discovery_failure",
         stage,
         errorName: error instanceof Error ? error.name : typeof error,
-        errorCode:
-          error instanceof ComposioSetupError ? error.code : undefined,
+        errorCode: error instanceof ComposioSetupError ? error.code : undefined,
         workflowSessionShape
       })
     );
