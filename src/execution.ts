@@ -532,13 +532,10 @@ export function boundToolOutput(data: unknown): {
  */
 function hasExplicitProviderFailure(data: unknown): boolean {
   if (!isPlainObject(data)) return false;
-  if (data.success === false || data.successful === false) return true;
-  if (typeof data.error === "string" && data.error.trim().length > 0) {
-    return true;
-  }
-  const status =
-    typeof data.status === "string" ? data.status.trim().toLowerCase() : "";
-  return ["error", "failed", "failure"].includes(status);
+  // Only explicit boolean failure flags are safe to interpret generically.
+  // Fields named "error" or "status" may be ordinary domain data for a tool
+  // (for example, an email delivery status or an error report being read).
+  return data.success === false || data.successful === false;
 }
 
 /** What one executed action returned. Provider detail is already removed. */

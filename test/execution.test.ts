@@ -626,6 +626,28 @@ test("a completed session envelope with an explicit provider failure is not repo
   assert.equal(calls.execute.length, 1);
 });
 
+test("a completed session envelope may contain ordinary error/status fields as tool data", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    executeResult: {
+      resultType: "completed",
+      data: { error: "an email reported an error", status: "failed", messages: [] }
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  const result = await runAppTool(
+    depsFor(client, registry),
+    "GMAIL_FETCH_EMAILS",
+    { query: "from:alice" }
+  );
+
+  assert.deepEqual(result.data, { messages: [] });
+  assert.equal(calls.execute.length, 1);
+});
+
 // ── No write path ─────────────────────────────────────────────────────
 
 test("destructive actions never reach the provider", async () => {
