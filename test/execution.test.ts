@@ -313,6 +313,9 @@ function depsFor(
     delete(key: string): Promise<void>;
   }
 ) {
+  if (!registry.getWorkflowSessionId()) {
+    registry.setWorkflowSessionId("workflow_test");
+  }
   return {
     client,
     clerkUserId: "user_one",
@@ -2339,27 +2342,29 @@ test("destructive actions remain blocked without calling the provider", async ()
   assert.equal(calls.execute.length, 0);
 });
 
-test("the execution modules contain no meta, proxy or direct execute call", () => {
+test("the execution modules use multi-execute without proxy or direct tools.execute", () => {
   for (const file of [
     "../src/execution.ts",
     "../src/execution-tools.ts",
     "../src/tool-policy.ts"
   ]) {
-    // Check the code only. Comments may name the calls that are absent.
     const text = readFileSync(new URL(file, import.meta.url), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/.*$/gm, "");
     for (const forbidden of [
-      "executeMeta(",
       "proxyExecute(",
       "tools.execute(",
       "runWorkbench(",
       "console.log(",
       "console.error(",
-      "COMPOSIO_MULTI_EXECUTE_TOOL",
       "COMPOSIO_REMOTE"
     ]) {
       assert.equal(text.includes(forbidden), false, `${file} has ${forbidden}`);
     }
   }
+  const executionSource = readFileSync(
+    new URL("../src/execution.ts", import.meta.url),
+    "utf8"
+  );
+  assert.ok(executionSource.includes('executeMeta("COMPOSIO_MULTI_EXECUTE_TOOL"'));
 });
