@@ -481,10 +481,9 @@ export async function searchAppTools(
   const toolkits = allowlistFromEnv(env);
   // Validate the identity before any request, so a bad ID fails closed.
   composioUserId(clerkUserId);
-  const cleanQuery = sanitizeQuery(query);
-
+  let cleanQuery: string;
   let response: SearchResponse;
-  let stage = "open_session";
+  let stage = "validate_search_query";
   let workflowSessionShape:
     | {
         length: number;
@@ -494,6 +493,8 @@ export async function searchAppTools(
       }
     | undefined;
   try {
+    cleanQuery = sanitizeQuery(query);
+    stage = "open_session";
     const { session } = await createUserSession(
       client,
       clerkUserId,
