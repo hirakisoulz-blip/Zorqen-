@@ -1017,6 +1017,8 @@ function Chat() {
   const [conversationsReady, setConversationsReady] = useState(false);
   const [showConversations, setShowConversations] = useState(false);
   const [input, setInput] = useState("");
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [isSending, setIsSending] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     // A sign-in return trip lands on the Apps tab.
@@ -1076,6 +1078,10 @@ function Chat() {
     useAgentChat({
       agent: conversationAgent,
       experimental_throttle: 100,
+      onError: () => {
+        setChatError("I couldn’t send that message. Please check your connection and try again.");
+        setIsSending(false);
+      },
       onToolCall: async ({ toolCall, addToolOutput }) => {
         if (toolCall.toolName === "getUserTimezone") {
           const now = new Date();
@@ -1137,7 +1143,8 @@ function Chat() {
     return Array.isArray(result) ? (result as AutomationRun[]) : [];
   }, [agent]);
 
-  const isStreaming = status === "streaming" || status === "submitted";
+  const isStreaming =
+    status === "streaming" || status === "submitted" || isSending;
 
   const startNewChat = useCallback(async () => {
     if (isStreaming || !accountConnected) return;
@@ -1233,8 +1240,10 @@ function Chat() {
 
   const send = useCallback(async () => {
     const text = input.trim();
-    if ((!text && attachments.length === 0) || isStreaming) return;
-    setInput("");
+    if ((!text && attachments.length === 0) || isStreaming || !connected) return;
+
+    setChatError(null);
+    setIsSending(true);
 
     const parts: Array<
       | { type: "text"; text: string }
@@ -1242,26 +1251,40 @@ function Chat() {
     > = [];
     if (text) parts.push({ type: "text", text });
 
-    for (const att of attachments) {
-      const dataUri = await fileToDataUri(att.file);
-      parts.push({ type: "file", mediaType: att.mediaType, url: dataUri });
+    try {
+      for (const att of attachments) {
+        const dataUri = await fileToDataUri(att.file);
+        parts.push({ type: "file", mediaType: att.mediaType, url: dataUri });
+      }
+    } catch {
+      setChatError("I couldn’t prepare your attachment. Your message hasn’t been sent; please try again.");
+      setIsSending(false);
+      return;
     }
 
-    for (const att of attachments) URL.revokeObjectURL(att.preview);
-    setAttachments([]);
-
-    sendMessage({ role: "user", parts });
-    if (text && activeConversationId) {
-      void agent
-        .call("setConversationTitleFromMessage", [activeConversationId, text])
-        .then(() => refreshConversations())
-        .catch(() => undefined);
+    setInput("");
+    try {
+      await Promise.resolve(sendMessage({ role: "user", parts }));
+      for (const att of attachments) URL.revokeObjectURL(att.preview);
+      setAttachments([]);
+      if (text && activeConversationId) {
+        void agent
+          .call("setConversationTitleFromMessage", [activeConversationId, text])
+          .then(() => refreshConversations())
+          .catch(() => undefined);
+      }
+      if (textareaRef.current) textareaRef.current.style.height = "auto";
+    } catch {
+      setInput((current) => current || text);
+      setChatError("I couldn’t send that message. Your text has been restored; please try again.");
+    } finally {
+      setIsSending(false);
     }
-    if (textareaRef.current) textareaRef.current.style.height = "auto";
   }, [
     input,
     attachments,
     isStreaming,
+    connected,
     sendMessage,
     activeConversationId,
     agent,
@@ -1577,6 +1600,25 @@ function Chat() {
                     );
                   })}
 
+                  {isStreaming &&
+                    messages[messages.length - 1]?.role !== "assistant" && (
+                      <div className="flex justify-start">
+                        <Surface className="max-w-[85%] px-4 py-2.5 rounded-xl ring ring-kumo-line">
+                          <Text size="sm" variant="secondary">
+                            Zorqen is working…
+                          </Text>
+                        </Surface>
+                      </div>
+                    )}
+                  {chatError && (
+                    <div className="flex justify-start" role="alert">
+                      <Surface className="max-w-[85%] px-4 py-2.5 rounded-xl ring ring-kumo-danger">
+                        <Text size="sm" variant="secondary">
+                          {chatError}
+                        </Text>
+                      </Surface>
+                    </div>
+                  )}
                   <div ref={messagesEndRef} />
                 </div>
               </div>
