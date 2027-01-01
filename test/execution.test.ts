@@ -52,7 +52,7 @@ import { createFakeClient, type FakeSearchTool } from "./fake-composio.ts";
 
 const ACCOUNT = {
   id: "ca_gmail",
-  userId: "zorqen_user_one",
+  userId: "user_one",
   toolkit: "gmail",
   status: "ACTIVE"
 };
@@ -489,7 +489,7 @@ test("the session is narrowed by toolkit and policy, with no proxy", async () =>
   assert.ok(config.tags?.disable?.includes("updateHint"));
   assert.equal(config.sandbox?.enable, false);
   assert.equal(config.proxyExecute, undefined);
-  assert.equal(calls.create.at(-1)?.userId, "zorqen_user_one");
+  assert.equal(calls.create.at(-1)?.userId, "user_one");
 });
 
 test("the read-only schema is filled from the catalogue when memory has none", async () => {
@@ -1613,9 +1613,9 @@ test("a tool call can never pick another user", async () => {
   });
 
   assert.equal(result.untrustedData, true);
-  assert.equal(calls.create.at(-1)?.userId, "zorqen_user_one");
+  assert.equal(calls.create.at(-1)?.userId, "user_one");
   assert.equal(
-    calls.create.some((call) => call.userId === "zorqen_user_two"),
+    calls.create.some((call) => call.userId === "user_two"),
     false
   );
   assert.deepEqual(calls.execute[0]?.toolkits, ["gmail"]);
