@@ -213,13 +213,19 @@ export function createFakeClient(options: FakeOptions = {}) {
         return {
           resultType: "completed",
           data: {
-            successful: result.resultType === "completed",
             results: [{
               tool_slug: toolSlug,
-              successful: result.resultType === "completed",
-              data: result.data,
-              error: result.error
-            }]
+              index: 0,
+              response: {
+                successful: result.resultType === "completed",
+                data: result.data,
+                error: result.error
+              },
+              ...(result.error ? { error: result.error } : {})
+            }],
+            total_count: 1,
+            success_count: result.resultType === "completed" ? 1 : 0,
+            error_count: result.resultType === "completed" ? 0 : 1
           }
         };
       }
