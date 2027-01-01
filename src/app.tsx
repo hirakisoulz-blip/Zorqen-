@@ -1019,6 +1019,7 @@ function Chat() {
   const [input, setInput] = useState("");
   const [chatError, setChatError] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
+  const pendingMessageTextRef = useRef("");
   const [showSettings, setShowSettings] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     // A sign-in return trip lands on the Apps tab.
@@ -1079,7 +1080,15 @@ function Chat() {
       agent: conversationAgent,
       experimental_throttle: 100,
       onError: () => {
-        setChatError("I couldn’t send that message. Please check your connection and try again.");
+        setChatError(
+          "I couldn’t send that message. Please check your connection and try again."
+        );
+        setInput((current) => current || pendingMessageTextRef.current);
+        pendingMessageTextRef.current = "";
+        setIsSending(false);
+      },
+      onFinish: () => {
+        pendingMessageTextRef.current = "";
         setIsSending(false);
       },
       onToolCall: async ({ toolCall, addToolOutput }) => {
@@ -1243,6 +1252,7 @@ function Chat() {
     if ((!text && attachments.length === 0) || isStreaming || !connected) return;
 
     setChatError(null);
+    pendingMessageTextRef.current = text;
     setIsSending(true);
 
     const parts: Array<
@@ -1257,7 +1267,10 @@ function Chat() {
         parts.push({ type: "file", mediaType: att.mediaType, url: dataUri });
       }
     } catch {
-      setChatError("I couldn’t prepare your attachment. Your message hasn’t been sent; please try again.");
+      setChatError(
+        "I couldn’t prepare your attachment. Your message hasn’t been sent; please try again."
+      );
+      pendingMessageTextRef.current = "";
       setIsSending(false);
       return;
     }
@@ -1276,7 +1289,10 @@ function Chat() {
       if (textareaRef.current) textareaRef.current.style.height = "auto";
     } catch {
       setInput((current) => current || text);
-      setChatError("I couldn’t send that message. Your text has been restored; please try again.");
+      setChatError(
+        "I couldn’t send that message. Your text has been restored; please try again."
+      );
+      pendingMessageTextRef.current = "";
     } finally {
       setIsSending(false);
     }
