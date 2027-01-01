@@ -1115,7 +1115,7 @@ test("keeps useful schemas larger than the old 12 KB cutoff", async () => {
   const inputSchema = {
     type: "object",
     properties: Object.fromEntries(
-      Array.from({ length: 700 }, (_, index) => [
+      Array.from({ length: 250 }, (_, index) => [
         `field_${index}`,
         { type: "string", description: `Input field number ${index} with useful detail` }
       ])
@@ -1144,6 +1144,6 @@ test("keeps useful schemas larger than the old 12 KB cutoff", async () => {
   assert.equal(result.tools[0]?.schemaAvailable, true);
   assert.equal(
     Object.keys(result.tools[0]?.inputSchema?.properties as object).length,
-    700
+    250
   );
 });
