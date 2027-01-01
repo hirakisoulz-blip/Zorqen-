@@ -571,11 +571,11 @@ function inputRequiredError(
 async function saveInputContinuation(
   deps: AppToolDeps,
   sessionId: string,
+  workflowSessionId: string,
   toolSlug: string,
   toolkit: string,
   args: Record<string, unknown>,
-  error: unknown,
-  workflowSessionId: string
+  error: unknown
 ): Promise<AppToolInputRequired | null> {
   if (!deps.continuationStore) return null;
   const required = inputRequiredError(error);
