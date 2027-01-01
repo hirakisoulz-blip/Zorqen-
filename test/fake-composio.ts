@@ -186,14 +186,19 @@ export function createFakeClient(options: FakeOptions = {}) {
         const tool_schemas: Record<string, unknown> = {};
         for (const value of slugs) {
           if (typeof value !== "string") continue;
-          const rows = await client.tools.getRawComposioTools({ tools: [value] });
+          const response = await client.tools.getRawComposioTools({ tools: [value] });
+          const rows = Array.isArray(response)
+            ? response
+            : Array.isArray((response as { items?: unknown[] }).items)
+              ? (response as { items: unknown[] }).items
+              : [];
           const item = rows[0] as Record<string, unknown> | undefined;
           if (!item) continue;
           tool_schemas[value] = {
             slug: item.slug,
             toolkit: (item.toolkit as Record<string, unknown> | undefined)?.slug,
             description: item.description,
-            input_schema: item.inputParameters
+            input_schema: item.inputParameters ?? item.input_parameters
           };
         }
         return { resultType: "completed", data: { tool_schemas } };
@@ -212,7 +217,7 @@ export function createFakeClient(options: FakeOptions = {}) {
           : {};
         const result = await session.execute(toolSlug, toolArgs, executeOptions);
         return {
-          resultType: "completed",
+          resultType: result.resultType,
           data: {
             results: [{
               tool_slug: toolSlug,
@@ -493,7 +498,9 @@ export function createFakeClient(options: FakeOptions = {}) {
               slug: tool.catalogueToolkit ?? tool.toolkit,
               name: tool.catalogueToolkit ?? tool.toolkit
             },
-            inputParameters: tool.fullSchema ?? tool.inputSchema
+            inputParameters: tool.emptySingleSchema
+              ? undefined
+              : tool.fullSchema ?? tool.inputSchema
           }))
           .filter((tool) => tool.inputParameters);
       }
