@@ -13,7 +13,11 @@ import { isToolUIPart, type UIMessage } from "ai";
 import type { ChatAgent, ConversationAgent } from "./server";
 import { formatLocalDateTimeWithOffset } from "./automations";
 import { ActivityCard, ApprovalCard } from "./chat-parts";
-import { cleanAnswer, isVisibleChatPart } from "./presentation";
+import {
+  cleanAnswer,
+  failureMessage,
+  isVisibleChatPart
+} from "./presentation";
 import {
   Badge,
   Button,
@@ -1448,6 +1452,14 @@ function Chat() {
                     const isLastAssistant =
                       message.role === "assistant" &&
                       index === messages.length - 1;
+                    // A failed app action is authoritative for this turn.
+                    // Suppress any model-written success claim that follows it.
+                    const hasFailedAppAction = message.parts.some(
+                      (part) =>
+                        isToolUIPart(part) &&
+                        (part.state === "output-error" ||
+                          failureMessage(part.output) !== null)
+                    );
 
                     return (
                       <div key={message.id} className="space-y-2">
@@ -1500,6 +1512,7 @@ function Chat() {
                           }
 
                           if (part.type === "text") {
+                            if (!isUser && hasFailedAppAction) return null;
                             const answer = isUser
                               ? part.text
                               : cleanAnswer(part.text);
