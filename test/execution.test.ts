@@ -635,7 +635,11 @@ test("a completed session envelope may contain ordinary error/status fields as t
     accounts: [ACCOUNT],
     executeResult: {
       resultType: "completed",
-      data: { error: "an email reported an error", status: "failed", messages: [] }
+      data: {
+        error: "an email reported an error",
+        status: "failed",
+        messages: []
+      }
     }
   });
   const registry = new DiscoveryRegistry("user_one");
