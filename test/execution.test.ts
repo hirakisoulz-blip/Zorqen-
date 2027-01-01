@@ -603,6 +603,29 @@ test("a Composio failed result with empty error is still a failure and is never 
   assert.equal(calls.execute.length, 1);
 });
 
+test("a completed session envelope with an explicit provider failure is not reported as success", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    executeResult: {
+      resultType: "completed",
+      data: { successful: false, error: "provider rejected the request" }
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_FETCH_EMAILS", {
+        query: "from:alice"
+      })
+    ),
+    "execution_failed"
+  );
+  assert.equal(calls.execute.length, 1);
+});
+
 // ── No write path ─────────────────────────────────────────────────────
 
 test("destructive actions never reach the provider", async () => {

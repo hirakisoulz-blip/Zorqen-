@@ -523,6 +523,24 @@ export function boundToolOutput(data: unknown): {
 
 // ── Execution ─────────────────────────────────────────────────────────
 
+/**
+ * Detect an explicit failure in a tool-specific payload.
+ *
+ * This is a negative-only check: payload fields never override a failed
+ * session result, and a missing/true "successful" field never proves success.
+ * Tool-specific output remains untrusted and is not exposed in these logs.
+ */
+function hasExplicitProviderFailure(data: unknown): boolean {
+  if (!isPlainObject(data)) return false;
+  if (data.success === false || data.successful === false) return true;
+  if (typeof data.error === "string" && data.error.trim().length > 0) {
+    return true;
+  }
+  const status =
+    typeof data.status === "string" ? data.status.trim().toLowerCase() : "";
+  return ["error", "failed", "failure"].includes(status);
+}
+
 /** What one executed action returned. Provider detail is already removed. */
 export interface AppToolResult {
   toolSlug: string;
@@ -787,7 +805,23 @@ export async function runAppTool(
     );
   }
 
-  // 12. Only a completed result is returned, and only in bounded form.
+  // A completed Composio envelope is necessary, but a clear negative
+  // provider payload is not success. Do not infer success from a missing or
+  // positive payload flag; only inspect explicit failure indicators.
+  if (hasExplicitProviderFailure(result.data)) {
+    console.error("[zorqen] Composio returned an explicit provider failure", {
+      toolkit,
+      toolSlug,
+      ...(logId ? { logId } : {})
+    });
+    throw new ComposioSetupError(
+      "execution_failed",
+      "The app returned a failure in its result. Check the app before trying again."
+    );
+  }
+
+  // 12. Only a completed result without an explicit provider failure is
+  // returned, and only in bounded form.
 
   // 13. Use the toolkit projector when one exists; otherwise apply the generic
   //     secret-filtering projection. The size limit applies after projection.
