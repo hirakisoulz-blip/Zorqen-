@@ -729,7 +729,7 @@ export async function runAppTool(
   } catch (error) {
     // Keep diagnostics useful without logging arguments, account/user IDs,
     // provider messages or connected-app content.
-    console.error("[zorqen] Composio session execution threw", {
+    console.warn("[zorqen] Composio session execution threw", {
       toolkit,
       toolSlug,
       errorName:
@@ -761,7 +761,7 @@ export async function runAppTool(
   }
 
   if (result?.resultType === "failed") {
-    console.error("[zorqen] Composio session execution failed", {
+    console.warn("[zorqen] Composio session execution failed", {
       toolkit,
       toolSlug,
       hasProviderError: typeof result.error === "string" && result.error.length > 0,
@@ -776,7 +776,7 @@ export async function runAppTool(
   // Unknown or missing statuses are not success. Do not inspect data fields
   // such as successful: they are tool-specific and not part of the envelope.
   if (result?.resultType !== "completed") {
-    console.error("[zorqen] Composio returned an unknown execution status", {
+    console.warn("[zorqen] Composio returned an unknown execution status", {
       toolkit,
       toolSlug,
       ...(logId ? { logId } : {})

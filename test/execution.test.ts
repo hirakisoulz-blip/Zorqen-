@@ -621,7 +621,7 @@ test("a completed session envelope trusts resultType even when tool data has a f
     { query: "from:alice" }
   );
 
-  assert.deepEqual(result.data, { messages: [] });
+  assert.deepEqual(result.data, { messages: [], count: 0, hasMore: false });
   assert.equal(calls.execute.length, 1);
 });
 
@@ -643,7 +643,7 @@ test("a completed session envelope may contain ordinary error/status fields as t
     { query: "from:alice" }
   );
 
-  assert.deepEqual(result.data, { messages: [] });
+  assert.deepEqual(result.data, { messages: [], count: 0, hasMore: false });
   assert.equal(calls.execute.length, 1);
 });
 
