@@ -225,7 +225,7 @@ test("keeps each discovered action bound to its own search workflow", async () =
   );
 });
 
-test("blocks write actions until an explicit approval flow exists", async () => {
+test("requires explicit approval before a write action can run", async () => {
   const writeTool: DiscoveredTool = {
     ...TOOL,
     slug: "GMAIL_SEND_EMAIL",
@@ -235,10 +235,43 @@ test("blocks write actions until an explicit approval flow exists", async () => 
   await assert.rejects(
     executeDiscoveredAction(deps, writeTool.slug, { query: "test" }),
     (error: unknown) =>
-      error instanceof ComposioSetupError && error.code === "not_allowed_action"
+      error instanceof ComposioSetupError && error.code === "approval_required"
   );
   assert.equal(calls.length, 0);
   assert.equal(accessCalls.length, 0);
+});
+
+test("runs a write action only after the server marks it approved", async () => {
+  const writeTool: DiscoveredTool = {
+    ...TOOL,
+    slug: "GMAIL_SEND_EMAIL",
+    description: "Send an email."
+  };
+  const { deps, calls } = setup({
+    tool: writeTool,
+    result: {
+      resultType: "completed",
+      data: {
+        results: [
+          {
+            tool_slug: writeTool.slug,
+            response: {
+              resultType: "completed",
+              data: { id: "sent_test" }
+            }
+          }
+        ]
+      }
+    }
+  });
+  const result = await executeDiscoveredAction(
+    deps,
+    writeTool.slug,
+    { query: "test" },
+    { approvedWrite: true }
+  );
+  assert.equal(result.status, "completed");
+  assert.equal(calls.length, 1);
 });
 
 test("refuses execution when the discovery workflow has expired", async () => {
@@ -413,6 +446,56 @@ test("resumes input-required requests once in the original session", async () =>
       error.code === "invalid_continuation"
   );
   assert.equal(calls.length, 2);
+});
+
+test("cancellation stops execution before any provider call", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const { deps, calls, accessCalls } = setup();
+  await assert.rejects(
+    executeDiscoveredAction(
+      deps,
+      TOOL.slug,
+      { query: "from:github" },
+      { signal: controller.signal }
+    ),
+    (error: unknown) =>
+      error instanceof ComposioSetupError && error.code === "cancelled"
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(accessCalls.length, 0);
+});
+
+test("trusts the authoritative resultType even when tool data says successful false", async () => {
+  const { deps } = setup({
+    result: {
+      resultType: "completed",
+      data: {
+        results: [
+          {
+            tool_slug: TOOL.slug,
+            response: {
+              resultType: "completed",
+              successful: false,
+              data: {
+                messages: [
+                  {
+                    from: "GitHub",
+                    subject: "Completed despite data flag",
+                    date: "2027-01-01T10:00:00Z"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  });
+  const result = await executeDiscoveredAction(deps, TOOL.slug, {
+    query: "from:github"
+  });
+  assert.equal(result.status, "completed");
 });
 
 test("rejects a malformed multi-execute result", async () => {

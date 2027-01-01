@@ -73,6 +73,8 @@ export type ComposioErrorCode =
   | "invalid_tool"
   | "discovery_failed"
   | "not_allowed_action"
+  | "approval_required"
+  | "cancelled"
   | "invalid_arguments"
   | "schema_unavailable"
   | "rate_limited"

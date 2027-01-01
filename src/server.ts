@@ -51,14 +51,45 @@ interface AutomationHistoryRecord {
   id: string;
   schedule_id: string;
   description: string;
-  status: "triggered" | "failed";
+  status:
+    | "triggered"
+    | "failed"
+    | "completed"
+    | "cancelled"
+    | "input_required"
+    | "approval_required"
+    | "partially_completed";
   executed_at: number;
+  kind?: "automation" | "execution";
+  app?: string;
+  approval_status?: string;
+}
+
+interface ExecutionHistoryRecord {
+  id: string;
+  conversation_id: string | null;
+  description: string;
+  app: string;
+  action: string;
+  account_ref: string;
+  status: string;
+  approval_status: string;
+  result_summary: string;
+  failure_reason: string;
+  created_at: number;
 }
 
 interface AccountAgentRpc {
   listAutomations(): Promise<AutomationView[]>;
   cancelAutomation(scheduleId: string): Promise<boolean>;
   listAutomationHistory(): Promise<AutomationHistoryRecord[]>;
+  recordExecution(record: {
+    conversationId?: string;
+    toolSlug: string;
+    status: string;
+    approvalStatus: string;
+    failureCode?: string;
+  }): Promise<boolean>;
   scheduleReminder(
     input: string | number,
     description: string
@@ -138,6 +169,19 @@ export class ChatAgent extends AIChatAgent<
       description TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('triggered', 'failed')),
       executed_at INTEGER NOT NULL
+    )`;
+    this.sql`CREATE TABLE IF NOT EXISTS execution_history (
+      id TEXT PRIMARY KEY,
+      conversation_id TEXT,
+      description TEXT NOT NULL,
+      app TEXT NOT NULL,
+      action TEXT NOT NULL,
+      account_ref TEXT NOT NULL,
+      status TEXT NOT NULL,
+      approval_status TEXT NOT NULL,
+      result_summary TEXT NOT NULL,
+      failure_reason TEXT NOT NULL,
+      created_at INTEGER NOT NULL
     )`;
 
     // Configure OAuth popup behavior for MCP servers that require authentication
@@ -247,14 +291,118 @@ export class ChatAgent extends AIChatAgent<
       throw new Error("Not authenticated");
     }
 
-    const rows = this
+    const automationRows = this
       .sql<AutomationHistoryRecord>`SELECT id, schedule_id, description, status, executed_at
         FROM automation_runs
         ORDER BY executed_at DESC
         LIMIT 100`;
+    const executionRows = this
+      .sql<ExecutionHistoryRecord>`SELECT id, conversation_id, description, app, action, account_ref, status, approval_status, result_summary, failure_reason, created_at
+      FROM execution_history
+      ORDER BY created_at DESC
+      LIMIT 100`;
+
+    const history: AutomationHistoryRecord[] = [
+      ...Array.from(automationRows).map((row) => ({
+        ...row,
+        kind: "automation" as const
+      })),
+      ...Array.from(executionRows).map((row) => {
+        const status = row.status;
+        const known = [
+          "failed",
+          "cancelled",
+          "input_required",
+          "approval_required",
+          "partially_completed"
+        ].includes(status)
+          ? (status as AutomationHistoryRecord["status"])
+          : "completed";
+        const summary = row.result_summary || row.failure_reason;
+        return {
+          id: row.id,
+          schedule_id: `execution:${row.app}`,
+          description: `${row.description}: ${summary || known.replace(/_/g, " ")}`,
+          status: known,
+          executed_at: row.created_at,
+          kind: "execution" as const,
+          app: row.app,
+          approval_status: row.approval_status
+        };
+      })
+    ]
+      .sort((a, b) => b.executed_at - a.executed_at)
+      .slice(0, 100);
 
     // Materialize SQLite cursor rows before returning them over Agent RPC.
-    return Array.from(rows);
+    return history;
+  }
+
+  /** Record one sanitized app execution for the History panel. */
+  @callable()
+  async recordExecution(record: {
+    conversationId?: string;
+    toolSlug: string;
+    status: string;
+    approvalStatus: string;
+    failureCode?: string;
+  }): Promise<boolean> {
+    if (!this.#isAccountAgent()) {
+      return (await this.#accountAgent()).recordExecution(record);
+    }
+    if (!this.#accountUserId()) throw new Error("Not authenticated");
+    if (!record || typeof record.toolSlug !== "string") return false;
+    const slug = record.toolSlug.slice(0, 128);
+    const appRaw = slug.split("_")[0] ?? "app";
+    const app = appRaw.charAt(0).toUpperCase() + appRaw.slice(1).toLowerCase();
+    const allowedStatuses = [
+      "approval_required",
+      "input_required",
+      "completed",
+      "failed",
+      "cancelled",
+      "partially_completed"
+    ];
+    const status = allowedStatuses.includes(record.status)
+      ? record.status
+      : "failed";
+    const approvalAllowed = ["not_required", "required", "approved"];
+    const approvalStatus = approvalAllowed.includes(record.approvalStatus)
+      ? record.approvalStatus
+      : "not_required";
+    const failure =
+      typeof record.failureCode === "string"
+        ? record.failureCode.slice(0, 64)
+        : "";
+    const conversationId =
+      typeof record.conversationId === "string" &&
+      /^[0-9a-f-]{36}$/i.test(record.conversationId)
+        ? record.conversationId
+        : null;
+    const summary =
+      status === "completed"
+        ? "Completed"
+        : status === "input_required"
+          ? "Waiting for your answer"
+          : status === "approval_required"
+            ? "Waiting for approval"
+            : status === "cancelled"
+              ? "Cancelled"
+              : status === "partially_completed"
+                ? "Partially completed"
+                : "Did not complete";
+    const now = Date.now();
+    const id = crypto.randomUUID();
+    this.sql`INSERT INTO execution_history
+      (id, conversation_id, description, app, action, account_ref, status, approval_status, result_summary, failure_reason, created_at)
+      VALUES (${id}, ${conversationId}, ${app}, ${app}, ${slug.slice(0, 80)}, ${approvalStatus === "approved" ? "approved account" : "connected account"}, ${status}, ${approvalStatus}, ${summary}, ${failure}, ${now})`;
+    this.sql`DELETE FROM execution_history
+      WHERE id NOT IN (
+        SELECT id FROM execution_history
+        ORDER BY created_at DESC
+        LIMIT 500
+      )`;
+    return true;
   }
 
   @callable()
@@ -561,7 +709,21 @@ export class ChatAgent extends AIChatAgent<
       registry: user.registry,
       limiter: this.#executionLimiter,
       sessionStore: this.#composioSessionStore(),
-      continuationStore: this.#composioContinuationStore()
+      continuationStore: this.#composioContinuationStore(),
+      onExecution: async (event) => {
+        const target = this.#isAccountAgent()
+          ? this
+          : await this.#accountAgent();
+        await target.recordExecution({
+          ...(this.#conversationId
+            ? { conversationId: this.#conversationId }
+            : {}),
+          toolSlug: event.toolSlug,
+          status: event.status,
+          approvalStatus: event.approvalStatus,
+          ...(event.failureCode ? { failureCode: event.failureCode } : {})
+        });
+      }
     });
   }
 

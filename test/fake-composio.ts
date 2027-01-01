@@ -400,11 +400,13 @@ export function createFakeClient(options: FakeOptions = {}) {
         );
       }
       const filter = toolkit ? config.tools?.[toolkit] : undefined;
-      const enabled = Array.isArray(filter) ? filter : filter?.enable;
-      if (!enabled || !enabled.includes(toolSlug)) {
-        throw new Error(
-          `[Session Restriction] Tool '${toolSlug}' is not enabled for this session.`
-        );
+      if (filter !== undefined) {
+        const enabled = Array.isArray(filter) ? filter : filter?.enable;
+        if (!enabled || !enabled.includes(toolSlug)) {
+          throw new Error(
+            `[Session Restriction] Tool '${toolSlug}' is not enabled for this session.`
+          );
+        }
       }
 
       const resultType = options.executeResult?.resultType ?? "completed";

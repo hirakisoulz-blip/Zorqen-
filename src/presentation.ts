@@ -301,8 +301,40 @@ export function approvalDetail(tool: string, input: unknown): string | null {
       ? `Schedule: ${clipPlain(description, 120)}`
       : "Schedule a reminder";
   }
-  if (tool === "runAppTool" && record.toolSlug === "GMAIL_CREATE_EMAIL_DRAFT") {
-    return "Create a Gmail draft";
+  if (tool === "runAppTool") {
+    const slug = typeof record.toolSlug === "string" ? record.toolSlug : "";
+    if (
+      /(^|_)(FETCH|LIST|GET|SEARCH|FIND|READ|LOOKUP|DESCRIBE|VIEW|SHOW|CHECK|INSPECT)(_|$)/i.test(
+        slug
+      )
+    ) {
+      return null;
+    }
+    if (slug === "GMAIL_CREATE_EMAIL_DRAFT") return "Create a Gmail draft";
+    if (slug === "GMAIL_SEND_EMAIL") return "Send an email";
+    const args =
+      record.arguments &&
+      typeof record.arguments === "object" &&
+      !Array.isArray(record.arguments)
+        ? (record.arguments as Record<string, unknown>)
+        : {};
+    const target = [
+      args.to,
+      args.recipient_email,
+      args.channel,
+      args.owner && args.repo
+        ? `${String(args.owner)}/${String(args.repo)}`
+        : undefined,
+      args.repository,
+      args.title,
+      args.summary,
+      args.subject
+    ].find((value) => typeof value === "string" && value.trim());
+    const app = appName(slug);
+    if (typeof target === "string") {
+      return `In ${app ?? "your app"}: ${clipPlain(target, 140)}`;
+    }
+    return app ? `Change something in ${app}` : null;
   }
   return null;
 }
@@ -345,6 +377,10 @@ export function friendlyError(code: unknown): string {
       return "That app is not connected to your account. Connect it in the Apps tab, then ask me again.";
     case "not_allowed_action":
       return "I'm not able to make that change. Only specifically approved actions are available.";
+    case "approval_required":
+      return "That change needs your approval before it can run. Nothing was run.";
+    case "cancelled":
+      return "That task was cancelled. Nothing else will run.";
     case "rate_limited":
       return "That was a lot of requests at once. Please wait a minute, then ask me again.";
     case "discovery_failed":
@@ -597,7 +633,7 @@ const TOOL_SLUG = new RegExp(
 );
 // Error codes only. A plain English word such as "toolkit" is not a code.
 const ERROR_CODES =
-  /\b(?:invalid_arguments|invalid_tool|schema_unavailable|not_connected|not_allowed_action|rate_limited|discovery_failed|execution_failed|unsupported_toolkit|invalid_allowlist|invalid_identity|not_configured|untrustedData|schemaAvailable|toolSlug|inputSchema)\b/g;
+  /\b(?:invalid_arguments|invalid_tool|schema_unavailable|not_connected|not_allowed_action|approval_required|cancelled|rate_limited|discovery_failed|execution_failed|unsupported_toolkit|invalid_allowlist|invalid_identity|not_configured|untrustedData|schemaAvailable|toolSlug|inputSchema)\b/g;
 
 const INTERNAL_MARKERS =
   /toolSlug|inputSchema|schemaAvailable|untrustedData|"toolkit"|"arguments"|"hint"|"error":/;

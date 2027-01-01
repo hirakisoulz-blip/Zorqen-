@@ -2277,7 +2277,7 @@ test("the execution tool set exposes only the generic run and resume tools", () 
   }
 });
 
-test("ordinary writes execute directly without an approval callback", async () => {
+test("ordinary writes require and honor the server approval gate", async () => {
   const cases = [
     {
       fixture: DRAFT_TOOL,
@@ -2315,14 +2315,34 @@ test("ordinary writes execute directly without an approval callback", async () =
     const registry = new DiscoveryRegistry("user_one");
     registry.remember([discovered(fixture.slug, toolkit, fixture.inputSchema)]);
     const runTool = toolFor(client, registry, toolkit);
-    assert.equal(typeof runTool.needsApproval, "undefined");
-    const result = await runTool.execute({
-      toolSlug: fixture.slug,
-      arguments: args
-    });
+    assert.equal(typeof runTool.needsApproval, "function");
+    const input = { toolSlug: fixture.slug, arguments: args };
+    const toolCallId = `call_${fixture.slug}`;
+    assert.equal(
+      await runTool.needsApproval?.(input, { toolCallId }),
+      true,
+      fixture.slug
+    );
+    const result = await runTool.execute(input, { toolCallId });
     assert.equal(result.error, undefined, fixture.slug);
     assert.equal(calls.execute.length, 1, fixture.slug);
     assert.equal(calls.execute[0]?.toolSlug, fixture.slug);
+    // A second execution with the same approval token is refused.
+    const duplicate = await runTool.execute(input, { toolCallId });
+    assert.equal(duplicate.error, "approval_required", fixture.slug);
+    assert.equal(calls.execute.length, 1, fixture.slug);
+    // A changed argument needs a fresh approval.
+    const changedId = `call_changed_${fixture.slug}`;
+    assert.equal(
+      await runTool.needsApproval?.(input, { toolCallId: changedId }),
+      true
+    );
+    const changed = await runTool.execute(
+      { ...input, arguments: { ...args, changed: true } },
+      { toolCallId: changedId }
+    );
+    assert.equal(changed.error, "approval_required", fixture.slug);
+    assert.equal(calls.execute.length, 1, fixture.slug);
   }
 });
 

@@ -48,6 +48,8 @@ export interface SessionAdapterContinuation {
   inputSchema: Record<string, unknown>;
   requestState: string;
   inputRequests: Record<string, unknown>;
+  /** True only when the server already collected approval for this write. */
+  approvedWrite?: boolean;
   expiresAt: number;
 }
 
@@ -125,6 +127,10 @@ export interface SessionAdapterDeps {
   registry: DiscoveryRegistry;
   sessionStore?: ComposioSessionStore;
   continuationStore?: SessionAdapterContinuationStore;
+  /** Best-effort per-agent action budget. Not a security boundary. */
+  limiter?: { tryTake(): boolean };
+  /** Aborted when the user cancels the active chat task. */
+  signal?: AbortSignal;
   limits?: Partial<SessionAdapterLimits>;
   createSession?: (
     client: ComposioClient,
@@ -140,6 +146,13 @@ export interface SessionActionResult {
   toolSlug: string;
   toolkit: string;
   data: unknown;
+}
+
+export interface ExecuteDiscoveredOptions {
+  /** Set by the server orchestration layer only after user approval. */
+  approvedWrite?: boolean;
+  /** True when the approved plan is for an explicit write action. */
+  signal?: AbortSignal;
 }
 
 export interface SessionInputRequiredResult {
@@ -220,12 +233,6 @@ function extractActionResult(data: unknown, toolSlug: string): unknown {
     data && typeof data === "object" && !Array.isArray(data)
       ? (data as Record<string, unknown>)
       : {};
-  if (envelope.successful === false) {
-    return fail(
-      "execution_failed",
-      "The app reported that the requested action did not complete. Check the app before trying again."
-    );
-  }
 
   const rows = Array.isArray(envelope.results) ? envelope.results : [];
   if (rows.length !== 1) {
@@ -252,7 +259,19 @@ function extractActionResult(data: unknown, toolSlug: string): unknown {
     !Array.isArray(row.response)
       ? (row.response as Record<string, unknown>)
       : row;
-  if (response.successful !== true) {
+  // The session envelope's resultType is authoritative. The per-action row
+  // may carry its own resultType; a tool payload field named `successful` is
+  // data and never the general execution status.
+  if (
+    response.resultType !== undefined &&
+    response.resultType !== "completed"
+  ) {
+    return fail(
+      "execution_failed",
+      "The app did not confirm that the requested action completed. Check the app before trying again."
+    );
+  }
+  if (response.successful === false && response.resultType === undefined) {
     return fail(
       "execution_failed",
       "The app did not confirm that the requested action completed. Check the app before trying again."
@@ -273,7 +292,8 @@ async function saveInputRequired(
   workflowSessionId: string,
   tool: DiscoveredTool,
   arguments_: Record<string, unknown>,
-  error: unknown
+  error: unknown,
+  approvedWrite = false
 ): Promise<SessionInputRequiredResult | null> {
   const store = deps.continuationStore;
   const required = inputRequiredState(error);
@@ -291,6 +311,7 @@ async function saveInputRequired(
     inputSchema: tool.inputSchema ?? {},
     requestState: required.requestState,
     inputRequests: requests,
+    ...(approvedWrite ? { approvedWrite: true } : {}),
     expiresAt: Date.now() + CONTINUATION_TTL_MS
   };
   await store.put(continuationKey(deps.clerkUserId, continuationId), record);
@@ -311,10 +332,15 @@ async function saveInputRequired(
 export async function executeDiscoveredAction(
   deps: SessionAdapterDeps,
   toolSlugValue: unknown,
-  rawArguments: unknown
+  rawArguments: unknown,
+  options: ExecuteDiscoveredOptions = {}
 ): Promise<SessionAdapterResult> {
   deps.registry.claim(deps.clerkUserId);
   composioUserId(deps.clerkUserId);
+  const signal = options.signal ?? deps.signal;
+  if (signal?.aborted) {
+    return fail("cancelled", "This task was cancelled. Nothing was run.");
+  }
   const allowlist = allowlistFromEnv(deps.env);
 
   if (
@@ -342,10 +368,18 @@ export async function executeDiscoveredAction(
   }
 
   const permission = executionPermissionFor(tool);
-  if (permission !== "read") {
+  if (permission === "blocked") {
     return fail(
       "not_allowed_action",
-      "This action needs an explicit approved-write flow, which is not enabled yet. Nothing was run."
+      "That action is not permitted to run. Nothing was run."
+    );
+  }
+  const approvedWrite =
+    permission === "write" && options.approvedWrite === true;
+  if (permission === "write" && !approvedWrite) {
+    return fail(
+      "approval_required",
+      "This action changes something outside Zorqen. It needs your approval before it can run. Nothing was run."
     );
   }
   if (!tool.inputSchema) {
@@ -376,14 +410,23 @@ export async function executeDiscoveredAction(
     );
   }
 
-  const workflowSessionId = deps.registry.getWorkflowSessionIdForTool(
-    tool.slug
-  );
+  const workflowSessionId =
+    deps.registry.getWorkflowSessionIdForTool(tool.slug) ??
+    deps.registry.getWorkflowSessionId();
   if (!workflowSessionId) {
     return fail(
       "schema_unavailable",
       "The app workflow expired. Search for the action again before running it."
     );
+  }
+  if (deps.limiter && !deps.limiter.tryTake()) {
+    return fail(
+      "rate_limited",
+      "Too many app actions were requested. Please wait a moment and try again."
+    );
+  }
+  if (signal?.aborted) {
+    return fail("cancelled", "This task was cancelled. Nothing was run.");
   }
 
   // Reuse the same user-scoped router session that performed discovery.
@@ -490,7 +533,8 @@ export async function executeDiscoveredAction(
         workflowSessionId,
         tool,
         arguments_,
-        error
+        error,
+        approvedWrite
       );
       if (continuation) return continuation;
       return fail(
@@ -558,7 +602,9 @@ export async function resumeDiscoveredAction(
       !Number.isFinite(record.expiresAt) ||
       !allowlist.includes(record.toolkit) ||
       !discoveredToolMatchesToolkit(tool) ||
-      executionPermissionFor(tool) !== "read"
+      executionPermissionFor(tool) === "blocked" ||
+      (executionPermissionFor(tool) === "write" &&
+        record.approvedWrite !== true)
     ) {
       return fail(
         "invalid_continuation",
@@ -592,6 +638,12 @@ export async function resumeDiscoveredAction(
       return fail(
         "session_failed",
         "The original app session could not be restored. Search for the action again."
+      );
+    }
+    if (deps.limiter && !deps.limiter.tryTake()) {
+      return fail(
+        "rate_limited",
+        "Too many app actions were requested. Please wait a moment and try again."
       );
     }
 
@@ -692,7 +744,8 @@ export async function resumeDiscoveredAction(
           record.workflowSessionId,
           tool,
           record.arguments,
-          error
+          error,
+          record.approvedWrite === true
         );
         if (continuation) return continuation;
         return fail(
