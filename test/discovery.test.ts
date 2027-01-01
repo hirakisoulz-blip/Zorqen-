@@ -135,6 +135,11 @@ test("discovers Gmail tools for the signed-in user", async () => {
   assert.equal(result.tools[0]?.schemaAvailable, true);
   assert.deepEqual(result.query, "send an email");
   assert.equal(calls.search[0]?.query, "send an email");
+  assert.equal(calls.meta[0]?.slug, "COMPOSIO_SEARCH_TOOLS");
+  assert.deepEqual(calls.meta[0]?.arguments.queries, [
+    { use_case: "send an email" }
+  ]);
+  assert.equal(calls.meta[0]?.arguments.session_id, undefined);
   assert.equal(registry.get("GMAIL_SEND_EMAIL")?.toolkit, "gmail");
 });
 
@@ -410,7 +415,15 @@ test("a schema reference is filled from the read-only catalogue", async () => {
   assert.deepEqual(result.failedSlugs, []);
   assert.equal(result.schemas[0]?.schemaAvailable, true);
   assert.deepEqual(result.schemas[0]?.inputSchema, full);
-  assert.deepEqual(calls.retrieveTool, ["GMAIL_SEND_EMAIL"]);
+  assert.deepEqual(calls.retrieveTools, [["GMAIL_SEND_EMAIL"]]);
+  assert.ok(
+    calls.meta.some((call) => call.slug === "COMPOSIO_GET_TOOL_SCHEMAS")
+  );
+  const schemaCall = calls.meta.find(
+    (call) => call.slug === "COMPOSIO_GET_TOOL_SCHEMAS"
+  );
+  assert.deepEqual(schemaCall?.arguments.tool_slugs, ["GMAIL_SEND_EMAIL"]);
+  assert.equal(schemaCall?.arguments.session_id, "workflow_test");
   assert.equal(
     JSON.stringify(result).includes("COMPOSIO_GET_TOOL_SCHEMAS"),
     false
@@ -424,7 +437,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     env(),
     registry
   );
-  assert.equal(calls.retrieveTool.length, 1);
+  assert.equal(calls.retrieveTools.length, 1);
 });
 
 test("falls back to the raw tool-list endpoint when single schema retrieval fails", async () => {
@@ -464,7 +477,6 @@ test("falls back to the raw tool-list endpoint when single schema retrieval fail
   assert.deepEqual(result.failedSlugs, []);
   assert.equal(result.schemas[0]?.schemaAvailable, true);
   assert.deepEqual(result.schemas[0]?.inputSchema, full);
-  assert.deepEqual(calls.retrieveTool, ["GOOGLECALENDAR_CREATE_EVENT"]);
   assert.deepEqual(calls.retrieveTools, [["GOOGLECALENDAR_CREATE_EVENT"]]);
 });
 
@@ -505,7 +517,6 @@ test("falls back when the single-tool endpoint returns metadata without a schema
   assert.deepEqual(result.failedSlugs, []);
   assert.equal(result.schemas[0]?.schemaAvailable, true);
   assert.deepEqual(result.schemas[0]?.inputSchema, full);
-  assert.deepEqual(calls.retrieveTool, ["GOOGLECALENDAR_CREATE_EVENT"]);
   assert.deepEqual(calls.retrieveTools, [["GOOGLECALENDAR_CREATE_EVENT"]]);
 });
 
@@ -528,7 +539,7 @@ test("a missing full schema is reported safely", async () => {
   assert.equal(result.schemas[0]?.schemaAvailable, false);
   assert.equal(result.schemas[0]?.inputSchema, undefined);
   assert.deepEqual(result.failedSlugs, ["GMAIL_SEND_EMAIL"]);
-  assert.equal(calls.retrieveTool.length, 1);
+  assert.equal(calls.retrieveTools.length, 1);
   assert.equal(JSON.stringify(result).includes("404"), false);
 });
 
@@ -1059,5 +1070,93 @@ test("discovery is only configured with a key and a valid allowlist", () => {
       COMPOSIO_TOOLKITS: "bad slug!"
     } as Env),
     false
+  );
+});
+
+test("normalises Composio SDK display metadata and snake-case schema responses", async () => {
+  const full = {
+    type: "object",
+    properties: { to: { type: "string" }, body: { type: "string" } },
+    required: ["to", "body"]
+  };
+  const { client } = createFakeClient({
+    searchTools: [
+      { ...GMAIL_TOOL, inputSchema: undefined, schemaRefOnly: true }
+    ]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await searchAppTools(client, "user_one", "send an email", env(), registry);
+
+  const tools = (
+    client as unknown as {
+      tools: {
+        getRawComposioToolBySlug: (slug: string) => Promise<unknown>;
+        getRawComposioTools: (query: { tools: string[] }) => Promise<unknown>;
+      };
+    }
+  ).tools;
+  tools.getRawComposioToolBySlug = async (slug) => ({
+    slug,
+    toolkit: { name: "Gmail" }
+  });
+  tools.getRawComposioTools = async () => ({
+    items: [
+      {
+        slug: "GMAIL_SEND_EMAIL",
+        toolkit: { name: "Gmail" },
+        input_parameters: full
+      }
+    ]
+  });
+
+  const result = await getAppToolSchemas(
+    client,
+    "user_one",
+    ["GMAIL_SEND_EMAIL"],
+    env(),
+    registry
+  );
+  assert.deepEqual(result.failedSlugs, []);
+  assert.equal(result.schemas[0]?.schemaAvailable, true);
+  assert.deepEqual(result.schemas[0]?.inputSchema, full);
+});
+
+test("keeps useful schemas larger than the old 12 KB cutoff", async () => {
+  const inputSchema = {
+    type: "object",
+    properties: Object.fromEntries(
+      Array.from({ length: 250 }, (_, index) => [
+        `field_${index}`,
+        {
+          type: "string",
+          description: `Input field number ${index} with useful detail`
+        }
+      ])
+    )
+  };
+  assert.ok(JSON.stringify(inputSchema).length > 12000);
+  assert.ok(JSON.stringify(inputSchema).length < 32000);
+
+  const { client } = createFakeClient({
+    searchTools: [
+      {
+        slug: "GMAIL_LARGE_SCHEMA",
+        toolkit: "gmail",
+        description: "A tool with a large but valid input schema.",
+        inputSchema
+      }
+    ]
+  });
+  const result = await searchAppTools(
+    client,
+    "user_one",
+    "large schema",
+    env(),
+    new DiscoveryRegistry("user_one")
+  );
+  assert.equal(result.tools[0]?.schemaAvailable, true);
+  assert.equal(
+    Object.keys(result.tools[0]?.inputSchema?.properties as object).length,
+    250
   );
 });

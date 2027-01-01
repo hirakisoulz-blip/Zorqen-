@@ -16,8 +16,8 @@
 //   may run for owner-allowlisted toolkits. Destructive, ambiguous and unknown
 //   actions are refused.
 // - The session is narrowed to the one toolkit and exact discovered action.
-// - Only `session.execute()` runs a tool. There is no `executeMeta`, no
-//   `proxyExecute`, no remote sandbox and no direct `tools.execute` call.
+// - App actions run only through COMPOSIO_MULTI_EXECUTE_TOOL in the user's
+//   router session. No proxy, remote sandbox or direct tools.execute call.
 // - Tool arguments are checked against the schema this user discovered, with
 //   strict limits. Unknown fields are refused, never forwarded.
 // - Provider output is untrusted. It is projected by a toolkit-specific
@@ -571,6 +571,7 @@ function inputRequiredError(
 async function saveInputContinuation(
   deps: AppToolDeps,
   sessionId: string,
+  workflowSessionId: string,
   toolSlug: string,
   toolkit: string,
   args: Record<string, unknown>,
@@ -584,6 +585,7 @@ async function saveInputContinuation(
   const record: ComposioInputContinuation = {
     ownerUserId: deps.clerkUserId,
     sessionId,
+    workflowSessionId,
     toolSlug,
     toolkit,
     arguments: args,
@@ -596,6 +598,78 @@ async function saveInputContinuation(
     record
   );
   return { inputRequired: true, continuationId, inputRequests };
+}
+
+function multiExecuteArguments(
+  toolSlug: string,
+  args: Record<string, unknown>,
+  workflowSessionId: string
+): Record<string, unknown> {
+  return {
+    tools: [{ tool_slug: toolSlug, arguments: args }],
+    thought:
+      "Execute the single user-requested action after Zorqen policy checks.",
+    sync_response_to_workbench: false,
+    current_step: "EXECUTING_ACTION",
+    current_step_metric: "1/1 actions",
+    session_id: workflowSessionId
+  };
+}
+
+function extractMultiExecuteResult(data: unknown, toolSlug: string): unknown {
+  const envelope =
+    data && typeof data === "object" && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : {};
+  if (envelope.successful === false) {
+    throw new ComposioSetupError(
+      "execution_failed",
+      "Composio reported that the requested action did not complete. Check the app before trying again."
+    );
+  }
+
+  const rows = Array.isArray(envelope.results) ? envelope.results : [];
+  if (rows.length !== 1) {
+    throw new ComposioSetupError(
+      "execution_failed",
+      "Composio returned an unexpected execution result. Check the app before trying again."
+    );
+  }
+
+  const row =
+    rows[0] && typeof rows[0] === "object" && !Array.isArray(rows[0])
+      ? (rows[0] as Record<string, unknown>)
+      : {};
+  if ((row.tool_slug ?? row.toolSlug ?? row.slug) !== toolSlug) {
+    throw new ComposioSetupError(
+      "execution_failed",
+      "Composio returned a result for a different action. Check the app before trying again."
+    );
+  }
+
+  // Composio's documented multi-execute response nests the action result
+  // under results[].response. Accept the flat shape too for SDK compatibility,
+  // but never infer success from the outer meta-tool's resultType alone.
+  const response =
+    row.response &&
+    typeof row.response === "object" &&
+    !Array.isArray(row.response)
+      ? (row.response as Record<string, unknown>)
+      : row;
+  if (response.successful !== true) {
+    throw new ComposioSetupError(
+      "execution_failed",
+      "The app did not confirm that the requested action completed. Check the app before trying again."
+    );
+  }
+  if (Object.hasOwn(response, "data")) return response.data;
+  if (Object.hasOwn(response, "output")) return response.output;
+  if (Object.hasOwn(response, "result")) return response.result;
+
+  throw new ComposioSetupError(
+    "execution_failed",
+    "Composio did not return the action's result. Check the app before trying again."
+  );
 }
 
 function projectCompletedResult(
@@ -718,7 +792,14 @@ export async function runAppTool(
   // 7. The schema is read from the same tool in the app catalogue when it is
   //    not already in memory. A name alone never buys a call.
   if (!entry.inputSchema) {
-    const repaired = await getFullToolSchema(deps.client, entry, toolkits);
+    const repaired = await getFullToolSchema(
+      deps.client,
+      deps.clerkUserId,
+      entry,
+      deps.env,
+      deps.registry,
+      deps.sessionStore
+    );
     if (!repaired) {
       throw new ComposioSetupError(
         "schema_unavailable",
@@ -805,13 +886,26 @@ export async function runAppTool(
     );
   }
 
-  // 11. Execute only through the session. No meta-tool, no proxy call.
-  // Composio session execution returns an envelope. resultType is the
-  // authoritative status; neither a missing error nor data.successful means
-  // success. Never retry a write after an uncertain response.
-  let result: Awaited<ReturnType<typeof session.execute>>;
+  // 11. Execute through the documented multi-execute meta-tool. The
+  // workflow ID came from this user's earlier COMPOSIO_SEARCH_TOOLS call.
+  const workflowSessionId = deps.registry.getWorkflowSessionId();
+  if (!workflowSessionId) {
+    throw new ComposioSetupError(
+      "schema_unavailable",
+      "The app workflow expired. Search for the action again before running it."
+    );
+  }
+  const metaArguments = multiExecuteArguments(
+    toolSlug,
+    args,
+    workflowSessionId
+  );
+  let result: Awaited<ReturnType<typeof session.executeMeta>>;
   try {
-    result = await session.execute(toolSlug, args);
+    result = await session.executeMeta(
+      "COMPOSIO_MULTI_EXECUTE_TOOL",
+      metaArguments
+    );
   } catch (error) {
     // Composio guarantees that an input-required call has not executed. Keep
     // its opaque state server-side and expose only a random continuation ID.
@@ -822,6 +916,7 @@ export async function runAppTool(
       const continuation = await saveInputContinuation(
         deps,
         session.sessionId,
+        workflowSessionId,
         toolSlug,
         toolkit,
         args,
@@ -884,7 +979,11 @@ export async function runAppTool(
 
   // 13. Use the toolkit projector when one exists; otherwise apply the generic
   //     secret-filtering projection. The size limit applies after projection.
-  return projectCompletedResult(toolkit, toolSlug, result.data);
+  return projectCompletedResult(
+    toolkit,
+    toolSlug,
+    extractMultiExecuteResult(result.data, toolSlug)
+  );
 }
 
 /**
@@ -923,6 +1022,7 @@ export async function resumeAppTool(
       pending.expiresAt <= Date.now() ||
       !toolkits.includes(pending.toolkit) ||
       !pending.sessionId ||
+      !pending.workflowSessionId ||
       !isSafeToolSlug(pending.toolSlug)
     ) {
       await store.delete(key);
@@ -963,13 +1063,17 @@ export async function resumeAppTool(
       // Consume immediately before execution. A timeout or uncertain result
       // must never allow a second submission of the same side effect.
       await store.delete(key);
-      const result = await session.execute(
-        pending.toolSlug,
-        pending.arguments,
+      const result = await session.executeMeta(
+        "COMPOSIO_MULTI_EXECUTE_TOOL",
+        multiExecuteArguments(
+          pending.toolSlug,
+          pending.arguments,
+          pending.workflowSessionId
+        ),
         {
           inputResponses: responses,
           requestState: pending.requestState
-        } as NonNullable<Parameters<typeof session.execute>[2]>
+        } as NonNullable<Parameters<typeof session.executeMeta>[2]>
       );
 
       if (result?.resultType === "blocked") {
@@ -1000,7 +1104,7 @@ export async function resumeAppTool(
       return projectCompletedResult(
         pending.toolkit,
         pending.toolSlug,
-        result.data
+        extractMultiExecuteResult(result.data, pending.toolSlug)
       );
     } catch (error) {
       if (
@@ -1010,6 +1114,7 @@ export async function resumeAppTool(
         const continuation = await saveInputContinuation(
           deps,
           pending.sessionId,
+          pending.workflowSessionId,
           pending.toolSlug,
           pending.toolkit,
           pending.arguments,

@@ -49,6 +49,9 @@ function dependencies(
   client: ReturnType<typeof createFakeClient>["client"],
   registry = new DiscoveryRegistry(clerkUserId)
 ) {
+  if (!registry.getWorkflowSessionId()) {
+    registry.setWorkflowSessionId("workflow_test");
+  }
   return {
     client,
     clerkUserId,

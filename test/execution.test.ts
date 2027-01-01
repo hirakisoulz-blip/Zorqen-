@@ -240,6 +240,9 @@ function toolFor(
   registry: DiscoveryRegistry,
   toolkits: string
 ): RunToolLike {
+  if (!registry.getWorkflowSessionId()) {
+    registry.setWorkflowSessionId("workflow_test");
+  }
   const tools = createExecutionTools({
     env: fullEnv(toolkits),
     clerkUserId: "user_one",
@@ -313,6 +316,9 @@ function depsFor(
     delete(key: string): Promise<void>;
   }
 ) {
+  if (!registry.getWorkflowSessionId()) {
+    registry.setWorkflowSessionId("workflow_test");
+  }
   return {
     client,
     clerkUserId: "user_one",
@@ -436,6 +442,21 @@ test("runs one discovered read action with the exact arguments", async () => {
   });
   assert.equal(calls.execute.length, 1);
   assert.equal(
+    calls.meta.filter((call) => call.slug === "COMPOSIO_MULTI_EXECUTE_TOOL")
+      .length,
+    1
+  );
+  const multiCall = calls.meta.find(
+    (call) => call.slug === "COMPOSIO_MULTI_EXECUTE_TOOL"
+  );
+  assert.deepEqual(multiCall?.arguments.tools, [
+    {
+      tool_slug: "GMAIL_FETCH_EMAILS",
+      arguments: { query: "from:alice", max_results: 3 }
+    }
+  ]);
+  assert.equal(multiCall?.arguments.session_id, "workflow_test");
+  assert.equal(
     (result.data as { messages?: unknown }).messages !== undefined,
     true
   );
@@ -495,7 +516,7 @@ test("the read-only schema is filled from the catalogue when memory has none", a
   );
 
   assert.equal(result.toolkit, "gmail");
-  assert.deepEqual(calls.retrieveTool, ["GMAIL_FETCH_EMAILS"]);
+  assert.deepEqual(calls.retrieveTools, [["GMAIL_FETCH_EMAILS"]]);
   assert.equal(calls.execute.length, 1);
 });
 
@@ -1220,7 +1241,7 @@ test("recovery also repairs a schema that search only referenced", async () => {
   );
 
   assert.equal(result.toolkit, "gmail");
-  assert.deepEqual(calls.retrieveTool, ["GMAIL_FETCH_EMAILS"]);
+  assert.deepEqual(calls.retrieveTools, [["GMAIL_FETCH_EMAILS"]]);
   assert.equal(calls.execute.length, 1);
 });
 
@@ -2325,27 +2346,32 @@ test("destructive actions remain blocked without calling the provider", async ()
   assert.equal(calls.execute.length, 0);
 });
 
-test("the execution modules contain no meta, proxy or direct execute call", () => {
+test("the execution modules use multi-execute without proxy or direct tools.execute", () => {
   for (const file of [
     "../src/execution.ts",
     "../src/execution-tools.ts",
     "../src/tool-policy.ts"
   ]) {
-    // Check the code only. Comments may name the calls that are absent.
     const text = readFileSync(new URL(file, import.meta.url), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/.*$/gm, "");
     for (const forbidden of [
-      "executeMeta(",
       "proxyExecute(",
       "tools.execute(",
       "runWorkbench(",
       "console.log(",
       "console.error(",
-      "COMPOSIO_MULTI_EXECUTE_TOOL",
       "COMPOSIO_REMOTE"
     ]) {
       assert.equal(text.includes(forbidden), false, `${file} has ${forbidden}`);
     }
   }
+  const executionSource = readFileSync(
+    new URL("../src/execution.ts", import.meta.url),
+    "utf8"
+  );
+  assert.match(
+    executionSource,
+    /executeMeta\(\s*"COMPOSIO_MULTI_EXECUTE_TOOL"/
+  );
 });
