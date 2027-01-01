@@ -616,15 +616,17 @@ function multiExecuteArguments(
 }
 
 function extractMultiExecuteResult(data: unknown, toolSlug: string): unknown {
-  const envelope = data && typeof data === "object" && !Array.isArray(data)
-    ? data as Record<string, unknown>
-    : {};
-  if (envelope.successful !== true) {
+  const envelope =
+    data && typeof data === "object" && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : {};
+  if (envelope.successful === false) {
     throw new ComposioSetupError(
       "execution_failed",
-      "Composio did not confirm that the requested action completed. Check the app before trying again."
+      "Composio reported that the requested action did not complete. Check the app before trying again."
     );
   }
+
   const rows = Array.isArray(envelope.results) ? envelope.results : [];
   if (rows.length !== 1) {
     throw new ComposioSetupError(
@@ -632,19 +634,35 @@ function extractMultiExecuteResult(data: unknown, toolSlug: string): unknown {
       "Composio returned an unexpected execution result. Check the app before trying again."
     );
   }
-  const row = rows[0] && typeof rows[0] === "object" && !Array.isArray(rows[0])
-    ? rows[0] as Record<string, unknown>
-    : {};
-  const returnedSlug = row.tool_slug ?? row.toolSlug ?? row.slug;
-  if (returnedSlug !== toolSlug || row.successful !== true) {
+
+  const row =
+    rows[0] && typeof rows[0] === "object" && !Array.isArray(rows[0])
+      ? (rows[0] as Record<string, unknown>)
+      : {};
+  if ((row.tool_slug ?? row.toolSlug ?? row.slug) !== toolSlug) {
     throw new ComposioSetupError(
       "execution_failed",
-      "The app did not confirm the requested action. Check the app before trying again."
+      "Composio returned a result for a different action. Check the app before trying again."
     );
   }
-  if (Object.hasOwn(row, "data")) return row.data;
-  if (Object.hasOwn(row, "output")) return row.output;
-  if (Object.hasOwn(row, "result")) return row.result;
+
+  // Composio's documented multi-execute response nests the action result
+  // under results[].response. Accept the flat shape too for SDK compatibility,
+  // but never infer success from the outer meta-tool's resultType alone.
+  const response =
+    row.response && typeof row.response === "object" && !Array.isArray(row.response)
+      ? (row.response as Record<string, unknown>)
+      : row;
+  if (response.successful !== true) {
+    throw new ComposioSetupError(
+      "execution_failed",
+      "The app did not confirm that the requested action completed. Check the app before trying again."
+    );
+  }
+  if (Object.hasOwn(response, "data")) return response.data;
+  if (Object.hasOwn(response, "output")) return response.output;
+  if (Object.hasOwn(response, "result")) return response.result;
+
   throw new ComposioSetupError(
     "execution_failed",
     "Composio did not return the action's result. Check the app before trying again."
