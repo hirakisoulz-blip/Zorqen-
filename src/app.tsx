@@ -923,8 +923,8 @@ function SettingsPanel({ onBack }: { onBack: () => void }) {
     },
     {
       title: "Pricing & plans",
-      description: "Review your plan and available limits.",
-      status: "Plan management is coming soon."
+      description: "Choose the plan that fits your needs. All prices are monthly.",
+      status: "Plans are displayed for information only. Payments and plan activation will be available later."
     },
     {
       title: "Help & support",
@@ -953,23 +953,160 @@ function SettingsPanel({ onBack }: { onBack: () => void }) {
             </Text>
           </div>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {sections.map((section) => (
-            <Surface
-              key={section.title}
-              className="rounded-xl ring ring-kumo-line p-4 flex flex-col gap-2"
-            >
-              <Text size="sm" bold as="h3">
-                {section.title}
-              </Text>
-              <Text size="sm" variant="secondary">
-                {section.description}
-              </Text>
-              <Text size="xs" variant="secondary">
-                {section.status}
-              </Text>
-            </Surface>
-          ))}
+        <div className="grid gap-3">
+          {sections.map((section) =>
+            section.title === "Pricing & plans" ? (
+              <Surface
+                key={section.title}
+                className="rounded-xl ring ring-kumo-line p-4 flex flex-col gap-4"
+              >
+                <div className="space-y-1">
+                  <Text size="sm" bold as="h3">
+                    {section.title}
+                  </Text>
+                  <Text size="sm" variant="secondary">
+                    {section.description}
+                  </Text>
+                  <Text size="xs" variant="secondary">
+                    {section.status}
+                  </Text>
+                </div>
+                <div className="space-y-3">
+                  {[
+                    {
+                      name: "Free",
+                      price: "$0",
+                      description: "For getting started.",
+                      features: [
+                        "100 AI messages",
+                        "50 execution credits",
+                        "2 connected apps",
+                        "2 active automations",
+                        "Basic AI access",
+                        "Chat and app execution",
+                        "7-day history",
+                        "Basic usage dashboard",
+                        "Community support"
+                      ]
+                    },
+                    {
+                      name: "Starter",
+                      price: "$5",
+                      description: "For everyday productivity.",
+                      features: [
+                        "1,000 AI messages",
+                        "500 execution credits",
+                        "5 connected apps",
+                        "10 active automations",
+                        "Standard AI access",
+                        "Scheduled automations",
+                        "30-day history",
+                        "Usage and credits dashboard",
+                        "Email support"
+                      ]
+                    },
+                    {
+                      name: "Pro",
+                      price: "$12",
+                      description: "For serious productivity.",
+                      popular: true,
+                      features: [
+                        "3,000 AI messages",
+                        "2,000 execution credits",
+                        "15 connected apps",
+                        "30 active automations",
+                        "Advanced AI access",
+                        "Scheduled and supported event-triggered automations",
+                        "90-day history",
+                        "Priority execution queue",
+                        "Advanced analytics",
+                        "Priority email support"
+                      ]
+                    },
+                    {
+                      name: "Business",
+                      price: "$29",
+                      description: "For teams and growing businesses.",
+                      features: [
+                        "10,000 AI messages",
+                        "6,000 execution credits",
+                        "30 connected apps",
+                        "100 active automations",
+                        "Advanced AI access",
+                        "Supported event-triggered workflows",
+                        "365-day history",
+                        "Higher execution priority",
+                        "Advanced analytics",
+                        "Team workspace",
+                        "Team usage management",
+                        "Priority support"
+                      ]
+                    }
+                  ].map((plan) => (
+                    <div
+                      key={plan.name}
+                      className={`rounded-xl border p-4 space-y-3 ${plan.popular ? "border-kumo-success bg-kumo-panel" : "border-kumo-line"}`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <Text size="sm" bold as="h4">
+                            {plan.name}
+                          </Text>
+                          <div className="flex items-baseline gap-1">
+                            <Text variant="heading2" as="p">
+                              {plan.price}
+                            </Text>
+                            <Text size="xs" variant="secondary">
+                              / month
+                            </Text>
+                          </div>
+                          <Text size="sm" variant="secondary">
+                            {plan.description}
+                          </Text>
+                        </div>
+                        {plan.popular && (
+                          <span className="shrink-0 rounded-full bg-kumo-success/10 px-2.5 py-1 text-xs font-medium text-kumo-success">
+                            Most popular
+                          </span>
+                        )}
+                      </div>
+                      <ul className="space-y-2">
+                        {plan.features.map((feature) => (
+                          <li
+                            key={feature}
+                            className="flex items-start gap-2 text-sm text-kumo-default"
+                          >
+                            <span className="text-kumo-success" aria-hidden="true">
+                              ✓
+                            </span>
+                            <span>{feature}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+                <Text size="xs" variant="secondary">
+                  Monthly renewal. AI messages and execution credits are separate and reset each month. Failed Zorqen actions do not consume credits. Usage is limited by each plan; no unlimited usage. Payments, subscriptions and plan activation are not available yet.
+                </Text>
+              </Surface>
+            ) : (
+              <Surface
+                key={section.title}
+                className="rounded-xl ring ring-kumo-line p-4 flex flex-col gap-2"
+              >
+                <Text size="sm" bold as="h3">
+                  {section.title}
+                </Text>
+                <Text size="sm" variant="secondary">
+                  {section.description}
+                </Text>
+                <Text size="xs" variant="secondary">
+                  {section.status}
+                </Text>
+              </Surface>
+            )
+          )}
         </div>
       </div>
     </div>
