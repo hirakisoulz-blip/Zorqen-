@@ -237,6 +237,16 @@ export function createExecutionTools(deps: ExecutionToolDeps) {
           };
         } catch (error) {
           const { code, message } = describeComposioError(error);
+          // Log only the failure category and fixed stage. Never log the action
+          // slug, arguments, user identity, provider response, or account data.
+          console.error(
+            JSON.stringify({
+              event: "composio_execution_failure",
+              stage: "execute_app_action",
+              errorCode: code,
+              errorName: error instanceof Error ? error.name : typeof error
+            })
+          );
           const hint = hintFor(code);
           return { error: code, message, ...(hint ? { hint } : {}) };
         }
