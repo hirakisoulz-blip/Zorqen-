@@ -18,7 +18,6 @@ import {
 } from "./composio";
 import { type DiscoveryRegistry } from "./discovery";
 import { type ExecutionLimiter, runAppTool } from "./execution";
-import type { WriteApprovalStore } from "./approval-store";
 import { executableToolSlugs } from "./tool-policy";
 
 /** Legacy signing-secret length retained for compatibility. */
@@ -37,13 +36,6 @@ export function usableToolApprovalSecret(value: unknown): string | undefined {
   return secret.length >= MIN_TOOL_APPROVAL_SECRET_LENGTH ? secret : undefined;
 }
 
-// Kept here so existing imports of the lifecycle limits stay valid. The
-// durable store owns the real values.
-export {
-  MAX_PENDING_WRITE_APPROVALS,
-  WRITE_APPROVAL_TTL_MS
-} from "./approval-store";
-
 export interface ExecutionToolDeps {
   env: Env;
   /** The verified Clerk user ID from this agent's own name. */
@@ -54,18 +46,6 @@ export interface ExecutionToolDeps {
   limiter: ExecutionLimiter;
   /** Durable per-user Composio session IDs. */
   sessionStore?: ComposioSessionStore;
-  /**
-   * Durable, user-scoped one-use approvals in this agent's storage.
-   * The store owner must be the same verified user as `clerkUserId`.
-   */
-  approvalStore: WriteApprovalStore;
-  /**
-   * The server-only signing secret from `TOOL_APPROVAL_SECRET`.
-   * It must have at least 32 non-whitespace characters. When it is missing,
-   * empty, whitespace-only or too short, every write is denied and reads
-   * still run.
-   */
-  toolApprovalSecret?: string;
   /** Replaced in tests. */
   createClient?: (env: Env) => ComposioClient;
 }
