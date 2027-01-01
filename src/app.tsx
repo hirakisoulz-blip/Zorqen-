@@ -1458,7 +1458,9 @@ function Chat() {
                       (part) =>
                         isToolUIPart(part) &&
                         (part.state === "output-error" ||
-                          failureMessage(part.output) !== null)
+                          failureMessage(
+                            (part as { output?: unknown }).output
+                          ) !== null)
                     );
 
                     return (
