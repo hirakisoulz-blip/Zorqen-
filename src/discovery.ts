@@ -50,7 +50,7 @@ const MAX_GUIDANCE_LENGTH = 500;
 const MAX_PITFALL_LENGTH = 200;
 const MAX_PITFALLS = 4;
 const MAX_GUIDANCE_STEPS = 5;
-const MAX_SCHEMA_CHARACTERS = 12000;
+const MAX_SCHEMA_CHARACTERS = 32000;
 
 /** Tool slugs look like `GMAIL_SEND_EMAIL`. Nothing else is accepted. */
 const TOOL_SLUG_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;
@@ -191,6 +191,78 @@ function boundedSchema(value: unknown): Record<string, unknown> | undefined {
     return undefined;
   }
   return value as Record<string, unknown>;
+}
+
+/** Normalise toolkit identifiers from the SDK's raw and display metadata. */
+function normaliseToolkitIdentifier(value: unknown): string {
+  return typeof value === "string"
+    ? value.toLowerCase().replace(/[^a-z0-9]/g, "")
+    : "";
+}
+
+/** Extract tool records from the SDK list response without trusting its shape. */
+function rawToolEntries(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  if (!value || typeof value !== "object") return [];
+
+  const record = value as Record<string, unknown>;
+  for (const candidate of [record.items, record.tools]) {
+    if (Array.isArray(candidate)) return candidate;
+  }
+
+  const data = record.data;
+  if (Array.isArray(data)) return data;
+  if (data && typeof data === "object") {
+    const nested = data as Record<string, unknown>;
+    for (const candidate of [nested.items, nested.tools]) {
+      if (Array.isArray(candidate)) return candidate;
+    }
+  }
+  return [];
+}
+
+/**
+ * Accept the SDK's documented camelCase shape and API-style snake_case
+ * variants. The toolkit mapping from the user's scoped search remains the
+ * authority when a raw catalogue record omits toolkit metadata.
+ */
+function normaliseRawTool(
+  value: unknown,
+  entry: DiscoveredTool,
+  toolkits: string[]
+): { tool: Record<string, unknown>; inputSchema: Record<string, unknown> } | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const tool = value as Record<string, unknown>;
+  if (tool.slug !== entry.slug) return null;
+
+  const toolkitValue = tool.toolkit;
+  const toolkitRecord =
+    toolkitValue && typeof toolkitValue === "object" && !Array.isArray(toolkitValue)
+      ? (toolkitValue as Record<string, unknown>)
+      : undefined;
+  const reportedToolkit =
+    (typeof toolkitValue === "string" ? toolkitValue : undefined) ??
+    toolkitRecord?.slug ??
+    toolkitRecord?.name ??
+    tool.toolkitSlug ??
+    tool.toolkit_slug;
+  if (
+    reportedToolkit !== undefined &&
+    reportedToolkit !== null &&
+    normaliseToolkitIdentifier(reportedToolkit) !==
+      normaliseToolkitIdentifier(entry.toolkit)
+  ) {
+    return null;
+  }
+  if (!toolkits.includes(entry.toolkit)) return null;
+
+  const inputSchema = boundedSchema(
+    tool.inputParameters ??
+      tool.input_parameters ??
+      tool.inputSchema ??
+      tool.input_schema
+  );
+  return inputSchema ? { tool, inputSchema } : null;
 }
 
 // ── Per-user registry ─────────────────────────────────────────────────
@@ -402,40 +474,17 @@ export async function getFullToolSchema(
     return null;
   }
 
-  type RawTool = {
-    slug?: unknown;
-    toolkit?: { slug?: unknown };
-    description?: unknown;
-    inputParameters?: unknown;
-  };
-
-  // A successful HTTP/SDK call is not necessarily a usable schema response.
-  // Composio can return an empty or partial object without throwing. Treat
-  // that exactly like a failed lookup and try the constrained list endpoint.
-  const usableSchema = (
-    value: unknown
-  ): {
-    tool: RawTool;
-    inputSchema: Record<string, unknown>;
-  } | null => {
-    if (!value || typeof value !== "object") return null;
-    const tool = value as RawTool;
-    const toolkit = String(tool.toolkit?.slug ?? "")
-      .trim()
-      .toLowerCase();
-    if (tool.slug !== entry.slug) return null;
-    if (toolkit !== entry.toolkit || !toolkits.includes(toolkit)) return null;
-    const inputSchema = boundedSchema(tool.inputParameters);
-    return inputSchema ? { tool, inputSchema } : null;
-  };
-
-  let resolved = null as ReturnType<typeof usableSchema>;
+  // The SDK's single-tool endpoint is preferred. A missing, partial or
+  // differently-shaped response is not treated as a valid schema.
+  let resolved: ReturnType<typeof normaliseRawTool> = null;
   try {
-    resolved = usableSchema(
-      await client.tools.getRawComposioToolBySlug(entry.slug)
+    resolved = normaliseRawTool(
+      await client.tools.getRawComposioToolBySlug(entry.slug),
+      entry,
+      toolkits
     );
   } catch {
-    // Fall through to the alternate metadata-only endpoint.
+    // Fall through to the documented exact-slug list endpoint.
   }
 
   if (!resolved) {
@@ -443,18 +492,14 @@ export async function getFullToolSchema(
       const result = await client.tools.getRawComposioTools({
         tools: [entry.slug]
       });
-      const tools = Array.isArray(result)
-        ? result
-        : (result as unknown as { items?: unknown }).items;
-      const exact = Array.isArray(tools)
-        ? tools.find(
-            (candidate) =>
-              candidate &&
-              typeof candidate === "object" &&
-              (candidate as { slug?: unknown }).slug === entry.slug
-          )
-        : undefined;
-      resolved = usableSchema(exact);
+      const exact = rawToolEntries(result).find(
+        (candidate) =>
+          candidate &&
+          typeof candidate === "object" &&
+          !Array.isArray(candidate) &&
+          (candidate as Record<string, unknown>).slug === entry.slug
+      );
+      resolved = normaliseRawTool(exact, entry, toolkits);
     } catch {
       return null;
     }
@@ -466,7 +511,8 @@ export async function getFullToolSchema(
   return {
     ...entry,
     description:
-      entry.description || shortText(tool.description, MAX_DESCRIPTION_LENGTH),
+      entry.description ||
+      shortText(tool.description, MAX_DESCRIPTION_LENGTH),
     inputSchema,
     schemaAvailable: true
   };
