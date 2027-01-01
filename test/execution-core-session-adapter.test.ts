@@ -35,16 +35,18 @@ function setup(
     result?: unknown;
     executeError?: unknown;
     workflow?: boolean;
+    tool?: DiscoveredTool;
     store?: {
       put: (key: string, value: SessionAdapterContinuation) => Promise<void>;
     };
   } = {}
 ) {
   const registry = new DiscoveryRegistry("user_one");
-  registry.remember([TOOL]);
+  const tool = options.tool ?? TOOL;
   if (options.workflow !== false) {
     registry.setWorkflowSessionId("trs_workflow_12345678");
   }
+  registry.remember([tool]);
 
   const calls: Array<{ slug: string; args: unknown }> = [];
   const accessCalls: unknown[] = [];
@@ -70,7 +72,16 @@ function setup(
                 tool_slug: "GMAIL_FETCH_EMAILS",
                 response: {
                   successful: true,
-                  data: { messages: [{ subject: "GitHub notification" }] }
+                  data: {
+                    messages: [
+                      {
+                        from: "GitHub",
+                        subject: "GitHub notification",
+                        date: "2027-01-01T10:00:00Z",
+                        snippet: "A pull request was updated."
+                      }
+                    ]
+                  }
                 }
               }
             ]
@@ -112,7 +123,20 @@ test("executes one discovered Gmail action through the session meta-tool", async
     status: "completed",
     toolSlug: TOOL.slug,
     toolkit: "gmail",
-    data: { messages: [{ subject: "GitHub notification" }] }
+    data: {
+      messages: [
+        {
+          messageId: "",
+          threadId: "",
+          from: "GitHub",
+          subject: "GitHub notification",
+          date: "2027-01-01T10:00:00.000Z",
+          preview: "A pull request was updated."
+        }
+      ],
+      count: 1,
+      hasMore: false
+    }
   });
   assert.equal(calls.length, 1);
   assert.equal(calls[0]?.slug, "COMPOSIO_MULTI_EXECUTE_TOOL");
