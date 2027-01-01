@@ -41,7 +41,10 @@ import {
   isExecutionConfigured,
   usableToolApprovalSecret
 } from "./execution-tools";
-import { type ComposioContinuationStore, type ComposioInputContinuation } from "./execution-continuations";
+import {
+  type ComposioContinuationStore,
+  type ComposioInputContinuation
+} from "./execution-continuations";
 
 interface AutomationHistoryRecord {
   id: string;
@@ -482,15 +485,6 @@ export class ChatAgent extends AIChatAgent<
     };
   }
 
-  /**
-   * The server-only AI SDK approval signing secret, or undefined.
-   *
-   * The value never leaves the server. It is not logged, not sent to the
-   * model and not part of any tool result. It must have at least 32
-   * non-whitespace characters. When it is missing, empty, whitespace-only or
-   * too short, AI SDK approval signatures cannot be verified. This secret
-   * is retained only for unrelated AI SDK tools that explicitly request approval.
-   */
   /** Private durable input continuations, scoped to this user's Agent. */
   #composioContinuationStore(): ComposioContinuationStore {
     return {
@@ -522,6 +516,15 @@ export class ChatAgent extends AIChatAgent<
     };
   }
 
+  /**
+   * The server-only AI SDK approval signing secret, or undefined.
+   *
+   * The value never leaves the server. It is not logged, not sent to the
+   * model and not part of any tool result. It must have at least 32
+   * non-whitespace characters. When it is missing, empty, whitespace-only or
+   * too short, AI SDK approval signatures cannot be verified. This secret
+   * is retained only for unrelated AI SDK tools that explicitly request approval.
+   */
   #toolApprovalSecret(): string | undefined {
     return usableToolApprovalSecret(this.env.TOOL_APPROVAL_SECRET);
   }
