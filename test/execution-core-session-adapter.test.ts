@@ -5,10 +5,7 @@ import {
   type ComposioClient,
   type ComposioSession
 } from "../src/composio.ts";
-import {
-  DiscoveryRegistry,
-  type DiscoveredTool
-} from "../src/discovery.ts";
+import { DiscoveryRegistry, type DiscoveredTool } from "../src/discovery.ts";
 import {
   executeDiscoveredAction,
   type SessionAdapterDeps
@@ -32,15 +29,17 @@ const TOOL: DiscoveredTool = {
   schemaAvailable: true
 };
 
-function setup(options: {
-  active?: boolean;
-  result?: unknown;
-  executeError?: unknown;
-  workflow?: boolean;
-  store?: {
-    put: (key: string, value: ComposioInputContinuation) => Promise<void>;
-  };
-} = {}) {
+function setup(
+  options: {
+    active?: boolean;
+    result?: unknown;
+    executeError?: unknown;
+    workflow?: boolean;
+    store?: {
+      put: (key: string, value: ComposioInputContinuation) => Promise<void>;
+    };
+  } = {}
+) {
   const registry = new DiscoveryRegistry("user_one");
   registry.remember([TOOL]);
   if (options.workflow !== false) {
@@ -62,20 +61,22 @@ function setup(options: {
     executeMeta: async (slug: string, args: unknown) => {
       calls.push({ slug, args });
       if (options.executeError) throw options.executeError;
-      return options.result ?? {
-        resultType: "completed",
-        data: {
-          results: [
-            {
-              tool_slug: "GMAIL_FETCH_EMAILS",
-              response: {
-                successful: true,
-                data: { messages: [{ subject: "GitHub notification" }] }
+      return (
+        options.result ?? {
+          resultType: "completed",
+          data: {
+            results: [
+              {
+                tool_slug: "GMAIL_FETCH_EMAILS",
+                response: {
+                  successful: true,
+                  data: { messages: [{ subject: "GitHub notification" }] }
+                }
               }
-            }
-          ]
+            ]
+          }
         }
-      };
+      );
     }
   } as unknown as ComposioSession;
 
@@ -146,8 +147,7 @@ test("refuses invalid arguments before creating a session or executing", async (
       unexpected: true
     }),
     (error: unknown) =>
-      error instanceof ComposioSetupError &&
-      error.code === "invalid_arguments"
+      error instanceof ComposioSetupError && error.code === "invalid_arguments"
   );
   assert.equal(calls.length, 0);
   assert.equal(accessCalls.length, 0);
@@ -168,8 +168,7 @@ test("refuses execution when the discovery workflow has expired", async () => {
   await assert.rejects(
     executeDiscoveredAction(deps, TOOL.slug, { query: "from:github" }),
     (error: unknown) =>
-      error instanceof ComposioSetupError &&
-      error.code === "schema_unavailable"
+      error instanceof ComposioSetupError && error.code === "schema_unavailable"
   );
   assert.equal(calls.length, 0);
   assert.equal(accessCalls.length, 0);
@@ -178,14 +177,11 @@ test("refuses execution when the discovery workflow has expired", async () => {
 test("rejects a different user's registry before provider access", async () => {
   const { deps, calls, accessCalls } = setup();
   await assert.rejects(
-    executeDiscoveredAction(
-      { ...deps, clerkUserId: "user_two" },
-      TOOL.slug,
-      { query: "from:github" }
-    ),
+    executeDiscoveredAction({ ...deps, clerkUserId: "user_two" }, TOOL.slug, {
+      query: "from:github"
+    }),
     (error: unknown) =>
-      error instanceof ComposioSetupError &&
-      error.code === "invalid_identity"
+      error instanceof ComposioSetupError && error.code === "invalid_identity"
   );
   assert.equal(calls.length, 0);
   assert.equal(accessCalls.length, 0);
@@ -198,8 +194,7 @@ test("does not treat a failed session result as success", async () => {
   await assert.rejects(
     executeDiscoveredAction(deps, TOOL.slug, { query: "from:github" }),
     (error: unknown) =>
-      error instanceof ComposioSetupError &&
-      error.code === "execution_failed"
+      error instanceof ComposioSetupError && error.code === "execution_failed"
   );
   assert.equal(calls.length, 1);
 });
@@ -215,8 +210,7 @@ test("does not treat a blocked session result as success", async () => {
   await assert.rejects(
     executeDiscoveredAction(deps, TOOL.slug, { query: "from:github" }),
     (error: unknown) =>
-      error instanceof ComposioSetupError &&
-      error.code === "not_allowed_action"
+      error instanceof ComposioSetupError && error.code === "not_allowed_action"
   );
   assert.equal(calls.length, 1);
 });
@@ -268,8 +262,7 @@ test("rejects a malformed multi-execute result", async () => {
   await assert.rejects(
     executeDiscoveredAction(deps, TOOL.slug, { query: "from:github" }),
     (error: unknown) =>
-      error instanceof ComposioSetupError &&
-      error.code === "execution_failed"
+      error instanceof ComposioSetupError && error.code === "execution_failed"
   );
   assert.equal(calls.length, 1);
 });

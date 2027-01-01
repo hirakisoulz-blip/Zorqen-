@@ -64,7 +64,6 @@ Do not delete or disable the current production execution path in `main` as part
 
 This branch is a clean-room rebuild, not a patch series. If a design choice depends on the current implementation, justify it against the SDK contract and requirements above before carrying it forward.
 
-
 ## Phase A — verified Composio 0.36.0 contract
 
 The repository pins `@composio/core` to `0.36.0`. The matching official TypeScript reference documents these session methods:

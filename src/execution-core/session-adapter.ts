@@ -8,10 +8,7 @@ import {
   createUserSession,
   type SessionAccessOptions
 } from "../composio";
-import {
-  type DiscoveredTool,
-  type DiscoveryRegistry
-} from "../discovery";
+import { type DiscoveredTool, type DiscoveryRegistry } from "../discovery";
 import {
   discoveredToolMatchesToolkit,
   executionPermissionFor
@@ -22,10 +19,7 @@ import {
   COMPOSIO_CONTINUATION_TTL_MS,
   publicInputRequests
 } from "../execution-continuations";
-import {
-  ExecutionSchemaError,
-  validateExecutionArguments
-} from "./arguments";
+import { ExecutionSchemaError, validateExecutionArguments } from "./arguments";
 
 export interface SessionAdapterLimits {
   maxCharacters: number;
@@ -79,7 +73,10 @@ export type SessionAdapterResult =
   | SessionActionResult
   | SessionInputRequiredResult;
 
-function fail(code: ConstructorParameters<typeof ComposioSetupError>[0], message: string): never {
+function fail(
+  code: ConstructorParameters<typeof ComposioSetupError>[0],
+  message: string
+): never {
   throw new ComposioSetupError(code, message);
 }
 
@@ -116,7 +113,8 @@ function multiExecuteArguments(
 ): Record<string, unknown> {
   return {
     tools: [{ tool_slug: toolSlug, arguments: arguments_ }],
-    thought: "Execute the single user-requested action after Zorqen policy checks.",
+    thought:
+      "Execute the single user-requested action after Zorqen policy checks.",
     sync_response_to_workbench: false,
     current_step: "EXECUTING_ACTION",
     current_step_metric: "1/1 actions",
@@ -265,11 +263,10 @@ export async function executeDiscoveredAction(
 
   let arguments_: Record<string, unknown>;
   try {
-    arguments_ = validateExecutionArguments(
-      tool.inputSchema,
-      rawArguments,
-      { ...DEFAULT_SESSION_ADAPTER_LIMITS, ...deps.limits }
-    );
+    arguments_ = validateExecutionArguments(tool.inputSchema, rawArguments, {
+      ...DEFAULT_SESSION_ADAPTER_LIMITS,
+      ...deps.limits
+    });
   } catch (error) {
     if (error instanceof ExecutionSchemaError) {
       return fail(
