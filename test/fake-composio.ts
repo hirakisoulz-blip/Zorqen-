@@ -218,6 +218,7 @@ export function createFakeClient(options: FakeOptions = {}) {
               tool_slug: toolSlug,
               index: 0,
               response: {
+                resultType: result.resultType,
                 successful: result.resultType === "completed",
                 data: result.data,
                 error: result.error
