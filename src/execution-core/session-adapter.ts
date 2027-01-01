@@ -13,12 +13,7 @@ import {
   discoveredToolMatchesToolkit,
   executionPermissionFor
 } from "../discovered-tool-policy";
-import {
-  type ComposioContinuationStore,
-  type ComposioInputContinuation,
-  COMPOSIO_CONTINUATION_TTL_MS,
-  publicInputRequests
-} from "../execution-continuations";
+import { projectGenericResult, projectGmailResult, projectGoogleCalendarResult } from "../result-projection";
 import { ExecutionSchemaError, validateExecutionArguments } from "./arguments";
 
 export interface SessionAdapterLimits {
@@ -37,13 +32,58 @@ export const DEFAULT_SESSION_ADAPTER_LIMITS: Readonly<SessionAdapterLimits> = {
   maxDepth: 6
 };
 
+const CONTINUATION_TTL_MS = 10 * 60 * 1000;
+
+export interface SessionAdapterContinuation {
+  ownerUserId: string;
+  sessionId: string;
+  workflowSessionId: string;
+  toolSlug: string;
+  toolkit: string;
+  arguments: Record<string, unknown>;
+  requestState: unknown;
+  inputRequests: Record<string, unknown>;
+  expiresAt: number;
+}
+
+export interface SessionAdapterContinuationStore {
+  put(key: string, value: SessionAdapterContinuation): Promise<void>;
+}
+
+function plainRecord(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function safeInputRequests(value: unknown): Record<string, unknown> | null {
+  if (!plainRecord(value)) return null;
+  const output: Record<string, unknown> = {};
+  for (const [id, raw] of Object.entries(value)) {
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id) || !plainRecord(raw)) return null;
+    const request: Record<string, unknown> = {};
+    for (const key of ["type", "mode", "message", "requestedSchema", "requested_schema"]) {
+      if (raw[key] !== undefined) request[key] = raw[key];
+    }
+    if (
+      typeof request.message !== "string" ||
+      (!("requestedSchema" in request) && !("requested_schema" in request))
+    ) {
+      return null;
+    }
+    output[id] = request;
+  }
+  const encoded = JSON.stringify(output);
+  return encoded && encoded.length <= 12000 ? output : null;
+}
+
 export interface SessionAdapterDeps {
   client: ComposioClient;
   clerkUserId: string;
   env: Pick<Env, "COMPOSIO_TOOLKITS">;
   registry: DiscoveryRegistry;
   sessionStore?: ComposioSessionStore;
-  continuationStore?: ComposioContinuationStore;
+  continuationStore?: SessionAdapterContinuationStore;
   limits?: Partial<SessionAdapterLimits>;
   createSession?: (
     client: ComposioClient,
@@ -122,6 +162,12 @@ function multiExecuteArguments(
   };
 }
 
+function projectActionResult(toolkit: string, toolSlug: string, data: unknown): unknown {
+  if (toolkit === "gmail") return projectGmailResult(toolSlug, data);
+  if (toolkit === "googlecalendar") return projectGoogleCalendarResult(toolSlug, data);
+  return projectGenericResult(data);
+}
+
 function extractActionResult(data: unknown, toolSlug: string): unknown {
   const envelope =
     data && typeof data === "object" && !Array.isArray(data)
@@ -184,11 +230,11 @@ async function saveInputRequired(
 ): Promise<SessionInputRequiredResult | null> {
   const store = deps.continuationStore;
   const required = inputRequiredState(error);
-  const requests = publicInputRequests(required?.inputRequests);
+  const requests = safeInputRequests(required?.inputRequests);
   if (!store || !required || !requests) return null;
 
   const continuationId = crypto.randomUUID();
-  const record: ComposioInputContinuation = {
+  const record: SessionAdapterContinuation = {
     ownerUserId: deps.clerkUserId,
     sessionId: session.sessionId,
     workflowSessionId,
@@ -197,7 +243,7 @@ async function saveInputRequired(
     arguments: arguments_,
     requestState: required.requestState,
     inputRequests: requests,
-    expiresAt: Date.now() + COMPOSIO_CONTINUATION_TTL_MS
+    expiresAt: Date.now() + CONTINUATION_TTL_MS
   };
   await store.put(continuationKey(deps.clerkUserId, continuationId), record);
   return {
@@ -370,7 +416,7 @@ export async function executeDiscoveredAction(
       status: "completed",
       toolSlug: tool.slug,
       toolkit: tool.toolkit,
-      data: extractActionResult(result.data, tool.slug)
+      data: projectActionResult(tool.toolkit, tool.slug, extractActionResult(result.data, tool.slug))
     };
   } catch (error) {
     const pending = inputRequiredState(error);
