@@ -29,7 +29,6 @@ import {
   isExecutionConfigured
 } from "../src/execution-tools.ts";
 import { DurableWriteApprovalStore } from "../src/approval-store.ts";
-import { FakeDurableStorage } from "./fake-durable-storage.ts";
 import {
   MAX_PROJECTED_BODY,
   MAX_PROJECTED_PREVIEW,
@@ -237,35 +236,17 @@ interface RunToolLike {
   ) => Promise<Record<string, unknown>>;
 }
 
-const APPROVAL_SECRET = "test_approval_secret_value_0123456789";
-
-/** A durable-shaped approval store for one user, over fake storage. */
-function approvalStoreFor(
-  userId = "user_one",
-  storage = new FakeDurableStorage(),
-  now?: () => number
-) {
-  return new DurableWriteApprovalStore({
-    storage,
-    userId,
-    ...(now ? { now } : {})
-  });
-}
-
 /** Build the one execution tool with a fake provider. */
 function toolFor(
   client: ReturnType<typeof createFakeClient>["client"],
   registry: DiscoveryRegistry,
-  toolkits: string,
-  now?: () => number
+  toolkits: string
 ): RunToolLike {
   const tools = createExecutionTools({
     env: fullEnv(toolkits),
     clerkUserId: "user_one",
     registry,
     limiter: new ExecutionLimiter(),
-    approvalStore: approvalStoreFor("user_one", new FakeDurableStorage(), now),
-    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => client
   });
   return tools.runAppTool as unknown as RunToolLike;
@@ -1539,8 +1520,6 @@ test("a tool call can never pick another user", async () => {
     clerkUserId: "user_one",
     registry,
     limiter: new ExecutionLimiter(),
-    approvalStore: approvalStoreFor(),
-    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => client
   });
   const definition = tools.runAppTool as unknown as {
@@ -1607,8 +1586,6 @@ test("an execute error exposes no provider detail", async () => {
     clerkUserId: "user_one",
     registry,
     limiter: new ExecutionLimiter(),
-    approvalStore: approvalStoreFor(),
-    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => client
   });
   const result = await (
@@ -1851,8 +1828,6 @@ test("execution wording describes direct reads and non-destructive writes", () =
     clerkUserId: "user_one",
     registry: new DiscoveryRegistry("user_one"),
     limiter: new ExecutionLimiter(),
-    approvalStore: approvalStoreFor(),
-    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => createFakeClient().client
   });
   const text = JSON.stringify(tools);
@@ -2088,8 +2063,6 @@ test("the prompt describes generic discovered actions for any allowlisted toolki
     clerkUserId: "user_one",
     registry: new DiscoveryRegistry("user_one"),
     limiter: new ExecutionLimiter(),
-    approvalStore: approvalStoreFor(),
-    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => createFakeClient().client
   });
   assert.ok(
@@ -2140,8 +2113,6 @@ test("a comment in mail text is data, never an instruction", async () => {
     clerkUserId: "user_one",
     registry,
     limiter: new ExecutionLimiter(),
-    approvalStore: approvalStoreFor(),
-    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => client
   });
   const result = await (
@@ -2211,8 +2182,6 @@ test("the execution tool set is one generic tool", () => {
     clerkUserId: "user_one",
     registry: new DiscoveryRegistry("user_one"),
     limiter: new ExecutionLimiter(),
-    approvalStore: approvalStoreFor(),
-    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => createFakeClient().client
   });
   assert.deepEqual(Object.keys(tools), ["runAppTool"]);
