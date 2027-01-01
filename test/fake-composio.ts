@@ -218,6 +218,7 @@ export function createFakeClient(options: FakeOptions = {}) {
         const result = await session.execute(toolSlug, toolArgs, executeOptions);
         return {
           resultType: result.resultType,
+          ...(result.blockReason ? { blockReason: result.blockReason } : {}),
           data: {
             results: [{
               tool_slug: toolSlug,
