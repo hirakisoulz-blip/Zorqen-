@@ -3,7 +3,7 @@
 // A fake Composio client stands in for the provider. It enforces the session
 // toolkit list and the per-toolkit enable list, so a missing server check
 // fails a test. The fake records every call, so these tests can show that no
-// write action, meta-tool, proxy call or direct execute ever runs.
+// disallowed write action, meta-tool, proxy call or direct execute ever runs.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -38,13 +38,11 @@ import {
 import {
   TOOL_POLICIES,
   type ToolkitPolicy,
-  approvalRequiredToolSlugs,
   classifyTool,
   executableToolkits,
   executableToolSlugs,
   isExecutableTool,
   isReadActionAnywhere,
-  isApprovalGatedTool,
   policyForToolkit,
   projectToolResult
 } from "../src/tool-policy.ts";
@@ -327,7 +325,7 @@ function depsFor(
 
 // ── Policy registry ───────────────────────────────────────────────────
 
-test("the Gmail profile approves its exact reads and marks the draft write separately", () => {
+test("the Gmail profile distinguishes explicit reads, direct writes and destructive actions", () => {
   assert.deepEqual(executableToolSlugs("gmail").sort(), [
     "GMAIL_FETCH_EMAILS",
     "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
@@ -339,9 +337,6 @@ test("the Gmail profile approves its exact reads and marks the draft write separ
   assert.equal(classifyTool("gmail", "GMAIL_SEND_EMAIL"), "write");
   assert.equal(classifyTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), "write");
   assert.equal(classifyTool("gmail", "GMAIL_CREATE_LABEL"), "write");
-  assert.equal(isApprovalGatedTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), true);
-  assert.equal(isApprovalGatedTool("gmail", "GMAIL_SEND_EMAIL"), true);
-  assert.equal(isApprovalGatedTool("slack", "GMAIL_CREATE_EMAIL_DRAFT"), false);
   assert.equal(classifyTool("gmail", "GMAIL_DELETE_MESSAGE"), "destructive");
   assert.equal(
     classifyTool("gmail", "GMAIL_BATCH_DELETE_MESSAGES"),
@@ -369,10 +364,6 @@ test("only toolkits with an enabled profile can run", () => {
 test("the Gmail profile lists every action with a valid risk", () => {
   const policy = policyForToolkit("gmail");
   assert.ok(policy);
-  assert.deepEqual(policy.approvalRequired, [
-    "GMAIL_CREATE_EMAIL_DRAFT",
-    "GMAIL_SEND_EMAIL"
-  ]);
   const kinds = Object.values(policy.tools);
   assert.ok(kinds.length > 4);
   for (const [slug, kind] of Object.entries(policy.tools)) {
@@ -390,7 +381,6 @@ test("a new app needs only a policy profile and its tests", () => {
   const slackProfile: ToolkitPolicy = {
     toolkit: "slack",
     executionEnabled: true,
-    approvalRequired: ["SLACK_SEND_MESSAGE"],
     tools: {
       SLACK_FETCH_MESSAGES: "read",
       SLACK_SEND_MESSAGE: "write",
@@ -401,13 +391,6 @@ test("a new app needs only a policy profile and its tests", () => {
 
   assert.equal(classifyTool("slack", "SLACK_FETCH_MESSAGES", policies), "read");
   assert.equal(classifyTool("slack", "SLACK_SEND_MESSAGE", policies), "write");
-  assert.equal(
-    isApprovalGatedTool("slack", "SLACK_SEND_MESSAGE", policies),
-    true
-  );
-  assert.deepEqual(approvalRequiredToolSlugs("slack", policies), [
-    "SLACK_SEND_MESSAGE"
-  ]);
   assert.deepEqual(executableToolSlugs("slack", policies), [
     "SLACK_FETCH_MESSAGES"
   ]);
