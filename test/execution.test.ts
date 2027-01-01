@@ -603,26 +603,25 @@ test("a Composio failed result with empty error is still a failure and is never 
   assert.equal(calls.execute.length, 1);
 });
 
-test("a completed session envelope with an explicit provider failure is not reported as success", async () => {
+test("a completed session envelope trusts resultType even when tool data has a false successful field", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [FETCH_EMAILS],
     accounts: [ACCOUNT],
     executeResult: {
       resultType: "completed",
-      data: { successful: false, error: "provider rejected the request" }
+      data: { successful: false, error: "an error described by a fetched record", messages: [] }
     }
   });
   const registry = new DiscoveryRegistry("user_one");
   await seedRegistry(client, registry);
 
-  assert.equal(
-    await asyncCodeOf(() =>
-      runAppTool(depsFor(client, registry), "GMAIL_FETCH_EMAILS", {
-        query: "from:alice"
-      })
-    ),
-    "execution_failed"
+  const result = await runAppTool(
+    depsFor(client, registry),
+    "GMAIL_FETCH_EMAILS",
+    { query: "from:alice" }
   );
+
+  assert.deepEqual(result.data, { messages: [] });
   assert.equal(calls.execute.length, 1);
 });
 
