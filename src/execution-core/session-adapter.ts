@@ -248,10 +248,10 @@ export async function executeDiscoveredAction(
   }
 
   const permission = executionPermissionFor(tool);
-  if (permission === "blocked") {
+  if (permission !== "read") {
     return fail(
       "not_allowed_action",
-      "That app action is not permitted to run right now."
+      "This action needs an explicit approved-write flow, which is not enabled yet. Nothing was run."
     );
   }
   if (!tool.inputSchema) {
@@ -282,7 +282,7 @@ export async function executeDiscoveredAction(
     );
   }
 
-  const workflowSessionId = deps.registry.getWorkflowSessionId();
+  const workflowSessionId = deps.registry.getWorkflowSessionIdForTool(tool.slug);
   if (!workflowSessionId) {
     return fail(
       "schema_unavailable",
