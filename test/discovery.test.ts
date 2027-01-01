@@ -1180,7 +1180,7 @@ test("rejects empty, oversized, or control-character workflow session IDs", () =
 
 
 test("discovery diagnostics identify the failing stage without logging provider IDs", async () => {
-  const providerSessionId = "trs_session:opaque.provider/value";
+  const providerSessionId = "trs_bad\nvalue";
   const { client } = createFakeClient({
     searchResponse: {
       session_id: providerSessionId,
