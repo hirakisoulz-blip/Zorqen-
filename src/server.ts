@@ -81,11 +81,6 @@ export class ChatAgent extends AIChatAgent<
   #executionLimiter = new ExecutionLimiter();
   #composioSessionLocks = new Map<string, Promise<void>>();
 
-  // Durable one-use write approvals for this agent's user. They live in this
-  // agent's own storage, so a pending approval survives separate requests and
-  // hibernation. One agent instance belongs to one verified user.
-  #approvalStore: DurableWriteApprovalStore | null = null;
-  #approvalStoreUserId: string | null = null;
   #ownerUserId: string | null = null;
   #conversationId: string | null = null;
 
@@ -491,7 +486,8 @@ export class ChatAgent extends AIChatAgent<
    * The value never leaves the server. It is not logged, not sent to the
    * model and not part of any tool result. It must have at least 32
    * non-whitespace characters. When it is missing, empty, whitespace-only or
-   * too short, the execution tool denies every write and reads keep working.
+   * too short, AI SDK approval signatures cannot be verified. This secret
+   * is retained only for unrelated AI SDK tools that explicitly request approval.
    */
   #toolApprovalSecret(): string | undefined {
     return usableToolApprovalSecret(this.env.TOOL_APPROVAL_SECRET);
