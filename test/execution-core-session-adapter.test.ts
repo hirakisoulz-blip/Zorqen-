@@ -346,6 +346,7 @@ test("stores input-required state privately and returns only a continuation ID",
   assert.equal(saved?.requestState !== undefined, true);
   assert.equal(saved?.ownerUserId, "user_one");
   assert.equal(saved?.workflowSessionId, "trs_workflow_12345678");
+  assert.deepEqual(saved?.inputSchema, TOOL.inputSchema);
   assert.equal(calls.length, 1);
 });
 
