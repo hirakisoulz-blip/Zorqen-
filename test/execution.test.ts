@@ -1540,7 +1540,7 @@ test("array size, depth and total size limits are enforced", () => {
   );
 });
 
-test("a valid argument object is preserved unchanged", () => {
+test("a valid argument object is copied and not changed", () => {
   const schema = {
     type: "object",
     properties: {
@@ -1553,7 +1553,7 @@ test("a valid argument object is preserved unchanged", () => {
   };
   const args = { query: "from:alice", max_results: 5, label_ids: ["INBOX"] };
   assert.deepEqual(validateToolArguments(schema, args), args);
-  assert.equal(validateToolArguments(schema, args), args);
+  assert.notEqual(validateToolArguments(schema, args), args);
 });
 
 test("a schema without declared fields is refused", () => {
