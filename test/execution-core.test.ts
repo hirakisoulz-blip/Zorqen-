@@ -39,11 +39,16 @@ test(
       required: ["query"],
       additionalProperties: false
     };
-    const input = { query: "github notifications", source: "github", limit: 5 };
+    const input = {
+      query: "github notifications",
+      source: "github",
+      limit: 5
+    };
     const result = validateExecutionArguments(schema, input);
     assert.deepEqual(result, input);
     assert.equal(result, input, "the original argument object is preserved");
-});
+  }
+);
 
 test("supports local JSON Schema references and oneOf", () => {
   const schema = {
@@ -149,7 +154,8 @@ test(
       () => validateExecutionArguments(schema, { count: 3, unknown: true }),
       "invalid_arguments"
     );
-});
+  }
+);
 
 test(
   "allows schema-declared additional properties but blocks identity overrides",
@@ -190,7 +196,8 @@ test(
         }),
       "invalid_arguments"
     );
-});
+  }
+);
 
 test(
   "rejects unsupported or unresolved schemas rather than ignoring constraints",
@@ -224,7 +231,8 @@ test(
       () => validateExecutionArguments({ type: "object" }, {}),
       "schema_unavailable"
     );
-});
+  }
+);
 
 test("applies hard bounds before provider execution", () => {
   const schema = {
