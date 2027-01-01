@@ -887,7 +887,6 @@ export async function runAppTool(
   return projectCompletedResult(toolkit, toolSlug, result.data);
 }
 
-
 /**
  * Resume one pending Composio input request. The continuation is scoped to
  * the verified Clerk user, expires quickly, and is consumed before execution.

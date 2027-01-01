@@ -488,8 +488,7 @@ export class ChatAgent extends AIChatAgent<
   /** Private durable input continuations, scoped to this user's Agent. */
   #composioContinuationStore(): ComposioContinuationStore {
     return {
-      get: async (key) =>
-        this.ctx.storage.get<ComposioInputContinuation>(key),
+      get: async (key) => this.ctx.storage.get<ComposioInputContinuation>(key),
       put: async (key, value) => {
         await this.ctx.storage.put(key, value);
       },

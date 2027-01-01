@@ -564,86 +564,79 @@ test("a Composio input-required exception is not treated as execution or retried
   assert.equal(calls.execute.length, 1);
 });
 
-test(
-  "input-required execution resumes once with private request state and exact user answers",
-  async () => {
-    const { client, calls } = createFakeClient({
-      searchTools: [FETCH_EMAILS],
-      accounts: [ACCOUNT],
-      inputRequired: true
-    });
-    const registry = new DiscoveryRegistry("user_one");
-    await seedRegistry(client, registry);
-    const records = new Map<
-      string,
-      import("../src/execution-continuations.ts").ComposioInputContinuation
-    >();
-    const locks = new Map<string, Promise<void>>();
-    const continuationStore = {
-      get: async (key: string) => records.get(key),
-      put: async (
-        key: string,
-        value: import("../src/execution-continuations.ts").ComposioInputContinuation
-      ) => {
-        records.set(key, value);
-      },
-      delete: async (key: string) => {
-        records.delete(key);
-      },
-      withLock: async <T>(key: string, operation: () => Promise<T>) => {
-        const previous = locks.get(key);
-        let release!: () => void;
-        const current = new Promise<void>((resolve) => {
-          release = resolve;
-        });
-        locks.set(key, current);
-        await previous;
-        try {
-          return await operation();
-        } finally {
-          release();
-          if (locks.get(key) === current) locks.delete(key);
-        }
+test("input-required execution resumes once with private request state and exact user answers", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    inputRequired: true
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+  const records = new Map<
+    string,
+    import("../src/execution-continuations.ts").ComposioInputContinuation
+  >();
+  const locks = new Map<string, Promise<void>>();
+  const continuationStore = {
+    get: async (key: string) => records.get(key),
+    put: async (
+      key: string,
+      value: import("../src/execution-continuations.ts").ComposioInputContinuation
+    ) => {
+      records.set(key, value);
+    },
+    delete: async (key: string) => {
+      records.delete(key);
+    },
+    withLock: async <T>(key: string, operation: () => Promise<T>) => {
+      const previous = locks.get(key);
+      let release!: () => void;
+      const current = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      locks.set(key, current);
+      await previous;
+      try {
+        return await operation();
+      } finally {
+        release();
+        if (locks.get(key) === current) locks.delete(key);
       }
-    };
-    const deps = {
-      ...depsFor(client, registry),
-      continuationStore
-    };
-    const initial = await runAppTool(deps, "GMAIL_FETCH_EMAILS", {
-      query: "from:alice"
-    });
-    assert.equal("inputRequired" in initial, true);
-    if (!("inputRequired" in initial)) {
-      throw new Error("expected input continuation");
     }
-    assert.equal(calls.execute.length, 1);
-    assert.equal(JSON.stringify(initial).includes("opaque_test_state"), false);
-    assert.equal(records.size, 1);
-
-    const answers = {
-      request_test: { action: "accept", content: { confirmed: true } }
-    };
-    const resumed = await resumeAppTool(
-      deps,
-      initial.continuationId,
-      answers
-    );
-    assert.equal("inputRequired" in resumed, false);
-    assert.equal(calls.execute.length, 2);
-    assert.deepEqual(calls.execute[1]?.inputResponses, answers);
-    assert.equal(calls.execute[1]?.requestState, "opaque_test_state");
-    assert.equal(records.size, 0);
-
-    assert.equal(
-      await asyncCodeOf(() =>
-        resumeAppTool(deps, initial.continuationId, answers)
-      ),
-      "invalid_continuation"
-    );
-    assert.equal(calls.execute.length, 2);
+  };
+  const deps = {
+    ...depsFor(client, registry),
+    continuationStore
+  };
+  const initial = await runAppTool(deps, "GMAIL_FETCH_EMAILS", {
+    query: "from:alice"
+  });
+  assert.equal("inputRequired" in initial, true);
+  if (!("inputRequired" in initial)) {
+    throw new Error("expected input continuation");
   }
-);
+  assert.equal(calls.execute.length, 1);
+  assert.equal(JSON.stringify(initial).includes("opaque_test_state"), false);
+  assert.equal(records.size, 1);
+
+  const answers = {
+    request_test: { action: "accept", content: { confirmed: true } }
+  };
+  const resumed = await resumeAppTool(deps, initial.continuationId, answers);
+  assert.equal("inputRequired" in resumed, false);
+  assert.equal(calls.execute.length, 2);
+  assert.deepEqual(calls.execute[1]?.inputResponses, answers);
+  assert.equal(calls.execute[1]?.requestState, "opaque_test_state");
+  assert.equal(records.size, 0);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      resumeAppTool(deps, initial.continuationId, answers)
+    ),
+    "invalid_continuation"
+  );
+  assert.equal(calls.execute.length, 2);
+});
 
 test("a Composio response-blocked result is treated as possibly executed", async () => {
   const { client, calls } = createFakeClient({

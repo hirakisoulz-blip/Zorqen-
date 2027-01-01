@@ -62,8 +62,7 @@ export function publicInputRequests(
 
     if (
       typeof request.message !== "string" ||
-      (!("requestedSchema" in request) &&
-        !("requested_schema" in request))
+      (!("requestedSchema" in request) && !("requested_schema" in request))
     ) {
       return null;
     }
