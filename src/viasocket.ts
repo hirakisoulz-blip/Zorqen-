@@ -169,13 +169,14 @@ export class ViaSocketClient {
     const token = await signViaSocketToken(clerkUserId, this.#env);
     let response: Response;
     try {
+      const headers = new Headers(init.headers);
+      headers.set("authorization", token);
+      if (init.body && !headers.has("content-type")) {
+        headers.set("content-type", "application/json");
+      }
       response = await this.#fetch(`${API_ORIGIN}${path}`, {
         ...init,
-        headers: {
-          authorization: token,
-          ...(init.body ? { "content-type": "application/json" } : {}),
-          ...init.headers
-        }
+        headers
       });
     } catch {
       throw new ViaSocketError(
