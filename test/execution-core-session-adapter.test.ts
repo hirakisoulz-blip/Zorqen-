@@ -35,6 +35,7 @@ function setup(
     result?: unknown;
     executeError?: unknown;
     workflow?: boolean;
+    sessionUserId?: string;
     tool?: DiscoveredTool;
     store?: {
       put: (key: string, value: SessionAdapterContinuation) => Promise<void>;
@@ -106,7 +107,7 @@ function setup(
       : undefined,
     createSession: async (_client, userId, _env, access) => {
       accessCalls.push({ userId, access });
-      return { userId, session: fakeSession };
+      return { userId: options.sessionUserId ?? userId, session: fakeSession };
     }
   };
 
@@ -260,6 +261,18 @@ test("rejects a different user's registry before provider access", async () => {
   );
   assert.equal(calls.length, 0);
   assert.equal(accessCalls.length, 0);
+});
+
+test("rejects a session returned for a different Composio user", async () => {
+  const { deps, calls, accessCalls } = setup({ sessionUserId: "user_two" });
+  await assert.rejects(
+    executeDiscoveredAction(deps, TOOL.slug, { query: "from:github" }),
+    (error: unknown) =>
+      error instanceof ComposioSetupError &&
+      error.code === "invalid_identity"
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(accessCalls.length, 1);
 });
 
 test("does not treat a failed session result as success", async () => {
