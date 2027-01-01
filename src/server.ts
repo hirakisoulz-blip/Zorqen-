@@ -22,8 +22,18 @@ import {
   clerkUserIdFromAgentName,
   isVerifiedClerkUserId
 } from "./auth";
-import { DiscoveryRegistry } from "./discovery";
-import type { ComposioSessionStore } from "./composio";
+import { DiscoveryRegistry, type DiscoveredTool } from "./discovery";
+import {
+  ComposioSetupError,
+  createComposioClient,
+  describeComposioError,
+  type ComposioSessionStore
+} from "./composio";
+import { executionPermissionFor } from "./discovered-tool-policy";
+import {
+  executeDiscoveredActionPlan,
+  type ScheduledActionRecord
+} from "./execution-core/session-adapter";
 import {
   DISCOVERY_SYSTEM_PROMPT,
   createDiscoveryTools,
@@ -36,6 +46,8 @@ import {
   type AutomationView
 } from "./automations";
 import {
+  type PendingApprovalRecord,
+  type ScheduledWorkflowInput,
   createExecutionTools,
   executionSystemPrompt,
   isExecutionConfigured,
@@ -89,11 +101,13 @@ interface AccountAgentRpc {
     status: string;
     approvalStatus: string;
     failureCode?: string;
+    accountRef?: string;
   }): Promise<boolean>;
   scheduleReminder(
     input: string | number,
     description: string
   ): Promise<boolean>;
+  scheduleAppWorkflow(input: ScheduledWorkflowInput): Promise<boolean>;
 }
 
 export class ChatAgent extends AIChatAgent<
@@ -117,6 +131,7 @@ export class ChatAgent extends AIChatAgent<
   #executionLimiter = new ExecutionLimiter();
   #composioSessionLocks = new Map<string, Promise<void>>();
   #composioContinuationLocks = new Map<string, Promise<void>>();
+  #composioApprovalLocks = new Map<string, Promise<void>>();
 
   #ownerUserId: string | null = null;
   #conversationId: string | null = null;
@@ -169,6 +184,14 @@ export class ChatAgent extends AIChatAgent<
       description TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('triggered', 'failed')),
       executed_at INTEGER NOT NULL
+    )`;
+    this.sql`CREATE TABLE IF NOT EXISTS automation_workflows (
+      schedule_id TEXT PRIMARY KEY,
+      plan_json TEXT NOT NULL,
+      approved_write INTEGER NOT NULL,
+      one_time INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      consumed_at INTEGER
     )`;
     this.sql`CREATE TABLE IF NOT EXISTS execution_history (
       id TEXT PRIMARY KEY,
@@ -237,6 +260,177 @@ export class ChatAgent extends AIChatAgent<
     await this.schedule(parsedDate ?? input, "executeTask", safeDescription);
     return true;
   }
+
+  /**
+   * Schedule one validated app workflow for this signed-in user.
+   *
+   * The stored plan is private to the user's Agent. One-time writes must be
+   * marked approved by the server execution tool first. Recurring writes are
+   * refused. The shared execution engine runs the plan when the trigger fires.
+   */
+  @callable()
+  async scheduleAppWorkflow(input: ScheduledWorkflowInput): Promise<boolean> {
+    if (!this.#isAccountAgent()) {
+      return (await this.#accountAgent()).scheduleAppWorkflow(input);
+    }
+    if (!this.#accountUserId()) throw new Error("Not authenticated");
+    if (!input || typeof input !== "object") {
+      throw new ComposioSetupError(
+        "invalid_arguments",
+        "The workflow is not valid. Nothing was scheduled."
+      );
+    }
+    const safeDescription =
+      typeof input.description === "string"
+        ? input.description.trim().slice(0, 500)
+        : "";
+    if (!safeDescription) {
+      throw new ComposioSetupError(
+        "invalid_arguments",
+        "A workflow description is required. Nothing was scheduled."
+      );
+    }
+    let scheduleInput: Date | number | string;
+    let oneTime: boolean;
+    const when = input.when;
+    if (when?.type === "scheduled") {
+      const date = parseFutureScheduleDate(when.date);
+      if (!date) {
+        throw new ComposioSetupError(
+          "invalid_arguments",
+          "Please provide a future date and time with an explicit timezone. Nothing was scheduled."
+        );
+      }
+      scheduleInput = date;
+      oneTime = true;
+    } else if (when?.type === "delayed") {
+      if (
+        !Number.isFinite(when.delayInSeconds) ||
+        when.delayInSeconds <= 0 ||
+        when.delayInSeconds > 31536000
+      ) {
+        throw new ComposioSetupError(
+          "invalid_arguments",
+          "Please provide a positive delay. Nothing was scheduled."
+        );
+      }
+      scheduleInput = when.delayInSeconds;
+      oneTime = true;
+    } else if (when?.type === "cron") {
+      const cron = typeof when.cron === "string" ? when.cron.trim() : "";
+      if (!cron || cron.length > 100) {
+        throw new ComposioSetupError(
+          "invalid_arguments",
+          "Please provide a valid recurring schedule. Nothing was scheduled."
+        );
+      }
+      scheduleInput = cron;
+      oneTime = false;
+    } else {
+      throw new ComposioSetupError(
+        "invalid_arguments",
+        "The schedule is not valid. Nothing was scheduled."
+      );
+    }
+
+    if (
+      !Array.isArray(input.actions) ||
+      input.actions.length === 0 ||
+      input.actions.length > 8
+    ) {
+      throw new ComposioSetupError(
+        "invalid_arguments",
+        "The workflow actions are not valid. Nothing was scheduled."
+      );
+    }
+    let planJson: string;
+    try {
+      planJson = JSON.stringify(input.actions);
+    } catch {
+      throw new ComposioSetupError(
+        "invalid_arguments",
+        "The workflow actions are not valid. Nothing was scheduled."
+      );
+    }
+    if (!planJson || planJson.length > 32000) {
+      throw new ComposioSetupError(
+        "invalid_arguments",
+        "The workflow is too large. Nothing was scheduled."
+      );
+    }
+    let anyWrite = false;
+    for (const action of input.actions) {
+      if (
+        !action ||
+        typeof action !== "object" ||
+        typeof action.id !== "string" ||
+        !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(action.id) ||
+        typeof action.toolSlug !== "string" ||
+        !/^[A-Za-z][A-Za-z0-9_-]{0,127}$/.test(action.toolSlug) ||
+        typeof action.toolkit !== "string" ||
+        !/^[a-z0-9_-]{1,80}$/i.test(action.toolkit) ||
+        typeof action.accountRef !== "string" ||
+        !/^acct_[0-9a-f]{16}$/.test(action.accountRef) ||
+        typeof action.workflowSessionId !== "string" ||
+        !action.workflowSessionId ||
+        action.workflowSessionId.length > 512 ||
+        !action.arguments ||
+        typeof action.arguments !== "object" ||
+        Array.isArray(action.arguments) ||
+        !action.inputSchema ||
+        typeof action.inputSchema !== "object" ||
+        Array.isArray(action.inputSchema) ||
+        !Array.isArray(action.dependsOn) ||
+        action.dependsOn.some((dep: unknown) => typeof dep !== "string")
+      ) {
+        throw new ComposioSetupError(
+          "invalid_arguments",
+          "The workflow actions are not valid. Nothing was scheduled."
+        );
+      }
+      const permission = executionPermissionFor({
+        slug: action.toolSlug,
+        toolkit: action.toolkit,
+        description: ""
+      });
+      if (permission === "blocked") {
+        throw new ComposioSetupError(
+          "not_allowed_action",
+          "An action in the workflow is not permitted. Nothing was scheduled."
+        );
+      }
+      if (permission === "write") anyWrite = true;
+    }
+    if (anyWrite && !oneTime) {
+      throw new ComposioSetupError(
+        "not_allowed_action",
+        "Recurring workflows can only read information. Nothing was scheduled."
+      );
+    }
+    if (anyWrite && input.approvedWrite !== true) {
+      throw new ComposioSetupError(
+        "approval_required",
+        "This workflow includes a change that needs your approval. Nothing was scheduled."
+      );
+    }
+
+    const scheduled = await this.schedule(
+      scheduleInput,
+      "executeTask",
+      safeDescription
+    );
+    const scheduleId = (scheduled as { id?: unknown }).id;
+    if (typeof scheduleId !== "string" || !scheduleId) {
+      throw new ComposioSetupError(
+        "execution_failed",
+        "The workflow could not be scheduled. Nothing was run."
+      );
+    }
+    this.sql`INSERT OR REPLACE INTO automation_workflows
+      (schedule_id, plan_json, approved_write, one_time, created_at, consumed_at)
+      VALUES (${scheduleId}, ${planJson}, ${anyWrite ? 1 : 0}, ${oneTime ? 1 : 0}, ${Date.now()}, NULL)`;
+    return true;
+  }
   /** List only this user's scheduled reminder callbacks. */
   @callable()
   async listAutomations(): Promise<AutomationView[]> {
@@ -278,7 +472,12 @@ export class ChatAgent extends AIChatAgent<
     );
     if (!ownedReminder) return false;
 
-    return await this.cancelSchedule(scheduleId);
+    const cancelled = await this.cancelSchedule(scheduleId);
+    if (cancelled) {
+      this
+        .sql`DELETE FROM automation_workflows WHERE schedule_id = ${scheduleId}`;
+    }
+    return cancelled;
   }
 
   /** Return a bounded history from this user's private Durable Object database. */
@@ -346,6 +545,7 @@ export class ChatAgent extends AIChatAgent<
     status: string;
     approvalStatus: string;
     failureCode?: string;
+    accountRef?: string;
   }): Promise<boolean> {
     if (!this.#isAccountAgent()) {
       return (await this.#accountAgent()).recordExecution(record);
@@ -391,11 +591,18 @@ export class ChatAgent extends AIChatAgent<
               : status === "partially_completed"
                 ? "Partially completed"
                 : "Did not complete";
+    const accountRef =
+      typeof record.accountRef === "string" &&
+      /^acct_[0-9a-f]{16}$/.test(record.accountRef)
+        ? record.accountRef
+        : approvalStatus === "approved"
+          ? "approved account"
+          : "connected account";
     const now = Date.now();
     const id = crypto.randomUUID();
     this.sql`INSERT INTO execution_history
       (id, conversation_id, description, app, action, account_ref, status, approval_status, result_summary, failure_reason, created_at)
-      VALUES (${id}, ${conversationId}, ${app}, ${app}, ${slug.slice(0, 80)}, ${approvalStatus === "approved" ? "approved account" : "connected account"}, ${status}, ${approvalStatus}, ${summary}, ${failure}, ${now})`;
+      VALUES (${id}, ${conversationId}, ${app}, ${app}, ${slug.slice(0, 80)}, ${accountRef}, ${status}, ${approvalStatus}, ${summary}, ${failure}, ${now})`;
     this.sql`DELETE FROM execution_history
       WHERE id NOT IN (
         SELECT id FROM execution_history
@@ -634,6 +841,41 @@ export class ChatAgent extends AIChatAgent<
     };
   }
 
+  /**
+   * Durable per-user write-approval proofs, scoped to this user's Agent.
+   * The key includes the verified user ID, and the stored record repeats it,
+   * so one user or conversation cannot reuse another user's approval.
+   */
+  #composioApprovalStore() {
+    return {
+      get: async (key: string) =>
+        this.ctx.storage.get<PendingApprovalRecord>(key),
+      put: async (key: string, value: PendingApprovalRecord) => {
+        await this.ctx.storage.put(key, value);
+      },
+      delete: async (key: string) => {
+        await this.ctx.storage.delete(key);
+      },
+      withLock: async <T>(key: string, operation: () => Promise<T>) => {
+        const previous = this.#composioApprovalLocks.get(key);
+        let release!: () => void;
+        const current = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        this.#composioApprovalLocks.set(key, current);
+        await previous;
+        try {
+          return await operation();
+        } finally {
+          release();
+          if (this.#composioApprovalLocks.get(key) === current) {
+            this.#composioApprovalLocks.delete(key);
+          }
+        }
+      }
+    };
+  }
+
   /** Private durable input continuations, scoped to this user's Agent. */
   #composioContinuationStore(): ComposioContinuationStore {
     return {
@@ -710,6 +952,13 @@ export class ChatAgent extends AIChatAgent<
       limiter: this.#executionLimiter,
       sessionStore: this.#composioSessionStore(),
       continuationStore: this.#composioContinuationStore(),
+      approvalStore: this.#composioApprovalStore(),
+      scheduleWorkflow: async (input) => {
+        const target = this.#isAccountAgent()
+          ? this
+          : await this.#accountAgent();
+        return target.scheduleAppWorkflow(input);
+      },
       onExecution: async (event) => {
         const target = this.#isAccountAgent()
           ? this
@@ -721,7 +970,8 @@ export class ChatAgent extends AIChatAgent<
           toolSlug: event.toolSlug,
           status: event.status,
           approvalStatus: event.approvalStatus,
-          ...(event.failureCode ? { failureCode: event.failureCode } : {})
+          ...(event.failureCode ? { failureCode: event.failureCode } : {}),
+          ...(event.accountRef ? { accountRef: event.accountRef } : {})
         });
       }
     });
@@ -910,14 +1160,50 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
   }
 
   async executeTask(description: string, task: Schedule<string>) {
-    // Stage 4 currently supports scheduled reminders/notifications. It does
-    // not silently execute arbitrary app actions from a free-form description.
     const executedAt = Date.now();
-    const runId = crypto.randomUUID();
+    const safeDescription = description.slice(0, 500);
 
+    // A scheduled app workflow runs through the same secure execution engine
+    // as chat. A one-time write is claimed before any provider call, so a
+    // duplicate trigger cannot perform the same side effect twice.
+    const workflowRow = Array.from(
+      this.sql<{
+        plan_json: string;
+        approved_write: number;
+        one_time: number;
+        consumed_at: number | null;
+      }>`SELECT plan_json, approved_write, one_time, consumed_at
+        FROM automation_workflows
+        WHERE schedule_id = ${task.id}
+        LIMIT 1`
+    )[0];
+    let workflowStatus: string | null = null;
+    if (workflowRow) {
+      if (workflowRow.consumed_at !== null) return;
+      const oneTime = workflowRow.one_time === 1;
+      const approved = workflowRow.approved_write === 1;
+      if (oneTime || approved) {
+        this.sql`UPDATE automation_workflows
+          SET consumed_at = ${executedAt}
+          WHERE schedule_id = ${task.id} AND consumed_at IS NULL`;
+        const claimed = Array.from(
+          this.sql<{ consumed_at: number | null }>`SELECT consumed_at
+            FROM automation_workflows
+            WHERE schedule_id = ${task.id}
+            LIMIT 1`
+        )[0];
+        if (claimed?.consumed_at !== executedAt) return;
+      }
+      workflowStatus = await this.#runScheduledWorkflow(
+        workflowRow.plan_json,
+        approved
+      );
+    }
+
+    const runId = crypto.randomUUID();
     this.sql`INSERT INTO automation_runs
       (id, schedule_id, description, status, executed_at)
-      VALUES (${runId}, ${task.id}, ${description.slice(0, 500)}, 'triggered', ${executedAt})`;
+      VALUES (${runId}, ${task.id}, ${safeDescription}, 'triggered', ${executedAt})`;
 
     // Keep history bounded for privacy and predictable per-user storage.
     this.sql`DELETE FROM automation_runs
@@ -931,10 +1217,113 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
     this.broadcast(
       JSON.stringify({
         type: "scheduled-task",
-        description: description.slice(0, 500),
+        description: safeDescription,
+        ...(workflowStatus ? { status: workflowStatus } : {}),
         timestamp: new Date(executedAt).toISOString()
       })
     );
+  }
+
+  /** Run one stored workflow with the shared execution engine. */
+  async #runScheduledWorkflow(
+    planJson: string,
+    approvedWrite: boolean
+  ): Promise<string> {
+    const userId = this.#accountUserId();
+    if (!userId || !this.#isAccountAgent()) return "failed";
+    let records: ScheduledActionRecord[];
+    try {
+      const parsed: unknown = JSON.parse(planJson);
+      if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 8) {
+        return "failed";
+      }
+      records = parsed as ScheduledActionRecord[];
+    } catch {
+      return "failed";
+    }
+    let client;
+    try {
+      client = createComposioClient(this.env);
+    } catch {
+      return "failed";
+    }
+    const registry = new DiscoveryRegistry(userId);
+    const planActions = [];
+    for (const record of records) {
+      if (
+        !record ||
+        typeof record.id !== "string" ||
+        typeof record.toolSlug !== "string" ||
+        typeof record.toolkit !== "string" ||
+        typeof record.accountRef !== "string" ||
+        typeof record.workflowSessionId !== "string" ||
+        !record.inputSchema ||
+        typeof record.inputSchema !== "object" ||
+        typeof record.arguments !== "object" ||
+        !Array.isArray(record.dependsOn)
+      ) {
+        return "failed";
+      }
+      const tool: DiscoveredTool = {
+        slug: record.toolSlug,
+        toolkit: record.toolkit,
+        description: "",
+        inputSchema: record.inputSchema,
+        knownPitfalls: [],
+        schemaAvailable: true
+      };
+      registry.setWorkflowSessionId(record.workflowSessionId);
+      registry.remember([tool], record.workflowSessionId);
+      planActions.push({
+        id: record.id,
+        toolSlug: record.toolSlug,
+        arguments: record.arguments,
+        accountRef: record.accountRef,
+        dependsOn: record.dependsOn
+      });
+    }
+    try {
+      const result = await executeDiscoveredActionPlan(
+        {
+          client,
+          clerkUserId: userId,
+          env: this.env,
+          registry,
+          limiter: new ExecutionLimiter()
+        },
+        planActions,
+        { approvedWrite }
+      );
+      for (const outcome of result.results) {
+        await this.recordExecution({
+          toolSlug: outcome.toolSlug,
+          status:
+            outcome.status === "completed"
+              ? "completed"
+              : outcome.status === "cancelled"
+                ? "cancelled"
+                : "failed",
+          approvalStatus: approvedWrite ? "approved" : "not_required",
+          ...(outcome.status === "failed" ||
+          outcome.status === "skipped" ||
+          outcome.status === "input_required"
+            ? { failureCode: outcome.error ?? "execution_failed" }
+            : {}),
+          accountRef: outcome.accountRef
+        });
+      }
+      return result.status;
+    } catch (error) {
+      const code = describeComposioError(error).code;
+      await this.recordExecution({
+        toolSlug: records[0]?.toolSlug ?? "workflow",
+        status: code === "cancelled" ? "cancelled" : "failed",
+        approvalStatus: approvedWrite ? "approved" : "not_required",
+        failureCode: code,
+        accountRef: records[0]?.accountRef
+      });
+      return code === "cancelled" ? "cancelled" : "failed";
+    }
   }
 }
 

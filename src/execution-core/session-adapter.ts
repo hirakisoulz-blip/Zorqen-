@@ -6,10 +6,12 @@ import {
   allowlistFromEnv,
   composioUserId,
   createUserSession,
+  resolveActiveAccount,
   type SessionAccessOptions
 } from "../composio";
 import { type DiscoveredTool, type DiscoveryRegistry } from "../discovery";
 import {
+  type ExecutionPermission,
   discoveredToolMatchesToolkit,
   executionPermissionFor
 } from "../discovered-tool-policy";
@@ -44,6 +46,8 @@ export interface SessionAdapterContinuation {
   workflowSessionId: string;
   toolSlug: string;
   toolkit: string;
+  accountRef: string;
+  accountId: string;
   arguments: Record<string, unknown>;
   inputSchema: Record<string, unknown>;
   requestState: string;
@@ -151,6 +155,8 @@ export interface SessionActionResult {
 export interface ExecuteDiscoveredOptions {
   /** Set by the server orchestration layer only after user approval. */
   approvedWrite?: boolean;
+  /** Opaque server-issued account reference chosen by the user. */
+  accountRef?: string;
   /** True when the approved plan is for an explicit write action. */
   signal?: AbortSignal;
 }
@@ -204,10 +210,11 @@ function inputRequiredState(error: unknown): {
 function multiExecuteArguments(
   toolSlug: string,
   arguments_: Record<string, unknown>,
-  workflowSessionId: string
+  workflowSessionId: string,
+  accountId: string
 ): Record<string, unknown> {
   return {
-    tools: [{ tool_slug: toolSlug, arguments: arguments_ }],
+    tools: [{ tool_slug: toolSlug, arguments: arguments_, account: accountId }],
     thought:
       "Execute the single user-requested action after Zorqen policy checks.",
     sync_response_to_workbench: false,
@@ -228,23 +235,10 @@ function projectActionResult(
   return projectGenericResult(data);
 }
 
-function extractActionResult(data: unknown, toolSlug: string): unknown {
-  const envelope =
-    data && typeof data === "object" && !Array.isArray(data)
-      ? (data as Record<string, unknown>)
-      : {};
-
-  const rows = Array.isArray(envelope.results) ? envelope.results : [];
-  if (rows.length !== 1) {
-    return fail(
-      "execution_failed",
-      "The app returned an unexpected execution result. Check the app before trying again."
-    );
-  }
-
+function extractRowData(rowValue: unknown, toolSlug: string): unknown {
   const row =
-    rows[0] && typeof rows[0] === "object" && !Array.isArray(rows[0])
-      ? (rows[0] as Record<string, unknown>)
+    rowValue && typeof rowValue === "object" && !Array.isArray(rowValue)
+      ? (rowValue as Record<string, unknown>)
       : {};
   if ((row.tool_slug ?? row.toolSlug ?? row.slug) !== toolSlug) {
     return fail(
@@ -286,6 +280,22 @@ function extractActionResult(data: unknown, toolSlug: string): unknown {
   );
 }
 
+function extractActionResult(data: unknown, toolSlug: string): unknown {
+  const envelope =
+    data && typeof data === "object" && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : {};
+
+  const rows = Array.isArray(envelope.results) ? envelope.results : [];
+  if (rows.length !== 1) {
+    return fail(
+      "execution_failed",
+      "The app returned an unexpected execution result. Check the app before trying again."
+    );
+  }
+  return extractRowData(rows[0], toolSlug);
+}
+
 async function saveInputRequired(
   deps: SessionAdapterDeps,
   session: ComposioSession,
@@ -293,12 +303,13 @@ async function saveInputRequired(
   tool: DiscoveredTool,
   arguments_: Record<string, unknown>,
   error: unknown,
-  approvedWrite = false
+  approvedWrite = false,
+  account?: { accountRef: string; accountId: string }
 ): Promise<SessionInputRequiredResult | null> {
   const store = deps.continuationStore;
   const required = inputRequiredState(error);
   const requests = safeInputRequests(required?.inputRequests);
-  if (!store || !required || !requests) return null;
+  if (!store || !required || !requests || !account) return null;
 
   const continuationId = crypto.randomUUID();
   const record: SessionAdapterContinuation = {
@@ -307,6 +318,8 @@ async function saveInputRequired(
     workflowSessionId,
     toolSlug: tool.slug,
     toolkit: tool.toolkit,
+    accountRef: account.accountRef,
+    accountId: account.accountId,
     arguments: arguments_,
     inputSchema: tool.inputSchema ?? {},
     requestState: required.requestState,
@@ -464,6 +477,7 @@ export async function executeDiscoveredAction(
     );
   }
 
+  let account: { accountRef: string; accountId: string };
   try {
     const page = await session.toolkits({ toolkits: [tool.toolkit] });
     const connected = page.items.some(
@@ -475,6 +489,12 @@ export async function executeDiscoveredAction(
         "This app is not connected to your account. Connect it in the Apps tab."
       );
     }
+    account = await resolveActiveAccount(
+      deps.client,
+      deps.clerkUserId,
+      tool.toolkit,
+      options.accountRef
+    );
   } catch (error) {
     if (error instanceof ComposioSetupError) throw error;
     return fail(
@@ -486,7 +506,12 @@ export async function executeDiscoveredAction(
   try {
     const result = await session.executeMeta(
       "COMPOSIO_MULTI_EXECUTE_TOOL",
-      multiExecuteArguments(tool.slug, arguments_, workflowSessionId)
+      multiExecuteArguments(
+        tool.slug,
+        arguments_,
+        workflowSessionId,
+        account.accountId
+      )
     );
 
     if (result?.resultType === "blocked") {
@@ -534,7 +559,8 @@ export async function executeDiscoveredAction(
         tool,
         arguments_,
         error,
-        approvedWrite
+        approvedWrite,
+        account
       );
       if (continuation) return continuation;
       return fail(
@@ -602,6 +628,9 @@ export async function resumeDiscoveredAction(
       !Number.isFinite(record.expiresAt) ||
       !allowlist.includes(record.toolkit) ||
       !discoveredToolMatchesToolkit(tool) ||
+      typeof record.accountRef !== "string" ||
+      typeof record.accountId !== "string" ||
+      !record.accountId ||
       executionPermissionFor(tool) === "blocked" ||
       (executionPermissionFor(tool) === "write" &&
         record.approvedWrite !== true)
@@ -679,6 +708,7 @@ export async function resumeDiscoveredAction(
       );
     }
 
+    let account: { accountRef: string; accountId: string };
     try {
       const page = await session.toolkits({ toolkits: [record.toolkit] });
       const connected = page.items.some(
@@ -689,6 +719,18 @@ export async function resumeDiscoveredAction(
         return fail(
           "not_connected",
           "This app is no longer connected to your account. Connect it in the Apps tab."
+        );
+      }
+      account = await resolveActiveAccount(
+        deps.client,
+        deps.clerkUserId,
+        record.toolkit,
+        record.accountRef
+      );
+      if (account.accountId !== record.accountId) {
+        return fail(
+          "invalid_account",
+          "The selected account is no longer available. Choose the account again and start the action again."
         );
       }
     } catch (error) {
@@ -705,7 +747,8 @@ export async function resumeDiscoveredAction(
         multiExecuteArguments(
           record.toolSlug,
           record.arguments,
-          record.workflowSessionId
+          record.workflowSessionId,
+          account.accountId
         ),
         {
           inputResponses,
@@ -745,7 +788,8 @@ export async function resumeDiscoveredAction(
           tool,
           record.arguments,
           error,
-          record.approvedWrite === true
+          record.approvedWrite === true,
+          account
         );
         if (continuation) return continuation;
         return fail(
@@ -760,4 +804,809 @@ export async function resumeDiscoveredAction(
       );
     }
   });
+}
+
+// ── Multi-action plans ────────────────────────────────────────────────
+
+export const MAX_PLAN_ACTIONS = 8;
+
+export interface NormalizedPlanAction {
+  id: string;
+  toolSlug: string;
+  arguments: Record<string, unknown>;
+  accountRef?: string;
+  dependsOn: string[];
+}
+
+export type PlanActionStatus =
+  | "completed"
+  | "failed"
+  | "skipped"
+  | "cancelled"
+  | "input_required";
+
+export interface PlanActionOutcome {
+  id: string;
+  toolSlug: string;
+  toolkit?: string;
+  status: PlanActionStatus;
+  data?: unknown;
+  error?: string;
+  message?: string;
+  continuationId?: string;
+  inputRequests?: Record<string, unknown>;
+  accountRef?: string;
+}
+
+export interface SessionPlanResult {
+  status:
+    | "completed"
+    | "partially_completed"
+    | "failed"
+    | "cancelled"
+    | "input_required";
+  results: PlanActionOutcome[];
+}
+
+export interface ExecutePlanOptions {
+  approvedWrite?: boolean;
+  signal?: AbortSignal;
+}
+
+function planFailure(): never {
+  return fail(
+    "invalid_arguments",
+    "The action plan is not valid. Nothing was run."
+  );
+}
+
+/** Validate the shape of a multi-action plan and its dependency order. */
+export function normalizeActionPlan(raw: unknown): NormalizedPlanAction[] {
+  if (
+    !Array.isArray(raw) ||
+    raw.length === 0 ||
+    raw.length > MAX_PLAN_ACTIONS
+  ) {
+    return planFailure();
+  }
+  const actions: NormalizedPlanAction[] = [];
+  const ids = new Set<string>();
+  for (const item of raw) {
+    if (!plainRecord(item)) return planFailure();
+    const id = item.id;
+    const toolSlug = item.toolSlug;
+    if (
+      typeof id !== "string" ||
+      !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(id) ||
+      ids.has(id) ||
+      typeof toolSlug !== "string" ||
+      !/^[A-Za-z][A-Za-z0-9_-]{0,127}$/.test(toolSlug)
+    ) {
+      return planFailure();
+    }
+    ids.add(id);
+    const args = item.arguments ?? {};
+    if (!plainRecord(args)) return planFailure();
+    const accountRef = item.accountRef;
+    if (
+      accountRef !== undefined &&
+      (typeof accountRef !== "string" ||
+        !/^acct_[0-9a-f]{16}$/.test(accountRef))
+    ) {
+      return planFailure();
+    }
+    const rawDepends = item.dependsOn ?? [];
+    if (!Array.isArray(rawDepends) || rawDepends.length > MAX_PLAN_ACTIONS) {
+      return planFailure();
+    }
+    const dependsOn: string[] = [];
+    for (const dep of rawDepends) {
+      if (typeof dep !== "string" || dep === id || dependsOn.includes(dep)) {
+        return planFailure();
+      }
+      dependsOn.push(dep);
+    }
+    actions.push({
+      id,
+      toolSlug,
+      arguments: args,
+      ...(accountRef ? { accountRef } : {}),
+      dependsOn
+    });
+  }
+  for (const action of actions) {
+    for (const dep of action.dependsOn) {
+      if (!ids.has(dep)) return planFailure();
+    }
+  }
+  // Reject cycles before any provider access.
+  const byId = new Map(actions.map((action) => [action.id, action]));
+  const state = new Map<string, 0 | 1 | 2>();
+  const visit = (id: string): void => {
+    const current = state.get(id) ?? 0;
+    if (current === 1) return planFailure();
+    if (current === 2) return;
+    state.set(id, 1);
+    for (const dep of byId.get(id)?.dependsOn ?? []) visit(dep);
+    state.set(id, 2);
+  };
+  for (const action of actions) visit(action.id);
+  return actions;
+}
+
+interface PreparedPlanAction {
+  action: NormalizedPlanAction;
+  tool: DiscoveredTool;
+  account: { accountRef: string; accountId: string };
+  workflowSessionId: string;
+  permission: ExecutionPermission;
+}
+
+function extractBatchOutcome(
+  envelopeData: unknown,
+  group: PreparedPlanAction[]
+): Array<{ ok: true; data: unknown } | { ok: false }> {
+  const envelope = plainRecord(envelopeData) ? envelopeData : {};
+  const rows = Array.isArray(envelope.results) ? envelope.results : [];
+  const used = new Set<number>();
+  const aligned: Array<Record<string, unknown>> = [];
+  for (const [index, prepared] of group.entries()) {
+    let rowIndex = -1;
+    for (let i = 0; i < rows.length; i += 1) {
+      if (used.has(i) || !plainRecord(rows[i])) continue;
+      const row = rows[i] as Record<string, unknown>;
+      if (row.index === index) {
+        rowIndex = i;
+        break;
+      }
+    }
+    if (rowIndex === -1) {
+      for (let i = 0; i < rows.length; i += 1) {
+        if (used.has(i) || !plainRecord(rows[i])) continue;
+        const row = rows[i] as Record<string, unknown>;
+        if (
+          (row.tool_slug ?? row.toolSlug ?? row.slug) === prepared.tool.slug
+        ) {
+          rowIndex = i;
+          break;
+        }
+      }
+    }
+    if (rowIndex === -1) {
+      return group.map(() => ({ ok: false as const }));
+    }
+    used.add(rowIndex);
+    aligned.push(rows[rowIndex] as Record<string, unknown>);
+  }
+  if (used.size !== group.length) {
+    return group.map(() => ({ ok: false as const }));
+  }
+  return group.map((prepared, index) => {
+    try {
+      return {
+        ok: true as const,
+        data: extractRowData(aligned[index], prepared.tool.slug)
+      };
+    } catch {
+      return { ok: false as const };
+    }
+  });
+}
+
+/**
+ * Execute several discovered actions as one approved plan.
+ *
+ * - Every action is checked against the registry, server policy, toolkit
+ *   allowlist, schema and exact active account before anything runs.
+ * - Independent actions in the same workflow run together in one
+ *   `COMPOSIO_MULTI_EXECUTE_TOOL` call. Actions with dependencies wait for
+ *   their dependency to complete.
+ * - A failed, skipped or cancelled dependency blocks its dependents.
+ * - Partial success is reported per action and never inflated to full success.
+ */
+export async function executeDiscoveredActionPlan(
+  deps: SessionAdapterDeps,
+  rawPlan: unknown,
+  options: ExecutePlanOptions = {}
+): Promise<SessionPlanResult> {
+  deps.registry.claim(deps.clerkUserId);
+  composioUserId(deps.clerkUserId);
+  const signal = options.signal ?? deps.signal;
+  if (signal?.aborted) {
+    return fail("cancelled", "This task was cancelled. Nothing was run.");
+  }
+  const allowlist = allowlistFromEnv(deps.env);
+  const actions = normalizeActionPlan(rawPlan);
+
+  const tools = new Map<string, DiscoveredTool>();
+  const permissions = new Map<string, ExecutionPermission>();
+  let anyWrite = false;
+  for (const action of actions) {
+    const tool = deps.registry.get(action.toolSlug);
+    if (!tool || !allowlist.includes(tool.toolkit)) {
+      return fail(
+        "invalid_tool",
+        "An app action in the plan was not found in this user's recent search. Search again before running it."
+      );
+    }
+    if (!discoveredToolMatchesToolkit(tool)) {
+      return fail(
+        "not_allowed_action",
+        "An action in the plan does not belong to its discovered app. Nothing was run."
+      );
+    }
+    const permission = executionPermissionFor(tool);
+    if (permission === "blocked") {
+      return fail(
+        "not_allowed_action",
+        "An action in the plan is not permitted to run. Nothing was run."
+      );
+    }
+    if (permission === "write") anyWrite = true;
+    if (!tool.inputSchema) {
+      return fail(
+        "schema_unavailable",
+        "An action's input schema is not available. Nothing was run."
+      );
+    }
+    try {
+      validateExecutionArguments(tool.inputSchema, action.arguments, {
+        ...DEFAULT_SESSION_ADAPTER_LIMITS,
+        ...deps.limits
+      });
+    } catch (error) {
+      if (error instanceof ExecutionSchemaError) {
+        return fail(
+          error.code,
+          error.code === "schema_unavailable"
+            ? "An action's input schema cannot be safely checked. Nothing was run."
+            : "An action's arguments do not match its app action. Nothing was run."
+        );
+      }
+      return fail(
+        "invalid_arguments",
+        "An action's arguments are not valid for its app action. Nothing was run."
+      );
+    }
+    tools.set(action.id, tool);
+    permissions.set(action.id, permission);
+  }
+
+  if (anyWrite && options.approvedWrite !== true) {
+    return fail(
+      "approval_required",
+      "This plan includes a change outside Zorqen. It needs your approval before it can run. Nothing was run."
+    );
+  }
+
+  const prepared: PreparedPlanAction[] = [];
+  const accountCache = new Map<
+    string,
+    Promise<{ accountRef: string; accountId: string }>
+  >();
+  const resolveAccount = (
+    toolkit: string,
+    accountRef?: string
+  ): Promise<{ accountRef: string; accountId: string }> => {
+    const cacheKey = `${toolkit}:${accountRef ?? ""}`;
+    const cached = accountCache.get(cacheKey);
+    if (cached) return cached;
+    const pending = resolveActiveAccount(
+      deps.client,
+      deps.clerkUserId,
+      toolkit,
+      accountRef
+    );
+    accountCache.set(cacheKey, pending);
+    return pending;
+  };
+
+  for (const action of actions) {
+    const tool = tools.get(action.id)!;
+    const workflowSessionId =
+      deps.registry.getWorkflowSessionIdForTool(tool.slug) ??
+      deps.registry.getWorkflowSessionId();
+    if (!workflowSessionId) {
+      return fail(
+        "schema_unavailable",
+        "The app workflow expired. Search for the action again before running it."
+      );
+    }
+    let account: { accountRef: string; accountId: string };
+    try {
+      account = await resolveAccount(tool.toolkit, action.accountRef);
+    } catch (error) {
+      if (error instanceof ComposioSetupError) throw error;
+      return fail(
+        "execution_failed",
+        "Could not check the app connection. Nothing was run."
+      );
+    }
+    prepared.push({
+      action,
+      tool,
+      account,
+      workflowSessionId,
+      permission: permissions.get(action.id)!
+    });
+  }
+
+  if (!deps.sessionStore && !deps.createSession) {
+    return fail(
+      "session_failed",
+      "The discovery session could not be restored. Search for the action again."
+    );
+  }
+
+  let session: ComposioSession;
+  try {
+    const createSession = deps.createSession ?? createUserSession;
+    const created = await createSession(
+      deps.client,
+      deps.clerkUserId,
+      deps.env,
+      {},
+      deps.sessionStore
+    );
+    if (created.userId !== deps.clerkUserId) {
+      return fail(
+        "invalid_identity",
+        "We could not confirm the app session belongs to your account. Nothing was run."
+      );
+    }
+    session = created.session;
+  } catch (error) {
+    if (error instanceof ComposioSetupError) throw error;
+    return fail(
+      "session_failed",
+      "Could not open a session for your apps. Please try again later."
+    );
+  }
+
+  const uniqueToolkits = [
+    ...new Set(prepared.map((item) => item.tool.toolkit))
+  ];
+  try {
+    const page = await session.toolkits({ toolkits: uniqueToolkits });
+    for (const toolkit of uniqueToolkits) {
+      const connected = page.items.some(
+        (item) => item.slug === toolkit && item.connection?.isActive === true
+      );
+      if (!connected) {
+        return fail(
+          "not_connected",
+          "An app in the plan is not connected to your account. Connect it in the Apps tab."
+        );
+      }
+    }
+  } catch (error) {
+    if (error instanceof ComposioSetupError) throw error;
+    return fail(
+      "execution_failed",
+      "Could not check the app connection. Nothing was run."
+    );
+  }
+
+  const byId = new Map(prepared.map((item) => [item.action.id, item]));
+  const outcomes = new Map<string, PlanActionOutcome>();
+  const pending = new Set(prepared.map((item) => item.action.id));
+
+  const setOutcome = (outcome: PlanActionOutcome) => {
+    outcomes.set(outcome.id, outcome);
+    pending.delete(outcome.id);
+  };
+
+  while (pending.size > 0) {
+    // Skip actions whose dependency did not complete.
+    let progressed = true;
+    while (progressed) {
+      progressed = false;
+      for (const id of [...pending]) {
+        const item = byId.get(id)!;
+        const blocked = item.action.dependsOn.find((dep) => {
+          const outcome = outcomes.get(dep);
+          return outcome !== undefined && outcome.status !== "completed";
+        });
+        if (blocked) {
+          setOutcome({
+            id,
+            toolSlug: item.tool.slug,
+            toolkit: item.tool.toolkit,
+            status: "skipped",
+            error: "dependency_failed",
+            message:
+              "This step did not run because the step it depends on did not complete.",
+            accountRef: item.account.accountRef
+          });
+          progressed = true;
+        }
+      }
+    }
+    if (pending.size === 0) break;
+
+    const ready = [...pending]
+      .map((id) => byId.get(id)!)
+      .filter((item) =>
+        item.action.dependsOn.every(
+          (dep) => outcomes.get(dep)?.status === "completed"
+        )
+      );
+    if (ready.length === 0) {
+      // A cycle should already be rejected. Fail closed if one appears.
+      for (const id of [...pending]) {
+        const item = byId.get(id)!;
+        setOutcome({
+          id,
+          toolSlug: item.tool.slug,
+          toolkit: item.tool.toolkit,
+          status: "skipped",
+          error: "dependency_failed",
+          message: "This step could not be ordered safely and did not run.",
+          accountRef: item.account.accountRef
+        });
+      }
+      break;
+    }
+
+    if (signal?.aborted) {
+      for (const item of ready) {
+        setOutcome({
+          id: item.action.id,
+          toolSlug: item.tool.slug,
+          toolkit: item.tool.toolkit,
+          status: "cancelled",
+          error: "cancelled",
+          message: "This task was cancelled. Nothing else will run.",
+          accountRef: item.account.accountRef
+        });
+      }
+      continue;
+    }
+
+    // Independent steps from the same discovery workflow run together.
+    const groups = new Map<string, PreparedPlanAction[]>();
+    for (const item of ready) {
+      const group = groups.get(item.workflowSessionId) ?? [];
+      group.push(item);
+      groups.set(item.workflowSessionId, group);
+    }
+
+    for (const [workflowSessionId, group] of groups) {
+      if (signal?.aborted) {
+        for (const item of group) {
+          setOutcome({
+            id: item.action.id,
+            toolSlug: item.tool.slug,
+            toolkit: item.tool.toolkit,
+            status: "cancelled",
+            error: "cancelled",
+            message: "This task was cancelled. Nothing else will run.",
+            accountRef: item.account.accountRef
+          });
+        }
+        continue;
+      }
+      const runnable: PreparedPlanAction[] = [];
+      for (const item of group) {
+        if (deps.limiter && !deps.limiter.tryTake()) {
+          setOutcome({
+            id: item.action.id,
+            toolSlug: item.tool.slug,
+            toolkit: item.tool.toolkit,
+            status: "failed",
+            error: "rate_limited",
+            message:
+              "Too many app actions were requested. Please wait a moment and try again.",
+            accountRef: item.account.accountRef
+          });
+        } else {
+          runnable.push(item);
+        }
+      }
+      if (runnable.length === 0) continue;
+
+      const markGroupFailed = (error: string, message: string) => {
+        for (const item of runnable) {
+          setOutcome({
+            id: item.action.id,
+            toolSlug: item.tool.slug,
+            toolkit: item.tool.toolkit,
+            status: "failed",
+            error,
+            message,
+            accountRef: item.account.accountRef
+          });
+        }
+      };
+
+      try {
+        const rows = runnable.map((item) => ({
+          tool_slug: item.tool.slug,
+          arguments: item.action.arguments,
+          account: item.account.accountId
+        }));
+        const result = await session.executeMeta(
+          "COMPOSIO_MULTI_EXECUTE_TOOL",
+          {
+            tools: rows,
+            thought:
+              "Execute the user-requested independent actions after Zorqen policy checks.",
+            sync_response_to_workbench: false,
+            current_step: "EXECUTING_ACTIONS",
+            current_step_metric: `${runnable.length}/${prepared.length} actions`,
+            session_id: workflowSessionId
+          }
+        );
+        if (result?.resultType === "blocked") {
+          markGroupFailed(
+            result.blockReason?.type === "request_blocked"
+              ? "not_allowed_action"
+              : "execution_failed",
+            result.blockReason?.type === "request_blocked"
+              ? "The app blocked an action before it ran."
+              : "The app blocked the result. Check the app before trying again."
+          );
+          continue;
+        }
+        if (result?.resultType !== "completed") {
+          markGroupFailed(
+            "execution_failed",
+            "The app reported a failure. Check the app before trying again."
+          );
+          continue;
+        }
+        const extracted = extractBatchOutcome(result.data, runnable);
+        extracted.forEach((outcome, index) => {
+          const item = runnable[index]!;
+          if (outcome.ok) {
+            setOutcome({
+              id: item.action.id,
+              toolSlug: item.tool.slug,
+              toolkit: item.tool.toolkit,
+              status: "completed",
+              data: projectActionResult(
+                item.tool.toolkit,
+                item.tool.slug,
+                outcome.data
+              ),
+              accountRef: item.account.accountRef
+            });
+          } else {
+            setOutcome({
+              id: item.action.id,
+              toolSlug: item.tool.slug,
+              toolkit: item.tool.toolkit,
+              status: "failed",
+              error: "execution_failed",
+              message:
+                "The app did not confirm that this action completed. Check the app before trying again.",
+              accountRef: item.account.accountRef
+            });
+          }
+        });
+      } catch (error) {
+        const pending = inputRequiredState(error);
+        if (pending) {
+          if (runnable.length === 1) {
+            const item = runnable[0]!;
+            const continuation = await saveInputRequired(
+              deps,
+              session,
+              workflowSessionId,
+              item.tool,
+              item.action.arguments,
+              error,
+              item.permission === "write" && options.approvedWrite === true,
+              item.account
+            );
+            if (continuation) {
+              setOutcome({
+                id: item.action.id,
+                toolSlug: item.tool.slug,
+                toolkit: item.tool.toolkit,
+                status: "input_required",
+                error: "input_required",
+                message:
+                  "The app needs more information before this action can run. Nothing was executed.",
+                continuationId: continuation.continuationId,
+                inputRequests: continuation.inputRequests,
+                accountRef: item.account.accountRef
+              });
+            } else {
+              markGroupFailed(
+                "input_required",
+                "The app needs more information before this action can run. Nothing was executed."
+              );
+            }
+          } else {
+            markGroupFailed(
+              "input_required",
+              "An action needs more information before it can run. Ask the user to run that action separately so Zorqen can ask for their answer."
+            );
+          }
+          continue;
+        }
+        if (error instanceof ComposioSetupError) {
+          markGroupFailed(error.code, error.message);
+          continue;
+        }
+        markGroupFailed(
+          "execution_failed",
+          "The app did not return a confirmed result. Check the app before trying again."
+        );
+      }
+    }
+  }
+
+  for (const item of prepared) {
+    if (outcomes.has(item.action.id)) continue;
+    setOutcome({
+      id: item.action.id,
+      toolSlug: item.tool.slug,
+      toolkit: item.tool.toolkit,
+      status: signal?.aborted ? "cancelled" : "failed",
+      error: signal?.aborted ? "cancelled" : "execution_failed",
+      message: signal?.aborted
+        ? "This task was cancelled. Nothing else will run."
+        : "The app did not confirm that this action completed.",
+      accountRef: item.account.accountRef
+    });
+  }
+
+  const results = prepared.map(
+    (item) =>
+      outcomes.get(item.action.id) ?? {
+        id: item.action.id,
+        toolSlug: item.tool.slug,
+        toolkit: item.tool.toolkit,
+        status: "failed" as const,
+        error: "execution_failed",
+        message: "The app did not confirm that this action completed.",
+        accountRef: item.account.accountRef
+      }
+  );
+  const completed = results.filter(
+    (item) => item.status === "completed"
+  ).length;
+  const anyInput = results.some((item) => item.status === "input_required");
+  const anyFailed = results.some((item) => item.status === "failed");
+  const anySkipped = results.some((item) => item.status === "skipped");
+  const anyCancelled = results.some((item) => item.status === "cancelled");
+  let status: SessionPlanResult["status"];
+  if (completed === results.length) status = "completed";
+  else if (completed > 0) status = "partially_completed";
+  else if (anyInput) status = "input_required";
+  else if (anyCancelled && !anyFailed && !anySkipped) status = "cancelled";
+  else status = "failed";
+
+  return { status, results };
+}
+
+/** One validated action contract stored privately for a scheduled workflow. */
+export interface ScheduledActionRecord {
+  id: string;
+  toolSlug: string;
+  toolkit: string;
+  arguments: Record<string, unknown>;
+  accountRef: string;
+  dependsOn: string[];
+  inputSchema: Record<string, unknown>;
+  workflowSessionId: string;
+}
+
+/**
+ * Validate a plan at scheduling time without running anything.
+ *
+ * The stored contract keeps the exact schema, workflow and account reference
+ * so the scheduled run uses the shared execution engine. Writes require the
+ * caller to pass server-verified approval; no provider execution happens
+ * here.
+ */
+export async function validatePlanForSchedule(
+  deps: SessionAdapterDeps,
+  rawPlan: unknown,
+  options: { approvedWrite?: boolean } = {}
+): Promise<ScheduledActionRecord[]> {
+  deps.registry.claim(deps.clerkUserId);
+  composioUserId(deps.clerkUserId);
+  const allowlist = allowlistFromEnv(deps.env);
+  const actions = normalizeActionPlan(rawPlan);
+  const records: ScheduledActionRecord[] = [];
+  const anyWrite = actions.some((action) => {
+    const tool = deps.registry.get(action.toolSlug);
+    return (
+      tool !== undefined &&
+      allowlist.includes(tool.toolkit) &&
+      discoveredToolMatchesToolkit(tool) &&
+      executionPermissionFor(tool) === "write"
+    );
+  });
+  if (anyWrite && options.approvedWrite !== true) {
+    return fail(
+      "approval_required",
+      "This workflow includes a change outside Zorqen. It needs your approval before it can be scheduled. Nothing was scheduled."
+    );
+  }
+  for (const action of actions) {
+    const tool = deps.registry.get(action.toolSlug);
+    if (!tool || !allowlist.includes(tool.toolkit)) {
+      return fail(
+        "invalid_tool",
+        "An app action in the plan was not found in this user's recent search. Search again before scheduling it."
+      );
+    }
+    if (!discoveredToolMatchesToolkit(tool)) {
+      return fail(
+        "not_allowed_action",
+        "An action in the plan does not belong to its discovered app. Nothing was scheduled."
+      );
+    }
+    const permission = executionPermissionFor(tool);
+    if (permission === "blocked") {
+      return fail(
+        "not_allowed_action",
+        "An action in the plan is not permitted to run. Nothing was scheduled."
+      );
+    }
+    if (!tool.inputSchema) {
+      return fail(
+        "schema_unavailable",
+        "An action's input schema is not available. Nothing was scheduled."
+      );
+    }
+    try {
+      validateExecutionArguments(tool.inputSchema, action.arguments, {
+        ...DEFAULT_SESSION_ADAPTER_LIMITS,
+        ...deps.limits
+      });
+    } catch (error) {
+      if (error instanceof ExecutionSchemaError) {
+        return fail(
+          error.code,
+          error.code === "schema_unavailable"
+            ? "An action's input schema cannot be safely checked. Nothing was scheduled."
+            : "An action's arguments do not match its app action. Nothing was scheduled."
+        );
+      }
+      return fail(
+        "invalid_arguments",
+        "An action's arguments are not valid for its app action. Nothing was scheduled."
+      );
+    }
+    const workflowSessionId =
+      deps.registry.getWorkflowSessionIdForTool(tool.slug) ??
+      deps.registry.getWorkflowSessionId();
+    if (!workflowSessionId) {
+      return fail(
+        "schema_unavailable",
+        "The app workflow expired. Search for the action again before scheduling it."
+      );
+    }
+    let account: { accountRef: string; accountId: string };
+    try {
+      account = await resolveActiveAccount(
+        deps.client,
+        deps.clerkUserId,
+        tool.toolkit,
+        action.accountRef
+      );
+    } catch (error) {
+      if (error instanceof ComposioSetupError) throw error;
+      return fail(
+        "execution_failed",
+        "Could not check the app connection. Nothing was scheduled."
+      );
+    }
+    records.push({
+      id: action.id,
+      toolSlug: tool.slug,
+      toolkit: tool.toolkit,
+      arguments: action.arguments,
+      accountRef: account.accountRef,
+      dependsOn: action.dependsOn,
+      inputSchema: tool.inputSchema,
+      workflowSessionId
+    });
+  }
+  return records;
 }

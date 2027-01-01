@@ -878,7 +878,7 @@ test("a missing allowlist never reaches the provider", async () => {
 
 // ── No execution, no meta-tools ───────────────────────────────────────
 
-test("discovery exposes exactly two read-only tools", () => {
+test("discovery exposes exactly three read-only tools", () => {
   const { client } = createFakeClient({ searchTools: APP_TOOLS });
   const tools = createDiscoveryTools({
     env: fullEnv(),
@@ -889,6 +889,7 @@ test("discovery exposes exactly two read-only tools", () => {
 
   assert.deepEqual(Object.keys(tools).sort(), [
     "getAppToolSchemas",
+    "listAppAccounts",
     "searchAppTools"
   ]);
   const text = JSON.stringify(

@@ -108,3 +108,17 @@ The standard session does **not** expose every app action as a direct `session.t
 - Multi Execute Tool payload: https://docs.composio.dev/toolkits/meta-tools/multi_execute_tool
 
 This is the verified SDK workflow for the rebuild. It is not yet an implementation or a live Gmail verification.
+
+## Implementation status (branch `rebuild/execution-from-scratch`)
+
+The standard-session execution core is wired into Chat through `src/execution-tools.ts` and `src/execution-core/session-adapter.ts`.
+
+- One exact execution path: `COMPOSIO_MULTI_EXECUTE_TOOL` through the user-scoped standard session. No direct `tools.execute()` fallback.
+- Dynamic discovery and exact schema retrieval stay bound to the authenticated Clerk user ID.
+- Multi-account: sessions use `multiAccount: { enable: true, requireExplicitSelection: true }`. `listAppAccounts` returns opaque server-issued `accountRef` values. The server validates the reference against the user's active accounts and passes the provider account ID only in `tools[].account`. Several accounts without a selection fail with `account_required`; a changed account needs fresh approval.
+- Write approvals: `needsApproval` stores a durable, user-bound, single-use proof in the owning Agent's storage. The proof binds the exact action, canonical arguments, account reference and (for plans) dependency order. Changed input, another user, replay or expiry is refused before any provider call.
+- Continuations: read and write continuations keep the opaque `requestState`, original arguments, schema, workflow, session and chosen account server-side. Continuation is single-use and replay-protected. A write continuation stays approved only when the original call was approved.
+- Multi-action plans: `runAppActions` validates every action before execution, runs independent steps of the same workflow in one multi-execute call, runs dependent steps after their dependency completes, skips dependents of a failed step, reports partial outcomes honestly and stops on cancellation.
+- Automations: `scheduleAppWorkflow` stores a validated action plan privately in the account Agent. One-time writes require the user's approval at schedule time; recurring schedules are read-only. Each trigger reuses the shared execution engine, prevents duplicate one-time runs and records sanitized history.
+- History: sanitized action, app, status, approval status, timestamps, safe failure code and opaque account reference. No raw arguments, email content, credentials, provider account IDs or `requestState`.
+- Live Gmail verification is still required with a connected test account. Mocked unit tests do not prove live provider execution.
