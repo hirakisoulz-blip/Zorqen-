@@ -512,7 +512,7 @@ test("the read-only schema is filled from the catalogue when memory has none", a
   );
 
   assert.equal(result.toolkit, "gmail");
-  assert.deepEqual(calls.retrieveTool, ["GMAIL_FETCH_EMAILS"]);
+  assert.deepEqual(calls.retrieveTools, [["GMAIL_FETCH_EMAILS"]]);
   assert.equal(calls.execute.length, 1);
 });
 
