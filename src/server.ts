@@ -24,7 +24,6 @@ import {
 } from "./auth";
 import { DiscoveryRegistry } from "./discovery";
 import type { ComposioSessionStore } from "./composio";
-import { DurableWriteApprovalStore } from "./approval-store";
 import {
   DISCOVERY_SYSTEM_PROMPT,
   createDiscoveryTools,
@@ -42,6 +41,10 @@ import {
   isExecutionConfigured,
   usableToolApprovalSecret
 } from "./execution-tools";
+import {
+  type ComposioContinuationStore,
+  type ComposioInputContinuation
+} from "./execution-continuations";
 
 interface AutomationHistoryRecord {
   id: string;
@@ -81,12 +84,8 @@ export class ChatAgent extends AIChatAgent<
   // resets after hibernation, so it is not a security boundary.
   #executionLimiter = new ExecutionLimiter();
   #composioSessionLocks = new Map<string, Promise<void>>();
+  #composioContinuationLocks = new Map<string, Promise<void>>();
 
-  // Durable one-use write approvals for this agent's user. They live in this
-  // agent's own storage, so a pending approval survives separate requests and
-  // hibernation. One agent instance belongs to one verified user.
-  #approvalStore: DurableWriteApprovalStore | null = null;
-  #approvalStoreUserId: string | null = null;
   #ownerUserId: string | null = null;
   #conversationId: string | null = null;
 
@@ -486,16 +485,34 @@ export class ChatAgent extends AIChatAgent<
     };
   }
 
-  /** Durable write approvals for this agent's verified user. */
-  #writeApprovals(userId: string): DurableWriteApprovalStore {
-    if (!this.#approvalStore || this.#approvalStoreUserId !== userId) {
-      this.#approvalStore = new DurableWriteApprovalStore({
-        storage: this.ctx.storage,
-        userId
-      });
-      this.#approvalStoreUserId = userId;
-    }
-    return this.#approvalStore;
+  /** Private durable input continuations, scoped to this user's Agent. */
+  #composioContinuationStore(): ComposioContinuationStore {
+    return {
+      get: async (key) => this.ctx.storage.get<ComposioInputContinuation>(key),
+      put: async (key, value) => {
+        await this.ctx.storage.put(key, value);
+      },
+      delete: async (key) => {
+        await this.ctx.storage.delete(key);
+      },
+      withLock: async <T>(key: string, operation: () => Promise<T>) => {
+        const previous = this.#composioContinuationLocks.get(key);
+        let release!: () => void;
+        const current = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        this.#composioContinuationLocks.set(key, current);
+        await previous;
+        try {
+          return await operation();
+        } finally {
+          release();
+          if (this.#composioContinuationLocks.get(key) === current) {
+            this.#composioContinuationLocks.delete(key);
+          }
+        }
+      }
+    };
   }
 
   /**
@@ -504,7 +521,8 @@ export class ChatAgent extends AIChatAgent<
    * The value never leaves the server. It is not logged, not sent to the
    * model and not part of any tool result. It must have at least 32
    * non-whitespace characters. When it is missing, empty, whitespace-only or
-   * too short, the execution tool denies every write and reads keep working.
+   * too short, AI SDK approval signatures cannot be verified. This secret
+   * is retained only for unrelated AI SDK tools that explicitly request approval.
    */
   #toolApprovalSecret(): string | undefined {
     return usableToolApprovalSecret(this.env.TOOL_APPROVAL_SECRET);
@@ -542,8 +560,7 @@ export class ChatAgent extends AIChatAgent<
       registry: user.registry,
       limiter: this.#executionLimiter,
       sessionStore: this.#composioSessionStore(),
-      approvalStore: this.#writeApprovals(user.userId),
-      toolApprovalSecret: this.#toolApprovalSecret()
+      continuationStore: this.#composioContinuationStore()
     });
   }
 
@@ -716,10 +733,10 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
           }
         })
       },
-      // Sign each approval over its ID, tool call ID, tool name and input
-      // hash, and verify the signature before a tool can run. Without this
-      // secret the SDK cannot verify signatures, so the execution tool also
-      // denies every write on its own.
+      // Sign and verify only AI SDK tools that explicitly request approval
+      // through `needsApproval` (currently the sample calculator). The
+      // Composio app-action tool does not define `needsApproval`, so this
+      // setting does not gate app reads or permitted writes.
       experimental_toolApprovalSecret: this.#toolApprovalSecret(),
       stopWhen: stepCountIs(20),
       abortSignal: options?.abortSignal

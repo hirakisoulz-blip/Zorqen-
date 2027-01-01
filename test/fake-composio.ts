@@ -51,11 +51,17 @@ export interface FakeOptions {
   missingSessionIds?: string[];
   /** HTTP status returned when a configured session ID is missing. */
   missingSessionStatus?: number;
+  /** Simulate Composio pausing execution for user input. */
+  inputRequired?: boolean;
   /** What one session.execute call returns. */
   executeResult?: {
     data?: unknown;
     error?: string | null;
     resultType?: "completed" | "failed" | "blocked";
+    blockReason?: {
+      type: "request_blocked" | "response_blocked";
+      hookId: string;
+    };
   };
   /** One message for each method that must fail. */
   fail?: Partial<
@@ -110,6 +116,8 @@ export function createFakeClient(options: FakeOptions = {}) {
       arguments: Record<string, unknown>;
       toolkits?: string[];
       tools?: Record<string, unknown>;
+      inputResponses?: Record<string, unknown>;
+      requestState?: unknown;
     }>
   };
 
@@ -236,7 +244,14 @@ export function createFakeClient(options: FakeOptions = {}) {
     // Execute one tool inside the session. Like the real API, the session
     // toolkit list and the per-toolkit enable list both apply, so a missing
     // server check still fails a test.
-    execute: async (toolSlug: string, args?: Record<string, unknown>) => {
+    execute: async (
+      toolSlug: string,
+      args?: Record<string, unknown>,
+      executeOptions?: {
+        inputResponses?: Record<string, unknown>;
+        requestState?: unknown;
+      }
+    ) => {
       const config = (calls.create.at(-1)?.config ?? {}) as {
         toolkits?: string[];
         tools?: Record<string, { enable?: string[] } | string[]>;
@@ -245,9 +260,27 @@ export function createFakeClient(options: FakeOptions = {}) {
         toolSlug,
         arguments: args ?? {},
         toolkits: config.toolkits,
-        tools: config.tools as Record<string, unknown> | undefined
+        tools: config.tools as Record<string, unknown> | undefined,
+        inputResponses: executeOptions?.inputResponses,
+        requestState: executeOptions?.requestState
       });
       mustFail("execute");
+      if (options.inputRequired && !executeOptions?.inputResponses) {
+        const error = new Error("Additional input is required");
+        error.name = "ComposioToolInputRequiredError";
+        Object.assign(error, {
+          inputRequests: {
+            request_test: {
+              type: "elicitation",
+              mode: "form",
+              message: "Confirm this action",
+              requestedSchema: { type: "object" }
+            }
+          },
+          requestState: "opaque_test_state"
+        });
+        throw error;
+      }
 
       const tool = (options.searchTools ?? []).find(
         (entry) => entry.slug === toolSlug
@@ -274,7 +307,10 @@ export function createFakeClient(options: FakeOptions = {}) {
         },
         error: options.executeResult?.error ?? null,
         logId: "log_test",
-        resultType
+        resultType,
+        ...(options.executeResult?.blockReason
+          ? { blockReason: options.executeResult.blockReason }
+          : {})
       };
     },
 

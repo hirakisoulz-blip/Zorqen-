@@ -36,8 +36,6 @@ import {
   executableToolSlugs,
   isExecutableTool,
   isReadActionAnywhere,
-  isApprovalGatedTool,
-  approvalRequiredToolSlugs,
   projectToolResult
 } from "../src/tool-policy.ts";
 import { executionSystemPrompt } from "../src/execution-tools.ts";

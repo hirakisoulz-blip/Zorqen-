@@ -38,8 +38,8 @@ const MAX_DESCRIPTION_LENGTH = 160;
  * - `COMPOSIO_MANAGE_CONNECTIONS`: starts and checks connections for the
  *   session's allowlisted toolkits only.
  * - `COMPOSIO_MULTI_EXECUTE_TOOL`: runs toolkit tools for the signed-in
- *   user. Some calls change data in the user's external apps, so a later
- *   stage must gate these calls with explicit user approval.
+ *   user. This meta-tool is not used for Zorqen app-action execution; the
+ *   dedicated execution engine applies its own identity and action policy.
  */
 export const ALLOWED_META_TOOLS = [
   "COMPOSIO_SEARCH_TOOLS",
@@ -79,6 +79,8 @@ export type ComposioErrorCode =
   | "invalid_arguments"
   | "schema_unavailable"
   | "rate_limited"
+  | "input_required"
+  | "invalid_continuation"
   | "execution_failed";
 
 /**
@@ -318,6 +320,9 @@ export function sessionConfig(
 
   return {
     toolkits: narrowed,
+    // Deliberately do not set requireApproval: Zorqen's server-side policy
+    // decides whether a requested action may run, and permitted actions run
+    // directly. Composio input-required flows are not an extra Zorqen gate.
     ...(access.tools ? { tools: access.tools } : {}),
     ...(access.blockWriteHints
       ? { tags: { disable: ["createHint", "updateHint", "destructiveHint"] } }

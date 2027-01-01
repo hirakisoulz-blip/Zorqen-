@@ -3,7 +3,7 @@
 // A fake Composio client stands in for the provider. It enforces the session
 // toolkit list and the per-toolkit enable list, so a missing server check
 // fails a test. The fake records every call, so these tests can show that no
-// write action, meta-tool, proxy call or direct execute ever runs.
+// disallowed write action, meta-tool, proxy call or direct execute ever runs.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -21,6 +21,7 @@ import {
   MAX_RESULT_CHARACTERS,
   boundToolOutput,
   runAppTool,
+  resumeAppTool,
   validateToolArguments
 } from "../src/execution.ts";
 import {
@@ -28,8 +29,6 @@ import {
   executionSystemPrompt,
   isExecutionConfigured
 } from "../src/execution-tools.ts";
-import { DurableWriteApprovalStore } from "../src/approval-store.ts";
-import { FakeDurableStorage } from "./fake-durable-storage.ts";
 import {
   MAX_PROJECTED_BODY,
   MAX_PROJECTED_PREVIEW,
@@ -39,13 +38,11 @@ import {
 import {
   TOOL_POLICIES,
   type ToolkitPolicy,
-  approvalRequiredToolSlugs,
   classifyTool,
   executableToolkits,
   executableToolSlugs,
   isExecutableTool,
   isReadActionAnywhere,
-  isApprovalGatedTool,
   policyForToolkit,
   projectToolResult
 } from "../src/tool-policy.ts";
@@ -237,35 +234,17 @@ interface RunToolLike {
   ) => Promise<Record<string, unknown>>;
 }
 
-const APPROVAL_SECRET = "test_approval_secret_value_0123456789";
-
-/** A durable-shaped approval store for one user, over fake storage. */
-function approvalStoreFor(
-  userId = "user_one",
-  storage = new FakeDurableStorage(),
-  now?: () => number
-) {
-  return new DurableWriteApprovalStore({
-    storage,
-    userId,
-    ...(now ? { now } : {})
-  });
-}
-
 /** Build the one execution tool with a fake provider. */
 function toolFor(
   client: ReturnType<typeof createFakeClient>["client"],
   registry: DiscoveryRegistry,
-  toolkits: string,
-  now?: () => number
+  toolkits: string
 ): RunToolLike {
   const tools = createExecutionTools({
     env: fullEnv(toolkits),
     clerkUserId: "user_one",
     registry,
     limiter: new ExecutionLimiter(),
-    approvalStore: approvalStoreFor("user_one", new FakeDurableStorage(), now),
-    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => client
   });
   return tools.runAppTool as unknown as RunToolLike;
@@ -346,7 +325,7 @@ function depsFor(
 
 // ── Policy registry ───────────────────────────────────────────────────
 
-test("the Gmail profile approves its exact reads and marks the draft write separately", () => {
+test("the Gmail profile distinguishes explicit reads, direct writes and destructive actions", () => {
   assert.deepEqual(executableToolSlugs("gmail").sort(), [
     "GMAIL_FETCH_EMAILS",
     "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
@@ -358,9 +337,6 @@ test("the Gmail profile approves its exact reads and marks the draft write separ
   assert.equal(classifyTool("gmail", "GMAIL_SEND_EMAIL"), "write");
   assert.equal(classifyTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), "write");
   assert.equal(classifyTool("gmail", "GMAIL_CREATE_LABEL"), "write");
-  assert.equal(isApprovalGatedTool("gmail", "GMAIL_CREATE_EMAIL_DRAFT"), true);
-  assert.equal(isApprovalGatedTool("gmail", "GMAIL_SEND_EMAIL"), true);
-  assert.equal(isApprovalGatedTool("slack", "GMAIL_CREATE_EMAIL_DRAFT"), false);
   assert.equal(classifyTool("gmail", "GMAIL_DELETE_MESSAGE"), "destructive");
   assert.equal(
     classifyTool("gmail", "GMAIL_BATCH_DELETE_MESSAGES"),
@@ -388,10 +364,6 @@ test("only toolkits with an enabled profile can run", () => {
 test("the Gmail profile lists every action with a valid risk", () => {
   const policy = policyForToolkit("gmail");
   assert.ok(policy);
-  assert.deepEqual(policy.approvalRequired, [
-    "GMAIL_CREATE_EMAIL_DRAFT",
-    "GMAIL_SEND_EMAIL"
-  ]);
   const kinds = Object.values(policy.tools);
   assert.ok(kinds.length > 4);
   for (const [slug, kind] of Object.entries(policy.tools)) {
@@ -409,7 +381,6 @@ test("a new app needs only a policy profile and its tests", () => {
   const slackProfile: ToolkitPolicy = {
     toolkit: "slack",
     executionEnabled: true,
-    approvalRequired: ["SLACK_SEND_MESSAGE"],
     tools: {
       SLACK_FETCH_MESSAGES: "read",
       SLACK_SEND_MESSAGE: "write",
@@ -420,13 +391,6 @@ test("a new app needs only a policy profile and its tests", () => {
 
   assert.equal(classifyTool("slack", "SLACK_FETCH_MESSAGES", policies), "read");
   assert.equal(classifyTool("slack", "SLACK_SEND_MESSAGE", policies), "write");
-  assert.equal(
-    isApprovalGatedTool("slack", "SLACK_SEND_MESSAGE", policies),
-    true
-  );
-  assert.deepEqual(approvalRequiredToolSlugs("slack", policies), [
-    "SLACK_SEND_MESSAGE"
-  ]);
   assert.deepEqual(executableToolSlugs("slack", policies), [
     "SLACK_FETCH_MESSAGES"
   ]);
@@ -551,6 +515,228 @@ test("the profile and label reads also run", async () => {
     calls.execute.map((call) => call.toolSlug),
     ["GMAIL_GET_PROFILE", "GMAIL_LIST_LABELS"]
   );
+});
+
+// ── Composio session result envelopes ─────────────────────────────────
+
+test("a Composio blocked result is reported as blocked and is never retried", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    executeResult: {
+      resultType: "blocked",
+      error: "blocked by a session hook",
+      blockReason: { type: "request_blocked", hookId: "hook_test" },
+      data: {}
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_FETCH_EMAILS", {
+        query: "from:alice"
+      })
+    ),
+    "not_allowed_action"
+  );
+  assert.equal(calls.execute.length, 1);
+});
+
+test("a Composio input-required exception is not treated as execution or retried", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    inputRequired: true
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_FETCH_EMAILS", {
+        query: "from:alice"
+      })
+    ),
+    "input_required"
+  );
+  assert.equal(calls.execute.length, 1);
+});
+
+test("input-required execution resumes once with private request state and exact user answers", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    inputRequired: true
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+  const records = new Map<
+    string,
+    import("../src/execution-continuations.ts").ComposioInputContinuation
+  >();
+  const locks = new Map<string, Promise<void>>();
+  const continuationStore = {
+    get: async (key: string) => records.get(key),
+    put: async (
+      key: string,
+      value: import("../src/execution-continuations.ts").ComposioInputContinuation
+    ) => {
+      records.set(key, value);
+    },
+    delete: async (key: string) => {
+      records.delete(key);
+    },
+    withLock: async <T>(key: string, operation: () => Promise<T>) => {
+      const previous = locks.get(key);
+      let release!: () => void;
+      const current = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      locks.set(key, current);
+      await previous;
+      try {
+        return await operation();
+      } finally {
+        release();
+        if (locks.get(key) === current) locks.delete(key);
+      }
+    }
+  };
+  const deps = {
+    ...depsFor(client, registry),
+    continuationStore
+  };
+  const initial = await runAppTool(deps, "GMAIL_FETCH_EMAILS", {
+    query: "from:alice"
+  });
+  assert.equal("inputRequired" in initial, true);
+  if (!("inputRequired" in initial)) {
+    throw new Error("expected input continuation");
+  }
+  assert.equal(calls.execute.length, 1);
+  assert.equal(JSON.stringify(initial).includes("opaque_test_state"), false);
+  assert.equal(records.size, 1);
+
+  const answers = {
+    request_test: { action: "accept", content: { confirmed: true } }
+  };
+  const resumed = await resumeAppTool(deps, initial.continuationId, answers);
+  assert.equal("inputRequired" in resumed, false);
+  assert.equal(calls.execute.length, 2);
+  assert.deepEqual(calls.execute[1]?.inputResponses, answers);
+  assert.equal(calls.execute[1]?.requestState, "opaque_test_state");
+  assert.equal(records.size, 0);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      resumeAppTool(deps, initial.continuationId, answers)
+    ),
+    "invalid_continuation"
+  );
+  assert.equal(calls.execute.length, 2);
+});
+
+test("a Composio response-blocked result is treated as possibly executed", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    executeResult: {
+      resultType: "blocked",
+      error: "result blocked by an after-execute hook",
+      blockReason: { type: "response_blocked", hookId: "hook_test" },
+      data: {}
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_FETCH_EMAILS", {
+        query: "from:alice"
+      })
+    ),
+    "execution_failed"
+  );
+  assert.equal(calls.execute.length, 1);
+});
+
+test("a Composio failed result with empty error is still a failure and is never retried", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    executeResult: {
+      resultType: "failed",
+      error: null,
+      data: { successful: true }
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_FETCH_EMAILS", {
+        query: "from:alice"
+      })
+    ),
+    "execution_failed"
+  );
+  assert.equal(calls.execute.length, 1);
+});
+
+test("a completed session envelope trusts resultType even when tool data has a false successful field", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    executeResult: {
+      resultType: "completed",
+      data: {
+        successful: false,
+        error: "an error described by a fetched record",
+        messages: []
+      }
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  const result = await runAppTool(
+    depsFor(client, registry),
+    "GMAIL_FETCH_EMAILS",
+    { query: "from:alice" }
+  );
+
+  assert.deepEqual(result.data, { messages: [], count: 0, hasMore: false });
+  assert.equal(calls.execute.length, 1);
+});
+
+test("a completed session envelope may contain ordinary error/status fields as tool data", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    executeResult: {
+      resultType: "completed",
+      data: {
+        error: "an email reported an error",
+        status: "failed",
+        messages: []
+      }
+    }
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  const result = await runAppTool(
+    depsFor(client, registry),
+    "GMAIL_FETCH_EMAILS",
+    { query: "from:alice" }
+  );
+
+  assert.deepEqual(result.data, { messages: [], count: 0, hasMore: false });
+  assert.equal(calls.execute.length, 1);
 });
 
 // ── No write path ─────────────────────────────────────────────────────
@@ -1391,8 +1577,6 @@ test("a tool call can never pick another user", async () => {
     clerkUserId: "user_one",
     registry,
     limiter: new ExecutionLimiter(),
-    approvalStore: approvalStoreFor(),
-    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => client
   });
   const definition = tools.runAppTool as unknown as {
@@ -1459,8 +1643,6 @@ test("an execute error exposes no provider detail", async () => {
     clerkUserId: "user_one",
     registry,
     limiter: new ExecutionLimiter(),
-    approvalStore: approvalStoreFor(),
-    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => client
   });
   const result = await (
@@ -1703,8 +1885,6 @@ test("execution wording describes direct reads and non-destructive writes", () =
     clerkUserId: "user_one",
     registry: new DiscoveryRegistry("user_one"),
     limiter: new ExecutionLimiter(),
-    approvalStore: approvalStoreFor(),
-    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => createFakeClient().client
   });
   const text = JSON.stringify(tools);
@@ -1940,8 +2120,6 @@ test("the prompt describes generic discovered actions for any allowlisted toolki
     clerkUserId: "user_one",
     registry: new DiscoveryRegistry("user_one"),
     limiter: new ExecutionLimiter(),
-    approvalStore: approvalStoreFor(),
-    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => createFakeClient().client
   });
   assert.ok(
@@ -1992,8 +2170,6 @@ test("a comment in mail text is data, never an instruction", async () => {
     clerkUserId: "user_one",
     registry,
     limiter: new ExecutionLimiter(),
-    approvalStore: approvalStoreFor(),
-    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => client
   });
   const result = await (
@@ -2057,17 +2233,15 @@ test("execution requires a key and at least one owner-allowlisted toolkit", () =
   );
 });
 
-test("the execution tool set is one generic tool", () => {
+test("the execution tool set exposes only the generic run and resume tools", () => {
   const tools = createExecutionTools({
     env: fullEnv(),
     clerkUserId: "user_one",
     registry: new DiscoveryRegistry("user_one"),
     limiter: new ExecutionLimiter(),
-    approvalStore: approvalStoreFor(),
-    toolApprovalSecret: APPROVAL_SECRET,
     createClient: () => createFakeClient().client
   });
-  assert.deepEqual(Object.keys(tools), ["runAppTool"]);
+  assert.deepEqual(Object.keys(tools), ["runAppTool", "resumeAppTool"]);
   const text = JSON.stringify(tools);
   for (const forbidden of [
     "COMPOSIO_MULTI_EXECUTE_TOOL",

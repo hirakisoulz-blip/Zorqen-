@@ -7,8 +7,6 @@ import {
   executableToolSlugs,
   isExecutableTool,
   isReadActionAnywhere,
-  isApprovalGatedTool,
-  approvalRequiredToolSlugs,
   projectToolResult
 } from "../src/tool-policy.ts";
 
@@ -34,32 +32,30 @@ test("GitHub enables only the exact approved read actions", () => {
   }
 });
 
-test("GitHub PR creation requires approval while other writes remain blocked", () => {
-  const forbidden = [
+test("GitHub non-destructive writes are classified separately from the read-only helper list", () => {
+  const writes = [
     "GITHUB_CREATE_AN_ISSUE",
     "GITHUB_CREATE_A_PULL_REQUEST",
-    "GITHUB_MERGE_A_PULL_REQUEST",
-    "GITHUB_COMMIT_MULTIPLE_FILES",
-    "GITHUB_CREATE_A_BRANCH",
-    "GITHUB_DELETE_A_BRANCH",
     "GITHUB_CREATE_AN_ISSUE_COMMENT",
     "GITHUB_ADD_A_REVIEW_TO_A_PULL_REQUEST",
-    "GITHUB_NOT_A_REAL_ACTION"
+    "GITHUB_COMMIT_MULTIPLE_FILES",
+    "GITHUB_CREATE_A_BRANCH",
+    "GITHUB_UPDATE_A_FILE"
   ];
-  assert.deepEqual(approvalRequiredToolSlugs("github"), [
-    "GITHUB_CREATE_A_PULL_REQUEST"
-  ]);
-  assert.equal(
-    isApprovalGatedTool("github", "GITHUB_CREATE_A_PULL_REQUEST"),
-    true
-  );
-  for (const slug of forbidden.filter(
-    (slug) => slug !== "GITHUB_CREATE_A_PULL_REQUEST"
-  )) {
+  for (const slug of writes) {
+    assert.equal(classifyTool("github", slug), "write", slug);
     assert.equal(isExecutableTool("github", slug), false, slug);
     assert.equal(isReadActionAnywhere(slug), false, slug);
   }
-  assert.equal(classifyTool("github", "GITHUB_CREATE_AN_ISSUE"), "write");
+  for (const slug of [
+    "GITHUB_MERGE_A_PULL_REQUEST",
+    "GITHUB_DELETE_A_BRANCH",
+    "GITHUB_DELETE_A_FILE",
+    "GITHUB_NOT_A_REAL_ACTION"
+  ]) {
+    assert.equal(isExecutableTool("github", slug), false, slug);
+    assert.equal(isReadActionAnywhere(slug), false, slug);
+  }
   assert.equal(
     classifyTool("github", "GITHUB_MERGE_A_PULL_REQUEST"),
     "destructive"
