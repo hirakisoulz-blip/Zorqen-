@@ -29,7 +29,9 @@ export const MAX_CONTINUATION_RESPONSE_BYTES = 8000;
 export function isPlainRecord(
   value: unknown
 ): value is Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
@@ -39,24 +41,35 @@ export function publicInputRequests(
   value: unknown
 ): Record<string, unknown> | null {
   if (!isPlainRecord(value)) return null;
+
   const result: Record<string, unknown> = {};
   for (const [id, raw] of Object.entries(value)) {
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id) || !isPlainRecord(raw)) {
       return null;
     }
+
     const request: Record<string, unknown> = {};
-    for (const key of ["type", "mode", "message", "requestedSchema", "requested_schema"]) {
+    for (const key of [
+      "type",
+      "mode",
+      "message",
+      "requestedSchema",
+      "requested_schema"
+    ]) {
       const field = raw[key];
       if (field !== undefined) request[key] = field;
     }
+
     if (
       typeof request.message !== "string" ||
-      (!("requestedSchema" in request) && !("requested_schema" in request))
+      (!("requestedSchema" in request) &&
+        !("requested_schema" in request))
     ) {
       return null;
     }
     result[id] = request;
   }
+
   const encoded = JSON.stringify(result);
   if (!encoded || encoded.length > 12000) return null;
   return result;
@@ -72,6 +85,7 @@ export function validateInputResponses(
   value: unknown
 ): Record<string, unknown> | null {
   if (!isPlainRecord(value)) return null;
+
   const expected = Object.keys(requests).sort();
   const received = Object.keys(value).sort();
   if (
@@ -81,6 +95,7 @@ export function validateInputResponses(
   ) {
     return null;
   }
+
   for (const answer of Object.values(value)) {
     if (!isPlainRecord(answer)) return null;
     if (
@@ -93,6 +108,7 @@ export function validateInputResponses(
       return null;
     }
   }
+
   try {
     const encoded = JSON.stringify(value);
     if (!encoded || encoded.length > MAX_CONTINUATION_RESPONSE_BYTES) {
