@@ -312,7 +312,7 @@ test("stores input-required state privately and returns only a continuation ID",
         requestedSchema: { type: "string" }
       }
     },
-    requestState: { opaque: "provider-private-state" }
+    requestState: "opaque-provider-state"
   });
   const continuationMap = new Map<string, SessionAdapterContinuation>();
   const store: SessionAdapterContinuationStore = {
@@ -356,7 +356,7 @@ test("resumes input-required requests once in the original session", async () =>
         requestedSchema: { type: "string" }
       }
     },
-    requestState: { opaque: "provider-private-state" }
+    requestState: "opaque-provider-state"
   });
   const continuationMap = new Map<string, SessionAdapterContinuation>();
   const store: SessionAdapterContinuationStore = {
@@ -393,7 +393,7 @@ test("resumes input-required requests once in the original session", async () =>
         content: { value: "person@example.com" }
       }
     },
-    requestState: { opaque: "provider-private-state" }
+    requestState: "opaque-provider-state"
   });
   assert.equal(continuationMap.size, 0);
 
