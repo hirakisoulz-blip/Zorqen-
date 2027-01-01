@@ -653,12 +653,6 @@ function extractMultiExecuteResult(data: unknown, toolSlug: string): unknown {
     row.response && typeof row.response === "object" && !Array.isArray(row.response)
       ? (row.response as Record<string, unknown>)
       : row;
-  if (response.resultType === "blocked" || response.status === "blocked") {
-    throw new ComposioSetupError(
-      "not_allowed_action",
-      "This action was blocked by the app execution policy. Nothing was changed."
-    );
-  }
   if (response.successful !== true) {
     throw new ComposioSetupError(
       "execution_failed",
