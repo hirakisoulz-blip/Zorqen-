@@ -146,7 +146,14 @@ test("app failure messages never expose raw validation or provider diagnostics",
       message:
         "Those arguments are not valid for this app action. Nothing was run."
     }),
-    "I couldn't use that request. Please ask again in a different way."
+    "I found the app action, but its required details didn't match. I couldn't run it."
+  );
+  assert.equal(
+    failureMessage({
+      error: "invalid_query",
+      message: "private search validation detail"
+    }),
+    "I couldn't prepare the app search. Please try asking for the app and information you want to find."
   );
   assert.equal(
     failureMessage({

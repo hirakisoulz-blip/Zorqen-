@@ -334,9 +334,10 @@ export function actionTitle(tool: string, slug: unknown): string {
 /** Friendly, truthful wording for one error code. Never echoes the code. */
 export function friendlyError(code: unknown): string {
   switch (code) {
-    case "invalid_arguments":
     case "invalid_query":
-      return "I couldn't use that request. Please ask again in a different way.";
+      return "I couldn't prepare the app search. Please try asking for the app and information you want to find.";
+    case "invalid_arguments":
+      return "I found the app action, but its required details didn't match. I couldn't run it.";
     case "invalid_tool":
     case "schema_unavailable":
       return "I couldn't open that action right now. Please try again in a moment.";
