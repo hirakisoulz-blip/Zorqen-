@@ -10,9 +10,8 @@
 //   browser, the model or provider data.
 // - Only an action listed here as `read` on an enabled profile may run as a
 //   read. A read-looking slug that is not listed is not trusted.
-// - Only an exact `write` slug listed in `approvalRequired` on an enabled
-//   profile may use the per-call, signed, one-use approval flow. Other
-//   writes, including unlisted write slugs, are refused.
+// - Unambiguous non-destructive writes are handled by the shared execution
+//   classifier after identity, toolkit, schema and connection checks.
 // - Destructive actions have no enabled path. They stay blocked.
 // - Unlisted, ambiguous or unknown actions are refused.
 // - Adding a new app read means adding its exact slug here and its tests. The
@@ -47,8 +46,6 @@ export interface ToolkitPolicy {
   executionEnabled: boolean;
   /** Every known action and its risk. An unlisted action is refused. */
   tools: Record<string, ToolKind>;
-  /** Exact write actions that may run only after user approval. */
-  approvalRequired?: readonly string[];
   /** Optional server-side projection of this app's provider results. */
   projectResult?: ResultProjector;
 }
@@ -56,15 +53,13 @@ export interface ToolkitPolicy {
 /**
  * Gmail: the first approved profile.
  *
- * Five exact read actions run without approval. Creating a draft and sending
- * an email are the only writes in `approvalRequired`; both use the per-call,
- * signed, one-use approval flow. Other mailbox changes remain blocked.
+ * Five exact reads are explicitly allowlisted. Other non-destructive writes
+ * are classified by the shared execution policy; destructive actions remain blocked.
  */
 const GMAIL_POLICY: ToolkitPolicy = {
   toolkit: "gmail",
   executionEnabled: true,
   projectResult: projectGmailResult,
-  approvalRequired: ["GMAIL_CREATE_EMAIL_DRAFT", "GMAIL_SEND_EMAIL"],
   tools: {
     // Read-only. Explicitly approved.
     GMAIL_FETCH_EMAILS: "read",
@@ -102,15 +97,14 @@ const GMAIL_POLICY: ToolkitPolicy = {
  *
  * Four exact read actions can run without approval: list calendars, list
  * events in one calendar, read one event and read the connected account.
- * Creating one event is approval-gated. Editing, moving, importing, sharing,
- * clearing or deleting anything on a calendar remains blocked. Other
+ * Creating one event is an eligible direct write under the shared policy.
+ * Editing, moving, importing, sharing, clearing or deleting anything on a calendar remains blocked. Other
  * read-only Calendar actions (free/busy, settings, ACLs, colors) are not
  * listed, so they stay unknown and refused.
  */
 const GOOGLECALENDAR_POLICY: ToolkitPolicy = {
   toolkit: "googlecalendar",
   executionEnabled: true,
-  approvalRequired: ["GOOGLECALENDAR_CREATE_EVENT"],
   projectResult: projectGoogleCalendarResult,
   tools: {
     // Read-only. Approved for Stage 3E.
@@ -164,7 +158,6 @@ const GOOGLECALENDAR_POLICY: ToolkitPolicy = {
 const GITHUB_POLICY: ToolkitPolicy = {
   toolkit: "github",
   executionEnabled: true,
-  approvalRequired: ["GITHUB_CREATE_A_PULL_REQUEST"],
   projectResult: projectGitHubResult,
   tools: {
     GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER: "read",
@@ -178,7 +171,7 @@ const GITHUB_POLICY: ToolkitPolicy = {
     GITHUB_LIST_BRANCHES: "read",
     GITHUB_GET_A_TREE: "read",
 
-    // No GitHub write is in approvalRequired. Every write fails closed.
+    // Other GitHub writes are classified by the shared policy.
     GITHUB_CREATE_AN_ISSUE: "write",
     GITHUB_CREATE_A_PULL_REQUEST: "write",
     GITHUB_CREATE_AN_ISSUE_COMMENT: "write",
@@ -251,32 +244,6 @@ export function executableToolSlugs(
     .map(([slug]) => slug);
 }
 
-/** Exact write actions enabled by policy and gated by user approval. */
-export function approvalRequiredToolSlugs(
-  toolkit: string,
-  policies: readonly ToolkitPolicy[] = TOOL_POLICIES
-): string[] {
-  const policy = policyForToolkit(toolkit, policies);
-  if (!policy?.executionEnabled) return [];
-  return (policy.approvalRequired ?? []).filter(
-    (slug) => policy.tools[slug] === "write"
-  );
-}
-
-/** Check whether one exact action is enabled for approval-gated execution. */
-export function isApprovalGatedTool(
-  toolkit: string,
-  slug: string,
-  policies: readonly ToolkitPolicy[] = TOOL_POLICIES
-): boolean {
-  const policy = policyForToolkit(toolkit, policies);
-  return Boolean(
-    policy?.executionEnabled &&
-    policy.tools[slug] === "write" &&
-    policy.approvalRequired?.includes(slug)
-  );
-}
-
 /**
  * Project one provider result through its toolkit's server-side projector.
  *
@@ -331,8 +298,7 @@ export function executableToolkits(
     .filter(
       (policy) =>
         policy.executionEnabled &&
-        (executableToolSlugs(policy.toolkit, policies).length > 0 ||
-          approvalRequiredToolSlugs(policy.toolkit, policies).length > 0)
+        Object.values(policy.tools).some((kind) => kind === "read" || kind === "write")
     )
     .map((policy) => policy.toolkit);
 }
