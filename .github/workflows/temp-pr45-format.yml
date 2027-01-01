@@ -1,0 +1,18 @@
+name: Temporary PR45 formatter output
+on:
+  push:
+    branches:
+      - fix/app-action-argument-recovery-and-failure-ui
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - name: Format and show exact changes
+        run: |
+          npx oxfmt --write src/app.tsx test/presentation.test.ts
+          git diff -- src/app.tsx test/presentation.test.ts
