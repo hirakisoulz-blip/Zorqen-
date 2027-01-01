@@ -11,6 +11,12 @@ test("chat submission exposes progress and a visible recovery message", () => {
   assert.ok(source.includes("Please check your connection and try again."));
 });
 
+test("an empty assistant stream still displays an in-progress status", () => {
+  const source = readFileSync("src/chat-parts.tsx", "utf8");
+  assert.ok(source.includes('if (streaming && !hasText)'));
+  assert.ok(source.includes('<ActivityLine busy text="Zorqen is working…" />'));
+});
+
 test("failed attachment preparation preserves the draft and attachment", () => {
   const source = readFileSync("src/app.tsx", "utf8");
   assert.ok(source.includes("Your message hasn’t been sent; please try again."));

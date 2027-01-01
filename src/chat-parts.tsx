@@ -93,9 +93,13 @@ export function ActivityCard({
   );
 
   if (!latest) {
-    return denied && !hasText ? (
-      <ActivityLine text="Cancelled. Nothing was run." />
-    ) : null;
+    if (denied && !hasText) {
+      return <ActivityLine text="Cancelled. Nothing was run." />;
+    }
+    if (streaming && !hasText) {
+      return <ActivityLine busy text="Zorqen is working…" />;
+    }
+    return null;
   }
 
   // The approval card is its own block; no progress line above it.
