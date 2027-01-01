@@ -216,7 +216,10 @@ export class DiscoveryRegistry {
 
   setWorkflowSessionId(value: string): void {
     if (!/^[A-Za-z0-9_-]{8,256}$/.test(value)) {
-      throw new ComposioSetupError("discovery_failed", "Composio did not return a valid workflow session.");
+      throw new ComposioSetupError(
+        "discovery_failed",
+        "Composio did not return a valid workflow session."
+      );
     }
     this.workflowSessionId = value;
   }
@@ -266,22 +269,34 @@ type SearchResponse = Awaited<ReturnType<ComposioSession["search"]>>;
 
 type MetaRecord = Record<string, unknown>;
 function record(value: unknown): MetaRecord {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as MetaRecord : {};
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as MetaRecord)
+    : {};
 }
 function array(value: unknown): unknown[] { return Array.isArray(value) ? value : []; }
 function completedMetaData(result: unknown): MetaRecord {
   const envelope = record(result);
   if (envelope.resultType !== "completed") {
-    throw new ComposioSetupError("discovery_failed", "Composio could not complete the requested app lookup.");
+    throw new ComposioSetupError(
+      "discovery_failed",
+      "Composio could not complete the requested app lookup."
+    );
   }
   const data = record(envelope.data);
-  return Object.keys(record(data.data)).length > 0 && !Array.isArray(data.results) ? record(data.data) : data;
+  return Object.keys(record(data.data)).length > 0 && !Array.isArray(data.results)
+    ? record(data.data)
+    : data;
 }
-function normaliseSearchMetaData(value: MetaRecord): { response: SearchResponse; workflowSessionId: string } {
+function normaliseSearchMetaData(
+  value: MetaRecord
+): { response: SearchResponse; workflowSessionId: string } {
   const session = record(value.session);
   const id = value.session_id ?? value.sessionId ?? session.session_id ?? session.id;
   if (typeof id !== "string" || !id.trim()) {
-    throw new ComposioSetupError("discovery_failed", "Composio did not return a workflow session. Please search again.");
+    throw new ComposioSetupError(
+      "discovery_failed",
+      "Composio did not return a workflow session. Please search again."
+    );
   }
   const rawSchemaValue = value.toolSchemas ?? value.tool_schemas;
   const rawSchemas = record(rawSchemaValue);
@@ -313,13 +328,24 @@ function normaliseSearchMetaData(value: MetaRecord): { response: SearchResponse;
       knownPitfalls: item.knownPitfalls ?? item.known_pitfalls ?? []
     };
   });
-  const statuses = array(value.toolkitConnectionStatuses ?? value.toolkit_connection_statuses).map((raw) => {
+  const statuses = array(
+    value.toolkitConnectionStatuses ?? value.toolkit_connection_statuses
+  ).map((raw) => {
     const item = record(raw);
-    return { ...item, toolkit: item.toolkit ?? item.toolkit_slug, hasActiveConnection: item.hasActiveConnection ?? item.has_active_connection };
+    return {
+      ...item,
+      toolkit: item.toolkit ?? item.toolkit_slug,
+      hasActiveConnection:
+        item.hasActiveConnection ?? item.has_active_connection
+    };
   });
   return {
     workflowSessionId: id.trim(),
-    response: { results, toolSchemas, toolkitConnectionStatuses: statuses } as unknown as SearchResponse
+    response: {
+      results,
+      toolSchemas,
+      toolkitConnectionStatuses: statuses
+    } as unknown as SearchResponse
   };
 }
 
@@ -486,7 +512,13 @@ export async function getFullToolSchema(
   const workflowSessionId = registry.getWorkflowSessionId();
   if (!workflowSessionId) return null;
   try {
-    const { session } = await createUserSession(client, clerkUserId, env, {}, sessionStore);
+    const { session } = await createUserSession(
+      client,
+      clerkUserId,
+      env,
+      {},
+      sessionStore
+    );
     const result = await session.executeMeta("COMPOSIO_GET_TOOL_SCHEMAS", {
       tool_slugs: [entry.slug],
       include: ["input_schema"],
@@ -505,14 +537,26 @@ export async function getFullToolSchema(
         return (schema.slug ?? schema.tool_slug) === entry.slug;
       });
     const schema = record(candidate);
-    const inputSchema = boundedSchema(schema.input_schema ?? schema.inputSchema ?? schema.input_parameters ?? schema.inputParameters);
+    const inputSchema = boundedSchema(
+      schema.input_schema ??
+        schema.inputSchema ??
+        schema.input_parameters ??
+        schema.inputParameters
+    );
     if (!inputSchema) return null;
     const reportedSlug = schema.slug ?? schema.tool_slug ?? entry.slug;
     const reportedToolkit = schema.toolkit ?? schema.toolkit_slug ?? entry.toolkit;
-    if (reportedSlug !== entry.slug || normaliseToolkitIdentifier(reportedToolkit) !== normaliseToolkitIdentifier(entry.toolkit)) return null;
+    if (
+      reportedSlug !== entry.slug ||
+      normaliseToolkitIdentifier(reportedToolkit) !==
+        normaliseToolkitIdentifier(entry.toolkit)
+    ) {
+      return null;
+    }
     return {
       ...entry,
-      description: entry.description || shortText(schema.description, MAX_DESCRIPTION_LENGTH),
+      description:
+        entry.description || shortText(schema.description, MAX_DESCRIPTION_LENGTH),
       inputSchema,
       schemaAvailable: true
     };
@@ -621,7 +665,14 @@ export async function getAppToolSchemas(
 
     // Search returned only a schema reference (or a schema too large to keep).
     if (!entry.inputSchema) {
-      const repaired = await getFullToolSchema(client, clerkUserId, entry, env, registry, sessionStore);
+      const repaired = await getFullToolSchema(
+        client,
+        clerkUserId,
+        entry,
+        env,
+        registry,
+        sessionStore
+      );
       if (repaired) {
         registry.remember([repaired]);
         entry = repaired;
