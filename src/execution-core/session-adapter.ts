@@ -6,7 +6,6 @@ import {
   allowlistFromEnv,
   composioUserId,
   createUserSession,
-  type SessionAccessOptions
 } from "../composio";
 import { type DiscoveredTool, type DiscoveryRegistry } from "../discovery";
 import {
@@ -338,12 +337,9 @@ export async function executeDiscoveredAction(
     );
   }
 
-  const access: SessionAccessOptions = {
-    toolkits: [tool.toolkit],
-    tools: { [tool.toolkit]: { enable: [tool.slug] } },
-    blockWriteHints: permission === "read"
-  };
-
+  // Reuse the same user-scoped router session that performed discovery.
+  // The per-action workflow ID is passed to MULTI_EXECUTE_TOOL below; making
+  // a second narrowed Composio session would detach execution from discovery.
   let session: ComposioSession;
   try {
     const createSession = deps.createSession ?? createUserSession;
@@ -351,7 +347,7 @@ export async function executeDiscoveredAction(
       deps.client,
       deps.clerkUserId,
       deps.env,
-      access,
+      {},
       deps.sessionStore
     );
     if (created.userId !== deps.clerkUserId) {
