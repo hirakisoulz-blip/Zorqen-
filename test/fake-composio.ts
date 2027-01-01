@@ -51,6 +51,8 @@ export interface FakeOptions {
   missingSessionIds?: string[];
   /** HTTP status returned when a configured session ID is missing. */
   missingSessionStatus?: number;
+  /** Simulate Composio pausing execution for user input. */
+  inputRequired?: boolean;
   /** What one session.execute call returns. */
   executeResult?: {
     data?: unknown;
@@ -252,6 +254,22 @@ export function createFakeClient(options: FakeOptions = {}) {
         tools: config.tools as Record<string, unknown> | undefined
       });
       mustFail("execute");
+      if (options.inputRequired) {
+        const error = new Error("Additional input is required");
+        error.name = "ComposioToolInputRequiredError";
+        Object.assign(error, {
+          inputRequests: {
+            request_test: {
+              type: "elicitation",
+              mode: "form",
+              message: "Confirm this action",
+              requestedSchema: { type: "object" }
+            }
+          },
+          requestState: "opaque_test_state"
+        });
+        throw error;
+      }
 
       const tool = (options.searchTools ?? []).find(
         (entry) => entry.slug === toolSlug

@@ -726,7 +726,20 @@ export async function runAppTool(
   let result: Awaited<ReturnType<typeof session.execute>>;
   try {
     result = await session.execute(toolSlug, args);
-  } catch {
+  } catch (error) {
+    // Composio can pause a call for user input. Nothing has executed in this
+    // case. Zorqen does not enable an approval gate or resume opaque requests,
+    // so report this separately rather than pretending it failed or retrying.
+    if (
+      error instanceof Error &&
+      error.name === "ComposioToolInputRequiredError"
+    ) {
+      throw new ComposioSetupError(
+        "input_required",
+        "The app requested additional input before running. Nothing was executed. Zorqen cannot continue this request yet."
+      );
+    }
+
     // Transport and authentication errors throw instead of returning a
     // result envelope. Never retry an uncertain write.
     throw new ComposioSetupError(

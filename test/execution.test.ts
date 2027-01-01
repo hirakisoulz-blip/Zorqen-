@@ -580,6 +580,26 @@ test("a Composio blocked result is reported as blocked and is never retried", as
   assert.equal(calls.execute.length, 1);
 });
 
+test("a Composio input-required exception is not treated as execution or retried", async () => {
+  const { client, calls } = createFakeClient({
+    searchTools: [FETCH_EMAILS],
+    accounts: [ACCOUNT],
+    inputRequired: true
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await seedRegistry(client, registry);
+
+  assert.equal(
+    await asyncCodeOf(() =>
+      runAppTool(depsFor(client, registry), "GMAIL_FETCH_EMAILS", {
+        query: "from:alice"
+      })
+    ),
+    "input_required"
+  );
+  assert.equal(calls.execute.length, 1);
+});
+
 test("a Composio response-blocked result is treated as possibly executed", async () => {
   const { client, calls } = createFakeClient({
     searchTools: [FETCH_EMAILS],

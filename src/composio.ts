@@ -79,6 +79,7 @@ export type ComposioErrorCode =
   | "invalid_arguments"
   | "schema_unavailable"
   | "rate_limited"
+  | "input_required"
   | "execution_failed";
 
 /**

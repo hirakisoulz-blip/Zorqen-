@@ -194,6 +194,8 @@ function hintFor(code: string): string | undefined {
       return "Wait about a minute before the next app action.";
     case "not_allowed_action":
       return "This action is not permitted. Do not retry it.";
+    case "input_required":
+      return "The app needs an additional input step. Nothing ran; do not retry or claim success.";
     default:
       return undefined;
   }
