@@ -354,8 +354,15 @@ export async function executeDiscoveredAction(
       access,
       deps.sessionStore
     );
+    if (created.userId !== deps.clerkUserId) {
+      return fail(
+        "invalid_identity",
+        "We could not confirm the app session belongs to your account. Nothing was run."
+      );
+    }
     session = created.session;
-  } catch {
+  } catch (error) {
+    if (error instanceof ComposioSetupError) throw error;
     return fail(
       "session_failed",
       "Could not open a session for your apps. Please try again later."
