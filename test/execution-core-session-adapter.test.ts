@@ -8,9 +8,11 @@ import {
 import { DiscoveryRegistry, type DiscoveredTool } from "../src/discovery.ts";
 import {
   executeDiscoveredAction,
+  resumeDiscoveredAction,
+  type SessionAdapterContinuation,
+  type SessionAdapterContinuationStore,
   type SessionAdapterDeps
 } from "../src/execution-core/session-adapter.ts";
-import type { SessionAdapterContinuation } from "../src/execution-core/session-adapter.ts";
 
 const TOOL: DiscoveredTool = {
   slug: "GMAIL_FETCH_EMAILS",
@@ -37,9 +39,8 @@ function setup(
     workflow?: boolean;
     sessionUserId?: string;
     tool?: DiscoveredTool;
-    store?: {
-      put: (key: string, value: SessionAdapterContinuation) => Promise<void>;
-    };
+    store?: SessionAdapterContinuationStore;
+    executeErrors?: unknown[];
   } = {}
 ) {
   const registry = new DiscoveryRegistry("user_one");
@@ -49,7 +50,8 @@ function setup(
   }
   registry.remember([tool]);
 
-  const calls: Array<{ slug: string; args: unknown }> = [];
+  const calls: Array<{ slug: string; args: unknown; options?: unknown }> = [];
+  const executionErrors = [...(options.executeErrors ?? [])];
   const accessCalls: unknown[] = [];
   const fakeSession = {
     sessionId: "session_123",
@@ -61,8 +63,10 @@ function setup(
         }
       ]
     }),
-    executeMeta: async (slug: string, args: unknown) => {
-      calls.push({ slug, args });
+    executeMeta: async (slug: string, args: unknown, executeOptions?: unknown) => {
+      calls.push({ slug, args, options: executeOptions });
+      const nextError = executionErrors.shift();
+      if (nextError) throw nextError;
       if (options.executeError) throw options.executeError;
       return (
         options.result ?? {
@@ -98,13 +102,7 @@ function setup(
     clerkUserId: "user_one",
     env: { COMPOSIO_TOOLKITS: "gmail" },
     registry,
-    continuationStore: options.store
-      ? {
-          get: async () => undefined,
-          delete: async () => undefined,
-          put: options.store.put
-        }
-      : undefined,
+    continuationStore: options.store,
     createSession: async (_client, userId, _env, access) => {
       accessCalls.push({ userId, access });
       return { userId: options.sessionUserId ?? userId, session: fakeSession };
@@ -316,13 +314,21 @@ test("stores input-required state privately and returns only a continuation ID",
     },
     requestState: { opaque: "provider-private-state" }
   });
+  const continuationMap = new Map<string, SessionAdapterContinuation>();
+  const store: SessionAdapterContinuationStore = {
+    get: async (key) => continuationMap.get(key),
+    put: async (key, value) => {
+      saved = value;
+      continuationMap.set(key, value);
+    },
+    delete: async (key) => {
+      continuationMap.delete(key);
+    },
+    withLock: async (_key, operation) => operation()
+  };
   const { deps, calls } = setup({
-    executeError: inputError,
-    store: {
-      put: async (_key, value) => {
-        saved = value;
-      }
-    }
+    executeErrors: [inputError],
+    store
   });
   const result = await executeDiscoveredAction(deps, TOOL.slug, {
     query: "from:github"
@@ -338,6 +344,71 @@ test("stores input-required state privately and returns only a continuation ID",
   assert.equal(saved?.ownerUserId, "user_one");
   assert.equal(saved?.workflowSessionId, "trs_workflow_12345678");
   assert.equal(calls.length, 1);
+});
+
+test("resumes input-required requests once in the original session", async () => {
+  const inputError = Object.assign(new Error("private SDK error"), {
+    name: "ComposioToolInputRequiredError",
+    inputRequests: {
+      recipient: {
+        type: "text",
+        message: "Who should receive this?",
+        requestedSchema: { type: "string" }
+      }
+    },
+    requestState: { opaque: "provider-private-state" }
+  });
+  const continuationMap = new Map<string, SessionAdapterContinuation>();
+  const store: SessionAdapterContinuationStore = {
+    get: async (key) => continuationMap.get(key),
+    put: async (key, value) => {
+      continuationMap.set(key, value);
+    },
+    delete: async (key) => {
+      continuationMap.delete(key);
+    },
+    withLock: async (_key, operation) => operation()
+  };
+  const { deps, calls } = setup({ executeErrors: [inputError], store });
+  const first = await executeDiscoveredAction(deps, TOOL.slug, {
+    query: "from:github"
+  });
+  assert.equal(first.status, "input_required");
+  if (first.status !== "input_required") {
+    throw new Error("Expected an input-required result");
+  }
+
+  const resumed = await resumeDiscoveredAction(deps, first.continuationId, {
+    recipient: {
+      action: "accept",
+      content: { value: "person@example.com" }
+    }
+  });
+  assert.equal(resumed.status, "completed");
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1]?.options, {
+    inputResponses: {
+      recipient: {
+        action: "accept",
+        content: { value: "person@example.com" }
+      }
+    },
+    requestState: { opaque: "provider-private-state" }
+  });
+  assert.equal(continuationMap.size, 0);
+
+  await assert.rejects(
+    resumeDiscoveredAction(deps, first.continuationId, {
+      recipient: {
+        action: "accept",
+        content: { value: "person@example.com" }
+      }
+    }),
+    (error: unknown) =>
+      error instanceof ComposioSetupError &&
+      error.code === "invalid_continuation"
+  );
+  assert.equal(calls.length, 2);
 });
 
 test("rejects a malformed multi-execute result", async () => {
