@@ -287,6 +287,7 @@ async function saveInputRequired(
     toolSlug: tool.slug,
     toolkit: tool.toolkit,
     arguments: arguments_,
+    inputSchema: tool.inputSchema ?? {},
     requestState: required.requestState,
     inputRequests: requests,
     expiresAt: Date.now() + CONTINUATION_TTL_MS
