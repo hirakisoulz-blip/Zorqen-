@@ -478,7 +478,6 @@ test("falls back to the raw tool-list endpoint when single schema retrieval fail
   assert.equal(result.schemas[0]?.schemaAvailable, true);
   assert.deepEqual(result.schemas[0]?.inputSchema, full);
   assert.deepEqual(calls.retrieveTools, [["GOOGLECALENDAR_CREATE_EVENT"]]);
-  assert.deepEqual(calls.retrieveTools, [["GOOGLECALENDAR_CREATE_EVENT"]]);
 });
 
 test("falls back when the single-tool endpoint returns metadata without a schema", async () => {
@@ -518,7 +517,6 @@ test("falls back when the single-tool endpoint returns metadata without a schema
   assert.deepEqual(result.failedSlugs, []);
   assert.equal(result.schemas[0]?.schemaAvailable, true);
   assert.deepEqual(result.schemas[0]?.inputSchema, full);
-  assert.deepEqual(calls.retrieveTools, [["GOOGLECALENDAR_CREATE_EVENT"]]);
   assert.deepEqual(calls.retrieveTools, [["GOOGLECALENDAR_CREATE_EVENT"]]);
 });
 
