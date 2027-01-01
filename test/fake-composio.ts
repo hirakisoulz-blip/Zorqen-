@@ -207,7 +207,8 @@ export function createFakeClient(options: FakeOptions = {}) {
           if (!item) continue;
           tool_schemas[value] = {
             slug: item.slug,
-            toolkit: (item.toolkit as Record<string, unknown> | undefined)?.slug,
+            toolkit: (item.toolkit as Record<string, unknown> | undefined)
+              ?.slug,
             description: item.description,
             input_schema: item.inputParameters ?? item.input_parameters
           };
@@ -226,27 +227,34 @@ export function createFakeClient(options: FakeOptions = {}) {
           rows[0] && typeof rows[0] === "object"
             ? (rows[0] as Record<string, unknown>)
             : {};
-        const toolSlug = typeof item.tool_slug === "string" ? item.tool_slug : "";
+        const toolSlug =
+          typeof item.tool_slug === "string" ? item.tool_slug : "";
         const toolArgs =
           item.arguments && typeof item.arguments === "object"
             ? (item.arguments as Record<string, unknown>)
             : {};
-        const result = await session.execute(toolSlug, toolArgs, executeOptions);
+        const result = await session.execute(
+          toolSlug,
+          toolArgs,
+          executeOptions
+        );
         return {
           resultType: result.resultType,
           ...(result.blockReason ? { blockReason: result.blockReason } : {}),
           data: {
-            results: [{
-              tool_slug: toolSlug,
-              index: 0,
-              response: {
-                resultType: result.resultType,
-                successful: result.resultType === "completed",
-                data: result.data,
-                error: result.error
-              },
-              ...(result.error ? { error: result.error } : {})
-            }],
+            results: [
+              {
+                tool_slug: toolSlug,
+                index: 0,
+                response: {
+                  resultType: result.resultType,
+                  successful: result.resultType === "completed",
+                  data: result.data,
+                  error: result.error
+                },
+                ...(result.error ? { error: result.error } : {})
+              }
+            ],
             total_count: 1,
             success_count: result.resultType === "completed" ? 1 : 0,
             error_count: result.resultType === "completed" ? 0 : 1

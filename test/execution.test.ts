@@ -442,7 +442,8 @@ test("runs one discovered read action with the exact arguments", async () => {
   });
   assert.equal(calls.execute.length, 1);
   assert.equal(
-    calls.meta.filter((call) => call.slug === "COMPOSIO_MULTI_EXECUTE_TOOL").length,
+    calls.meta.filter((call) => call.slug === "COMPOSIO_MULTI_EXECUTE_TOOL")
+      .length,
     1
   );
   const multiCall = calls.meta.find(
@@ -2369,5 +2370,7 @@ test("the execution modules use multi-execute without proxy or direct tools.exec
     new URL("../src/execution.ts", import.meta.url),
     "utf8"
   );
-  assert.ok(executionSource.includes('executeMeta("COMPOSIO_MULTI_EXECUTE_TOOL"'));
+  assert.ok(
+    executionSource.includes('executeMeta("COMPOSIO_MULTI_EXECUTE_TOOL"')
+  );
 });

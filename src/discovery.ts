@@ -273,7 +273,9 @@ function record(value: unknown): MetaRecord {
     ? (value as MetaRecord)
     : {};
 }
-function array(value: unknown): unknown[] { return Array.isArray(value) ? value : []; }
+function array(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
 function completedMetaData(result: unknown): MetaRecord {
   const envelope = record(result);
   if (envelope.resultType !== "completed") {
@@ -283,15 +285,18 @@ function completedMetaData(result: unknown): MetaRecord {
     );
   }
   const data = record(envelope.data);
-  return Object.keys(record(data.data)).length > 0 && !Array.isArray(data.results)
+  return Object.keys(record(data.data)).length > 0 &&
+    !Array.isArray(data.results)
     ? record(data.data)
     : data;
 }
-function normaliseSearchMetaData(
-  value: MetaRecord
-): { response: SearchResponse; workflowSessionId: string } {
+function normaliseSearchMetaData(value: MetaRecord): {
+  response: SearchResponse;
+  workflowSessionId: string;
+} {
   const session = record(value.session);
-  const id = value.session_id ?? value.sessionId ?? session.session_id ?? session.id;
+  const id =
+    value.session_id ?? value.sessionId ?? session.session_id ?? session.id;
   if (typeof id !== "string" || !id.trim()) {
     throw new ComposioSetupError(
       "discovery_failed",
@@ -313,7 +318,8 @@ function normaliseSearchMetaData(
     toolSchemas[rawSlug] = {
       ...item,
       toolkit: item.toolkit ?? item.toolkit_slug,
-      inputSchema: item.inputSchema ?? item.input_schema ?? item.input_parameters,
+      inputSchema:
+        item.inputSchema ?? item.input_schema ?? item.input_parameters,
       outputSchema: item.outputSchema ?? item.output_schema
     };
   }
@@ -508,7 +514,8 @@ export async function getFullToolSchema(
   sessionStore?: ComposioSessionStore
 ): Promise<DiscoveredTool | null> {
   const toolkits = allowlistFromEnv(env);
-  if (!isSafeToolSlug(entry.slug) || !toolkits.includes(entry.toolkit)) return null;
+  if (!isSafeToolSlug(entry.slug) || !toolkits.includes(entry.toolkit))
+    return null;
   const workflowSessionId = registry.getWorkflowSessionId();
   if (!workflowSessionId) return null;
   try {
@@ -545,7 +552,8 @@ export async function getFullToolSchema(
     );
     if (!inputSchema) return null;
     const reportedSlug = schema.slug ?? schema.tool_slug ?? entry.slug;
-    const reportedToolkit = schema.toolkit ?? schema.toolkit_slug ?? entry.toolkit;
+    const reportedToolkit =
+      schema.toolkit ?? schema.toolkit_slug ?? entry.toolkit;
     if (
       reportedSlug !== entry.slug ||
       normaliseToolkitIdentifier(reportedToolkit) !==
@@ -556,7 +564,8 @@ export async function getFullToolSchema(
     return {
       ...entry,
       description:
-        entry.description || shortText(schema.description, MAX_DESCRIPTION_LENGTH),
+        entry.description ||
+        shortText(schema.description, MAX_DESCRIPTION_LENGTH),
       inputSchema,
       schemaAvailable: true
     };

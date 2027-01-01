@@ -607,7 +607,8 @@ function multiExecuteArguments(
 ): Record<string, unknown> {
   return {
     tools: [{ tool_slug: toolSlug, arguments: args }],
-    thought: "Execute the single user-requested action after Zorqen policy checks.",
+    thought:
+      "Execute the single user-requested action after Zorqen policy checks.",
     sync_response_to_workbench: false,
     current_step: "EXECUTING_ACTION",
     current_step_metric: "1/1 actions",
@@ -650,7 +651,9 @@ function extractMultiExecuteResult(data: unknown, toolSlug: string): unknown {
   // under results[].response. Accept the flat shape too for SDK compatibility,
   // but never infer success from the outer meta-tool's resultType alone.
   const response =
-    row.response && typeof row.response === "object" && !Array.isArray(row.response)
+    row.response &&
+    typeof row.response === "object" &&
+    !Array.isArray(row.response)
       ? (row.response as Record<string, unknown>)
       : row;
   if (response.successful !== true) {
@@ -892,10 +895,17 @@ export async function runAppTool(
       "The app workflow expired. Search for the action again before running it."
     );
   }
-  const metaArguments = multiExecuteArguments(toolSlug, args, workflowSessionId);
+  const metaArguments = multiExecuteArguments(
+    toolSlug,
+    args,
+    workflowSessionId
+  );
   let result: Awaited<ReturnType<typeof session.executeMeta>>;
   try {
-    result = await session.executeMeta("COMPOSIO_MULTI_EXECUTE_TOOL", metaArguments);
+    result = await session.executeMeta(
+      "COMPOSIO_MULTI_EXECUTE_TOOL",
+      metaArguments
+    );
   } catch (error) {
     // Composio guarantees that an input-required call has not executed. Keep
     // its opaque state server-side and expose only a random continuation ID.

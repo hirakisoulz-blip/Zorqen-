@@ -1073,56 +1073,53 @@ test("discovery is only configured with a key and a valid allowlist", () => {
   );
 });
 
-test(
-  "normalises Composio SDK display metadata and snake-case schema responses",
-  async () => {
-    const full = {
-      type: "object",
-      properties: { to: { type: "string" }, body: { type: "string" } },
-      required: ["to", "body"]
-    };
-    const { client } = createFakeClient({
-      searchTools: [
-        { ...GMAIL_TOOL, inputSchema: undefined, schemaRefOnly: true }
-      ]
-    });
-    const registry = new DiscoveryRegistry("user_one");
-    await searchAppTools(client, "user_one", "send an email", env(), registry);
+test("normalises Composio SDK display metadata and snake-case schema responses", async () => {
+  const full = {
+    type: "object",
+    properties: { to: { type: "string" }, body: { type: "string" } },
+    required: ["to", "body"]
+  };
+  const { client } = createFakeClient({
+    searchTools: [
+      { ...GMAIL_TOOL, inputSchema: undefined, schemaRefOnly: true }
+    ]
+  });
+  const registry = new DiscoveryRegistry("user_one");
+  await searchAppTools(client, "user_one", "send an email", env(), registry);
 
-    const tools = (
-      client as unknown as {
-        tools: {
-          getRawComposioToolBySlug: (slug: string) => Promise<unknown>;
-          getRawComposioTools: (query: { tools: string[] }) => Promise<unknown>;
-        };
+  const tools = (
+    client as unknown as {
+      tools: {
+        getRawComposioToolBySlug: (slug: string) => Promise<unknown>;
+        getRawComposioTools: (query: { tools: string[] }) => Promise<unknown>;
+      };
+    }
+  ).tools;
+  tools.getRawComposioToolBySlug = async (slug) => ({
+    slug,
+    toolkit: { name: "Gmail" }
+  });
+  tools.getRawComposioTools = async () => ({
+    items: [
+      {
+        slug: "GMAIL_SEND_EMAIL",
+        toolkit: { name: "Gmail" },
+        input_parameters: full
       }
-    ).tools;
-    tools.getRawComposioToolBySlug = async (slug) => ({
-      slug,
-      toolkit: { name: "Gmail" }
-    });
-    tools.getRawComposioTools = async () => ({
-      items: [
-        {
-          slug: "GMAIL_SEND_EMAIL",
-          toolkit: { name: "Gmail" },
-          input_parameters: full
-        }
-      ]
-    });
+    ]
+  });
 
-    const result = await getAppToolSchemas(
-      client,
-      "user_one",
-      ["GMAIL_SEND_EMAIL"],
-      env(),
-      registry
-    );
-    assert.deepEqual(result.failedSlugs, []);
-    assert.equal(result.schemas[0]?.schemaAvailable, true);
-    assert.deepEqual(result.schemas[0]?.inputSchema, full);
-  }
-);
+  const result = await getAppToolSchemas(
+    client,
+    "user_one",
+    ["GMAIL_SEND_EMAIL"],
+    env(),
+    registry
+  );
+  assert.deepEqual(result.failedSlugs, []);
+  assert.equal(result.schemas[0]?.schemaAvailable, true);
+  assert.deepEqual(result.schemas[0]?.inputSchema, full);
+});
 
 test("keeps useful schemas larger than the old 12 KB cutoff", async () => {
   const inputSchema = {
