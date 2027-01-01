@@ -264,14 +264,17 @@ export class DiscoveryRegistry {
     }
   }
 
-  remember(tools: DiscoveredTool[]): void {
+  remember(
+    tools: DiscoveredTool[],
+    workflowSessionId: string | null = this.workflowSessionId
+  ): void {
     for (const tool of tools) {
       // Re-insert so the oldest entry is always first for eviction.
       this.entries.delete(tool.slug);
       this.workflowSessionIds.delete(tool.slug);
       this.entries.set(tool.slug, tool);
-      if (this.workflowSessionId) {
-        this.workflowSessionIds.set(tool.slug, this.workflowSessionId);
+      if (workflowSessionId) {
+        this.workflowSessionIds.set(tool.slug, workflowSessionId);
       }
       if (this.entries.size > MAX_REGISTRY_ENTRIES) {
         const oldest = this.entries.keys().next().value;
@@ -748,7 +751,7 @@ export async function getAppToolSchemas(
         sessionStore
       );
       if (repaired) {
-        registry.remember([repaired]);
+        registry.remember([repaired], workflowSessionId);
         entry = repaired;
       } else {
         failedSlugs.push(slug);
