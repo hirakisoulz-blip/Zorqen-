@@ -13,11 +13,7 @@ import { isToolUIPart, type UIMessage } from "ai";
 import type { ChatAgent, ConversationAgent } from "./server";
 import { formatLocalDateTimeWithOffset } from "./automations";
 import { ActivityCard, ApprovalCard } from "./chat-parts";
-import {
-  cleanAnswer,
-  failureMessage,
-  isVisibleChatPart,
-} from "./presentation";
+import { cleanAnswer, failureMessage, isVisibleChatPart } from "./presentation";
 import {
   Badge,
   Button,
@@ -1459,7 +1455,7 @@ function Chat() {
                         isToolUIPart(part) &&
                         (part.state === "output-error" ||
                           failureMessage(
-                            (part as { output?: unknown }).output,
+                            (part as { output?: unknown }).output
                           ) !== null)
                     );
 
