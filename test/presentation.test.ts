@@ -14,7 +14,6 @@ import {
   cleanAnswer,
   failureMessage,
   friendlyError,
-  failureMessage,
   hasInternalDetail,
   isVisibleChatPart,
   progressMessage,
