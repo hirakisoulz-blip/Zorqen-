@@ -1169,7 +1169,12 @@ test("accepts opaque provider-issued workflow session IDs", () => {
 });
 
 test("rejects empty, oversized, or control-character workflow session IDs", () => {
-  for (const sessionId of ["", "   ", "x".repeat(513), "trs_bad\nvalue"]) {
+  for (const sessionId of [
+    "",
+    "   ",
+    "x".repeat(513),
+    "trs_bad\nvalue"
+  ]) {
     const registry = new DiscoveryRegistry("user_one");
     assert.equal(
       codeOf(() => registry.setWorkflowSessionId(sessionId)),
