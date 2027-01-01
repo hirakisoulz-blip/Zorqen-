@@ -16,7 +16,7 @@ import { ActivityCard, ApprovalCard } from "./chat-parts";
 import {
   cleanAnswer,
   failureMessage,
-  isVisibleChatPart
+  isVisibleChatPart,
 } from "./presentation";
 import {
   Badge,
@@ -1459,7 +1459,7 @@ function Chat() {
                         isToolUIPart(part) &&
                         (part.state === "output-error" ||
                           failureMessage(
-                            (part as { output?: unknown }).output
+                            (part as { output?: unknown }).output,
                           ) !== null)
                     );
 
