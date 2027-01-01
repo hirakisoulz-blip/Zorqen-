@@ -182,7 +182,7 @@ test("missing API key fails closed", () => {
 
 // ── Identity ──────────────────────────────────────────────────────────
 
-test("derives a namespaced Composio identity from the Clerk user", () => {
+test("uses the exact Clerk user ID as the Composio identity", () => {
   assert.equal(composioUserId("user_2abcDEF123"), "user_2abcDEF123");
 });
 
@@ -246,7 +246,7 @@ test("accepts exactly the IDs the chat mapping accepts", () => {
     }
     assert.equal(composioAccepts, chatAccepts, JSON.stringify(value));
     if (chatAccepts) {
-      assert.equal(composioUserId(value), `${value}`);
+      assert.equal(composioUserId(value), value);
     }
   }
 });
@@ -256,7 +256,7 @@ test("hyphen and underscore never collapse in Composio identities", () => {
   const names = ids.map((id) => composioUserId(id));
   assert.equal(new Set(names).size, ids.length);
   for (const [index, id] of ids.entries()) {
-    assert.equal(names[index], `${id}`);
+    assert.equal(names[index], id);
   }
 });
 
