@@ -187,7 +187,7 @@ export function createFakeClient(options: FakeOptions = {}) {
         const found = await session.search({ query, toolkits: allowed });
         return {
           resultType: "completed",
-          data: { ...found, session_id: "workflow_test" }
+          data: { data: found, session_id: "workflow_test" }
         };
       }
       if (slug === "COMPOSIO_GET_TOOL_SCHEMAS") {
