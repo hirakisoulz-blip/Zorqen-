@@ -23,7 +23,13 @@ test("validates standard composition keywords and preserves values unchanged", (
       query: {
         allOf: [
           { type: "string", minLength: 3 },
-          { anyOf: [{ type: "string", pattern: "@" }, { type: "string", pattern: "github" }] }
+          { type: "string", pattern: "github" }
+        ]
+      },
+      source: {
+        anyOf: [
+          { type: "string", const: "github" },
+          { type: "string", const: "notifications" }
         ]
       },
       limit: { type: "integer", minimum: 1, maximum: 10 }
@@ -31,7 +37,7 @@ test("validates standard composition keywords and preserves values unchanged", (
     required: ["query"],
     additionalProperties: false
   };
-  const input = { query: "github notifications", limit: 5 };
+  const input = { query: "github notifications", source: "github", limit: 5 };
   const result = validateExecutionArguments(schema, input);
   assert.deepEqual(result, input);
   assert.equal(result, input, "the original argument object is preserved");
