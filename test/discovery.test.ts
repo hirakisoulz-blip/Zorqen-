@@ -415,7 +415,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
   assert.deepEqual(result.failedSlugs, []);
   assert.equal(result.schemas[0]?.schemaAvailable, true);
   assert.deepEqual(result.schemas[0]?.inputSchema, full);
-  assert.deepEqual(calls.retrieveTool, ["GMAIL_SEND_EMAIL"]);
+  assert.deepEqual(calls.retrieveTools, [["GMAIL_SEND_EMAIL"]]);
   assert.ok(
     calls.meta.some((call) => call.slug === "COMPOSIO_GET_TOOL_SCHEMAS")
   );
@@ -437,7 +437,7 @@ test("a schema reference is filled from the read-only catalogue", async () => {
     env(),
     registry
   );
-  assert.equal(calls.retrieveTool.length, 1);
+  assert.equal(calls.retrieveTools.length, 1);
 });
 
 test("falls back to the raw tool-list endpoint when single schema retrieval fails", async () => {
@@ -477,7 +477,7 @@ test("falls back to the raw tool-list endpoint when single schema retrieval fail
   assert.deepEqual(result.failedSlugs, []);
   assert.equal(result.schemas[0]?.schemaAvailable, true);
   assert.deepEqual(result.schemas[0]?.inputSchema, full);
-  assert.deepEqual(calls.retrieveTool, ["GOOGLECALENDAR_CREATE_EVENT"]);
+  assert.deepEqual(calls.retrieveTools, [["GOOGLECALENDAR_CREATE_EVENT"]]);
   assert.deepEqual(calls.retrieveTools, [["GOOGLECALENDAR_CREATE_EVENT"]]);
 });
 
