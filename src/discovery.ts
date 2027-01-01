@@ -283,11 +283,19 @@ function normaliseSearchMetaData(value: MetaRecord): { response: SearchResponse;
   if (typeof id !== "string" || !id.trim()) {
     throw new ComposioSetupError("discovery_failed", "Composio did not return a workflow session. Please search again.");
   }
-  const rawSchemas = record(value.toolSchemas ?? value.tool_schemas);
+  const rawSchemaValue = value.toolSchemas ?? value.tool_schemas;
+  const rawSchemas = record(rawSchemaValue);
+  const schemaEntries = Array.isArray(rawSchemaValue)
+    ? rawSchemaValue.map((item) => {
+        const schema = record(item);
+        return [schema.slug ?? schema.tool_slug, item] as const;
+      })
+    : Object.entries(rawSchemas);
   const toolSchemas: Record<string, unknown> = {};
-  for (const [slug, raw] of Object.entries(rawSchemas)) {
+  for (const [rawSlug, raw] of schemaEntries) {
+    if (typeof rawSlug !== "string") continue;
     const item = record(raw);
-    toolSchemas[slug] = {
+    toolSchemas[rawSlug] = {
       ...item,
       toolkit: item.toolkit ?? item.toolkit_slug,
       inputSchema: item.inputSchema ?? item.input_schema ?? item.input_parameters,
@@ -485,8 +493,17 @@ export async function getFullToolSchema(
       session_id: workflowSessionId
     });
     const data = completedMetaData(result);
-    const schemas = record(data.tool_schemas ?? data.toolSchemas ?? data.schemas);
-    const candidate = schemas[entry.slug] ?? array(data.tools).find((item) => record(item).slug === entry.slug);
+    const schemaValue = data.tool_schemas ?? data.toolSchemas ?? data.schemas;
+    const schemas = record(schemaValue);
+    const schemaList = array(schemaValue).length
+      ? array(schemaValue)
+      : array(data.tools);
+    const candidate =
+      schemas[entry.slug] ??
+      schemaList.find((item) => {
+        const schema = record(item);
+        return (schema.slug ?? schema.tool_slug) === entry.slug;
+      });
     const schema = record(candidate);
     const inputSchema = boundedSchema(schema.input_schema ?? schema.inputSchema ?? schema.input_parameters ?? schema.inputParameters);
     if (!inputSchema) return null;
