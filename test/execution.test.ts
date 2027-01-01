@@ -240,6 +240,9 @@ function toolFor(
   registry: DiscoveryRegistry,
   toolkits: string
 ): RunToolLike {
+  if (!registry.getWorkflowSessionId()) {
+    registry.setWorkflowSessionId("workflow_test");
+  }
   const tools = createExecutionTools({
     env: fullEnv(toolkits),
     clerkUserId: "user_one",
