@@ -72,7 +72,7 @@ const GMAIL_POLICY: ToolkitPolicy = {
     GMAIL_SEND_EMAIL: "write",
     GMAIL_REPLY_TO_THREAD: "write",
     GMAIL_FORWARD_EMAIL: "write",
-    // Sole Stage 3I write exception; the chat approval gate is mandatory.
+    // Permitted direct write under the shared execution classifier.
     GMAIL_CREATE_EMAIL_DRAFT: "write",
     GMAIL_SEND_DRAFT: "write",
     GMAIL_ADD_LABEL_TO_EMAIL: "write",
@@ -150,10 +150,9 @@ const GOOGLECALENDAR_POLICY: ToolkitPolicy = {
 /**
  * GitHub: read-only profile.
  *
- * Only the exact repository, issue, pull-request, commit, branch and tree
- * reads below can execute without approval. Creating a pull request is the
- * sole approval-gated GitHub write. Other writes, destructive and unknown
- * actions remain refused.
+ * The exact reads below are exposed through the read-only helper list.
+ * Non-destructive writes are handled separately by the shared execution
+ * classifier; destructive and unknown actions remain refused.
  */
 const GITHUB_POLICY: ToolkitPolicy = {
   toolkit: "github",
@@ -298,7 +297,9 @@ export function executableToolkits(
     .filter(
       (policy) =>
         policy.executionEnabled &&
-        Object.values(policy.tools).some((kind) => kind === "read" || kind === "write")
+        Object.values(policy.tools).some(
+          (kind) => kind === "read" || kind === "write"
+        )
     )
     .map((policy) => policy.toolkit);
 }
