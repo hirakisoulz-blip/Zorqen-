@@ -518,7 +518,7 @@ test("falls back when the single-tool endpoint returns metadata without a schema
   assert.deepEqual(result.failedSlugs, []);
   assert.equal(result.schemas[0]?.schemaAvailable, true);
   assert.deepEqual(result.schemas[0]?.inputSchema, full);
-  assert.deepEqual(calls.retrieveTool, ["GOOGLECALENDAR_CREATE_EVENT"]);
+  assert.deepEqual(calls.retrieveTools, [["GOOGLECALENDAR_CREATE_EVENT"]]);
   assert.deepEqual(calls.retrieveTools, [["GOOGLECALENDAR_CREATE_EVENT"]]);
 });
 
@@ -541,7 +541,7 @@ test("a missing full schema is reported safely", async () => {
   assert.equal(result.schemas[0]?.schemaAvailable, false);
   assert.equal(result.schemas[0]?.inputSchema, undefined);
   assert.deepEqual(result.failedSlugs, ["GMAIL_SEND_EMAIL"]);
-  assert.equal(calls.retrieveTool.length, 1);
+  assert.equal(calls.retrieveTools.length, 1);
   assert.equal(JSON.stringify(result).includes("404"), false);
 });
 
