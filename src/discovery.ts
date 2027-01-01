@@ -230,14 +230,19 @@ function normaliseRawTool(
   value: unknown,
   entry: DiscoveredTool,
   toolkits: string[]
-): { tool: Record<string, unknown>; inputSchema: Record<string, unknown> } | null {
+): {
+  tool: Record<string, unknown>;
+  inputSchema: Record<string, unknown>;
+} | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const tool = value as Record<string, unknown>;
   if (tool.slug !== entry.slug) return null;
 
   const toolkitValue = tool.toolkit;
   const toolkitRecord =
-    toolkitValue && typeof toolkitValue === "object" && !Array.isArray(toolkitValue)
+    toolkitValue &&
+    typeof toolkitValue === "object" &&
+    !Array.isArray(toolkitValue)
       ? (toolkitValue as Record<string, unknown>)
       : undefined;
   const reportedToolkit =
