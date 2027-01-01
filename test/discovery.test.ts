@@ -135,6 +135,11 @@ test("discovers Gmail tools for the signed-in user", async () => {
   assert.equal(result.tools[0]?.schemaAvailable, true);
   assert.deepEqual(result.query, "send an email");
   assert.equal(calls.search[0]?.query, "send an email");
+  assert.equal(calls.meta[0]?.slug, "COMPOSIO_SEARCH_TOOLS");
+  assert.deepEqual(calls.meta[0]?.arguments.queries, [
+    { use_case: "send an email" }
+  ]);
+  assert.equal(calls.meta[0]?.arguments.session_id, undefined);
   assert.equal(registry.get("GMAIL_SEND_EMAIL")?.toolkit, "gmail");
 });
 
@@ -411,6 +416,14 @@ test("a schema reference is filled from the read-only catalogue", async () => {
   assert.equal(result.schemas[0]?.schemaAvailable, true);
   assert.deepEqual(result.schemas[0]?.inputSchema, full);
   assert.deepEqual(calls.retrieveTool, ["GMAIL_SEND_EMAIL"]);
+  assert.ok(
+    calls.meta.some((call) => call.slug === "COMPOSIO_GET_TOOL_SCHEMAS")
+  );
+  const schemaCall = calls.meta.find(
+    (call) => call.slug === "COMPOSIO_GET_TOOL_SCHEMAS"
+  );
+  assert.deepEqual(schemaCall?.arguments.tool_slugs, ["GMAIL_SEND_EMAIL"]);
+  assert.equal(schemaCall?.arguments.session_id, "workflow_test");
   assert.equal(
     JSON.stringify(result).includes("COMPOSIO_GET_TOOL_SCHEMAS"),
     false
