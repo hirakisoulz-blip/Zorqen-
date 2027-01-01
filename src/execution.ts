@@ -55,6 +55,10 @@ import {
 import { projectToolResult } from "./tool-policy";
 import { projectGenericResult } from "./result-projection";
 import {
+  ExecutionSchemaError,
+  validateExecutionArguments
+} from "./execution-core/arguments";
+import {
   type ComposioContinuationStore,
   type ComposioInputContinuation,
   publicInputRequests,
@@ -202,151 +206,34 @@ function isPlainObject(value: unknown): value is UnknownRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function ownValue(object: UnknownRecord, key: string): unknown {
-  return Object.hasOwn(object, key) ? object[key] : undefined;
-}
-
-function schemaTypes(schema: UnknownRecord): string[] {
-  const type = schema.type;
-  if (typeof type === "string") return [type];
-  if (Array.isArray(type)) {
-    return type.filter((item): item is string => typeof item === "string");
-  }
-  return [];
-}
-
-function typeMatches(type: string, value: unknown): boolean {
-  switch (type) {
-    case "string":
-      return typeof value === "string";
-    case "number":
-      return typeof value === "number" && Number.isFinite(value);
-    case "integer":
-      return typeof value === "number" && Number.isInteger(value);
-    case "boolean":
-      return typeof value === "boolean";
-    case "null":
-      return value === null;
-    case "array":
-      return Array.isArray(value);
-    case "object":
-      return isPlainObject(value);
-    default:
-      // An unknown JSON Schema keyword is refused, not ignored.
-      return false;
-  }
-}
-
 /**
- * Copy one value only when it fits the schema and the limits.
- *
- * The copy holds only declared fields, so an undeclared field can never reach
- * the provider. A valid value is never changed or converted.
- */
-function validateValue(
-  schema: unknown,
-  value: unknown,
-  depth: number
-): unknown {
-  if (depth > MAX_ARGUMENT_DEPTH) throw badArguments();
-  if (!isPlainObject(schema)) throw badArguments();
-
-  const types = schemaTypes(schema);
-  if (types.length > 0 && !types.some((type) => typeMatches(type, value))) {
-    throw badArguments();
-  }
-
-  const allowedValues = ownValue(schema, "enum");
-  if (Array.isArray(allowedValues)) {
-    if (!allowedValues.some((entry) => entry === value)) throw badArguments();
-  }
-
-  if (typeof value === "string") {
-    if (value.length > MAX_ARGUMENT_STRING) throw badArguments();
-    return value;
-  }
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw badArguments();
-    return value;
-  }
-  if (typeof value === "boolean" || value === null) return value;
-
-  if (Array.isArray(value)) {
-    if (value.length > MAX_ARGUMENT_ITEMS) throw badArguments();
-    const items = ownValue(schema, "items");
-    if (items === undefined) throw badArguments();
-    return value.map((entry) => validateValue(items, entry, depth + 1));
-  }
-
-  if (isPlainObject(value)) {
-    const keys = Object.keys(value);
-    if (keys.length > MAX_ARGUMENT_KEYS) throw badArguments();
-
-    const properties = ownValue(schema, "properties");
-    const declared = isPlainObject(properties) ? properties : {};
-    const required = ownValue(schema, "required");
-    if (Array.isArray(required)) {
-      for (const name of required) {
-        if (typeof name !== "string") throw badArguments();
-        if (!Object.hasOwn(value, name)) throw badArguments();
-      }
-    }
-
-    const extra = ownValue(schema, "additionalProperties");
-    const copy: UnknownRecord = {};
-
-    for (const key of keys) {
-      if (FORBIDDEN_ARGUMENT_KEYS.has(key)) throw badArguments();
-      if (Object.hasOwn(declared, key)) {
-        copy[key] = validateValue(declared[key], value[key], depth + 1);
-        continue;
-      }
-      // An undeclared field is refused unless the schema names a shape for it.
-      if (isPlainObject(extra)) {
-        copy[key] = validateValue(extra, value[key], depth + 1);
-        continue;
-      }
-      throw badArguments();
-    }
-    return copy;
-  }
-
-  throw badArguments();
-}
-
-/**
- * Check model arguments against the schema this user discovered.
- *
- * The root must be an object schema with declared fields. A tool whose schema
- * cannot be read that closely is not run.
+ * Validate the exact argument object against the exact discovered JSON Schema.
+ * Ajv handles standard composition keywords and local references; values are
+ * not coerced, defaulted, deleted or renamed before execution.
  */
 export function validateToolArguments(
   schema: Record<string, unknown>,
   raw: unknown
 ): UnknownRecord {
-  const value = raw === undefined || raw === null ? {} : raw;
-  if (!isPlainObject(value)) throw badArguments();
-
-  let size = 0;
   try {
-    size = JSON.stringify(value).length;
-  } catch {
+    return validateExecutionArguments(schema, raw, {
+      maxCharacters: MAX_ARGUMENT_CHARACTERS,
+      maxStringLength: MAX_ARGUMENT_STRING,
+      maxArrayItems: MAX_ARGUMENT_ITEMS,
+      maxObjectKeys: MAX_ARGUMENT_KEYS,
+      maxDepth: MAX_ARGUMENT_DEPTH
+    });
+  } catch (error) {
+    if (error instanceof ExecutionSchemaError) {
+      throw new ComposioSetupError(
+        error.code,
+        error.code === "schema_unavailable"
+          ? "This action's input schema cannot be safely checked right now. Nothing was run."
+          : "Those arguments do not match this app action. Nothing was run."
+      );
+    }
     throw badArguments();
   }
-  if (size > MAX_ARGUMENT_CHARACTERS) throw badArguments();
-
-  if (!isPlainObject(schema)) throw badArguments();
-  const properties = ownValue(schema, "properties");
-  if (!isPlainObject(properties)) {
-    throw new ComposioSetupError(
-      "schema_unavailable",
-      "This action does not have a usable input schema right now. Nothing was run."
-    );
-  }
-
-  const checked = validateValue(schema, value, 0);
-  if (!isPlainObject(checked)) throw badArguments();
-  return checked;
 }
 
 // ── Output bounds ─────────────────────────────────────────────────────
