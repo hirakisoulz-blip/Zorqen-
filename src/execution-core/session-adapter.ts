@@ -45,6 +45,7 @@ export interface SessionAdapterContinuation {
   toolSlug: string;
   toolkit: string;
   arguments: Record<string, unknown>;
+  inputSchema: Record<string, unknown>;
   requestState: string;
   inputRequests: Record<string, unknown>;
   expiresAt: number;
