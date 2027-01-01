@@ -17,7 +17,7 @@ import {
   hasInternalDetail,
   isVisibleChatPart,
   progressMessage,
-  slugFromInput,
+  slugFromInput
 } from "../src/presentation.ts";
 import { projectGmailResult } from "../src/result-projection.ts";
 import { projectGitHubResult } from "../src/github-projection.ts";
@@ -144,14 +144,14 @@ test("app failure messages never expose raw validation or provider diagnostics",
     failureMessage({
       error: "invalid_arguments",
       message:
-        "Those arguments are not valid for this app action. Nothing was run.",
+        "Those arguments are not valid for this app action. Nothing was run."
     }),
     "I couldn't use that request. Please ask again in a different way."
   );
   assert.equal(
     failureMessage({
       error: "discovery_failed",
-      message: "raw Composio response with private diagnostic details",
+      message: "raw Composio response with private diagnostic details"
     }),
     "I couldn't search your connected apps right now. Please try again later."
   );
