@@ -523,22 +523,36 @@ export async function resumeDiscoveredAction(
       );
     }
 
-    const tool = deps.registry.get(record.toolSlug);
-    const workflowSessionId = deps.registry.getWorkflowSessionIdForTool(
-      record.toolSlug
-    );
     const allowlist = allowlistFromEnv(deps.env);
+    const tool: DiscoveredTool = {
+      slug: record.toolSlug,
+      toolkit: record.toolkit,
+      description: "",
+      inputSchema: record.inputSchema,
+      knownPitfalls: [],
+      schemaAvailable: true
+    };
     if (
-      !tool ||
-      tool.toolkit !== record.toolkit ||
+      !Number.isFinite(record.expiresAt) ||
       !allowlist.includes(record.toolkit) ||
       !discoveredToolMatchesToolkit(tool) ||
-      executionPermissionFor(tool) !== "read" ||
-      workflowSessionId !== record.workflowSessionId
+      executionPermissionFor(tool) !== "read"
     ) {
       return fail(
         "invalid_continuation",
         "The original app action is no longer available. Search for it again."
+      );
+    }
+    try {
+      validateExecutionArguments(
+        record.inputSchema,
+        record.arguments,
+        { ...DEFAULT_SESSION_ADAPTER_LIMITS, ...deps.limits }
+      );
+    } catch {
+      return fail(
+        "invalid_continuation",
+        "The original app action details could not be confirmed. Search for it again."
       );
     }
 
