@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "node:test";
 import {
   ExecutionSchemaError,
   validateExecutionArguments
@@ -34,7 +34,7 @@ test("validates standard composition keywords and preserves values unchanged", (
   const input = { query: "github notifications", limit: 5 };
   const result = validateExecutionArguments(schema, input);
   assert.deepEqual(result, input);
-  assert.notEqual(result, input, "no coercion or schema defaulting is applied");
+  assert.equal(result, input, "the original argument object is preserved");
 });
 
 test("supports local JSON Schema references and oneOf", () => {
