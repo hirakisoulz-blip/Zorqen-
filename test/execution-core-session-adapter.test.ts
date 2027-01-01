@@ -78,7 +78,8 @@ function setup(
                         from: "GitHub",
                         subject: "GitHub notification",
                         date: "2027-01-01T10:00:00Z",
-                        snippet: "A pull request was updated."
+                        snippet: "A pull request was updated.",
+                        access_token: "private-token-must-not-escape"
                       }
                     ]
                   }
@@ -119,6 +120,7 @@ test("executes one discovered Gmail action through the session meta-tool", async
     max_results: 5
   });
 
+  assert.equal(JSON.stringify(result).includes("private-token"), false);
   assert.deepEqual(result, {
     status: "completed",
     toolSlug: TOOL.slug,
@@ -185,6 +187,21 @@ test("refuses an action when the user's app connection is inactive", async () =>
       error instanceof ComposioSetupError && error.code === "not_connected"
   );
   assert.equal(calls.length, 0);
+});
+
+test("keeps an older workflow when its action schema is refreshed", () => {
+  const registry = new DiscoveryRegistry("user_one");
+  registry.setWorkflowSessionId("trs_original_search");
+  registry.remember([TOOL]);
+  registry.setWorkflowSessionId("trs_newer_search");
+  registry.remember(
+    [{ ...TOOL, description: "Refreshed full schema." }],
+    "trs_original_search"
+  );
+  assert.equal(
+    registry.getWorkflowSessionIdForTool(TOOL.slug),
+    "trs_original_search"
+  );
 });
 
 test("keeps each discovered action bound to its own search workflow", async () => {
