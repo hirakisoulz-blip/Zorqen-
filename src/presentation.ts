@@ -365,8 +365,9 @@ export function failureMessage(output: unknown): string | null {
     return null;
   const record = output as Record<string, unknown>;
   if (typeof record.error !== "string" || !record.error) return null;
-  const message = record.message;
-  if (typeof message === "string" && message.trim()) return message.trim();
+  // Tool messages may contain provider diagnostics or internal validation
+  // details. Never display them directly; map only the stable error code to
+  // neutral, user-facing wording.
   return friendlyError(record.error);
 }
 

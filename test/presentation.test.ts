@@ -139,6 +139,24 @@ test("approval cards describe the action in plain words", () => {
   );
 });
 
+test("app failure messages never expose raw validation or provider diagnostics", () => {
+  assert.equal(
+    failureMessage({
+      error: "invalid_arguments",
+      message:
+        "Those arguments are not valid for this app action. Nothing was run."
+    }),
+    "I couldn't use that request. Please ask again in a different way."
+  );
+  assert.equal(
+    failureMessage({
+      error: "discovery_failed",
+      message: "raw Composio response with private diagnostic details"
+    }),
+    "I couldn't search your connected apps right now. Please try again later."
+  );
+});
+
 test("wrapped app results are unwrapped and never fall back to a generic completion", () => {
   const wrapped = {
     untrustedData: true,

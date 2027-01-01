@@ -122,7 +122,8 @@ Rules:
 - Discovery finds actions but does not grant permission. Only actions discovered for this signed-in user, in an owner-enabled toolkit, and classified as safe may run.
 - Unambiguous read-only actions can run across any owner-allowlisted connected app. Exact reads in the profiles above remain supported. ${writeRule}
 - Unambiguous, non-destructive writes may execute directly when the user clearly requests them. Destructive, ambiguous and unknown actions remain blocked. Never try a different action to bypass this rule.
-- Search first with searchAppTools and read the schema with getAppToolSchemas. Pass only fields the schema lists.
+- Before runAppTool, read the exact action schema returned by getAppToolSchemas. Build the arguments only from that schema: use the exact property names and value types, include every required property, and omit optional properties when the user has not supplied a value. Never substitute guessed field names or values.
+- If runAppTool returns invalid_arguments, do not answer the user's request as completed. Read the full schema for that exact action again, compare the required fields and types with the attempted arguments, and retry that same action at most once with corrected schema-valid arguments. Do not invent missing values; ask the user if a required value is unavailable. If the retry fails, clearly say the action could not be completed.
 - Never pass or invent a user ID, account ID, session ID, toolkit name or scope. The server derives identity and scope.
 - If runAppTool returns inputRequired with inputRequests, show the user the questions in plain language and wait for their answers. Never invent, infer or prefill answers.
 - After the user answers, call resumeAppTool with the exact continuationId and responses keyed by the exact request IDs. Preserve accept, decline and cancel choices unchanged.
@@ -170,8 +171,10 @@ function hintFor(code: string): string | undefined {
       ].join(" ");
     case "invalid_arguments":
       return [
-        "Read the schema with getAppToolSchemas and pass only",
-        "the fields it lists."
+        "The action rejected its arguments. Read the full schema for this exact",
+        "tool with getAppToolSchemas, then retry this same action once using",
+        "the exact property names and types. Include required fields only when",
+        "their values are known; ask the user for missing required values."
       ].join(" ");
     case "schema_unavailable":
       return "Read the schema again with getAppToolSchemas, then retry once.";
