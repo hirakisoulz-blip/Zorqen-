@@ -18,8 +18,6 @@ import { isVerifiedClerkUserId } from "./auth";
 
 // ── Settings ──────────────────────────────────────────────────────────
 
-/** Composio uses the verified Clerk user ID directly as its user ID. */
-
 /** Toolkit slugs are lowercase: a letter, then letters, digits or underscores. */
 const TOOLKIT_SLUG_PATTERN = /^[a-z][a-z0-9_]{1,62}$/;
 
