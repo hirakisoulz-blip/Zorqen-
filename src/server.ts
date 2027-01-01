@@ -697,10 +697,10 @@ If the user asks to schedule a reminder, use the schedule tool. For a local cloc
           }
         })
       },
-      // Sign each approval over its ID, tool call ID, tool name and input
-      // hash, and verify the signature before a tool can run. Without this
-      // secret the SDK cannot verify signatures, so the execution tool also
-      // denies every write on its own.
+      // Sign and verify only AI SDK tools that explicitly request approval
+      // through `needsApproval` (currently the sample calculator). The
+      // Composio app-action tool does not define `needsApproval`, so this
+      // setting does not gate app reads or permitted writes.
       experimental_toolApprovalSecret: this.#toolApprovalSecret(),
       stopWhen: stepCountIs(20),
       abortSignal: options?.abortSignal
