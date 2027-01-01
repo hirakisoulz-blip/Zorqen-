@@ -183,12 +183,12 @@ test("missing API key fails closed", () => {
 // ── Identity ──────────────────────────────────────────────────────────
 
 test("derives a namespaced Composio identity from the Clerk user", () => {
-  assert.equal(composioUserId("user_2abcDEF123"), "zorqen_user_2abcDEF123");
+  assert.equal(composioUserId("user_2abcDEF123"), "user_2abcDEF123");
 });
 
 test("keeps a hyphenated Clerk identity unchanged", () => {
-  assert.equal(composioUserId("user-1"), "zorqen_user-1");
-  assert.equal(composioUserId("user_2ab-cd_9-X"), "zorqen_user_2ab-cd_9-X");
+  assert.equal(composioUserId("user-1"), "user-1");
+  assert.equal(composioUserId("user_2ab-cd_9-X"), "user_2ab-cd_9-X");
 });
 
 test("rejects an invalid or empty Clerk identity", () => {
@@ -246,7 +246,7 @@ test("accepts exactly the IDs the chat mapping accepts", () => {
     }
     assert.equal(composioAccepts, chatAccepts, JSON.stringify(value));
     if (chatAccepts) {
-      assert.equal(composioUserId(value), `zorqen_${value}`);
+      assert.equal(composioUserId(value), `${value}`);
     }
   }
 });
@@ -256,7 +256,7 @@ test("hyphen and underscore never collapse in Composio identities", () => {
   const names = ids.map((id) => composioUserId(id));
   assert.equal(new Set(names).size, ids.length);
   for (const [index, id] of ids.entries()) {
-    assert.equal(names[index], `zorqen_${id}`);
+    assert.equal(names[index], `${id}`);
   }
 });
 
@@ -264,8 +264,8 @@ test("two Clerk users produce two different Composio identities", () => {
   const first = composioUserId("user_alpha");
   const second = composioUserId("user_beta");
   assert.notEqual(first, second);
-  assert.equal(first, "zorqen_user_alpha");
-  assert.equal(second, "zorqen_user_beta");
+  assert.equal(first, "user_alpha");
+  assert.equal(second, "user_beta");
 });
 
 // ── Session scope and isolation ───────────────────────────────────────
@@ -302,8 +302,8 @@ test("each user gets a session under their own identity only", async () => {
   await createUserSession(client, "user_two", env("gmail"));
 
   assert.equal(calls.create.length, 2);
-  assert.equal(calls.create[0]?.userId, "zorqen_user_one");
-  assert.equal(calls.create[1]?.userId, "zorqen_user_two");
+  assert.equal(calls.create[0]?.userId, "user_one");
+  assert.equal(calls.create[1]?.userId, "user_two");
   assert.notEqual(calls.create[0]?.userId, calls.create[1]?.userId);
   // The allowlist comes from the environment, never from a caller argument.
   assert.deepEqual(calls.create[0]?.config.toolkits, ["gmail"]);
@@ -606,9 +606,9 @@ test("loads tools for one user and returns only approved names", async () => {
   });
 
   const result = await loadMetaToolsForUser(client, "user_one", env("gmail"));
-  assert.equal(result.userId, "zorqen_user_one");
+  assert.equal(result.userId, "user_one");
   assert.deepEqual(Object.keys(result.tools), [...ALLOWED_META_TOOLS]);
-  assert.equal(calls.create[0]?.userId, "zorqen_user_one");
+  assert.equal(calls.create[0]?.userId, "user_one");
 });
 
 // ── Connection state mapping ──────────────────────────────────────────
@@ -631,13 +631,13 @@ test("lists allowlisted apps with real connection state only", async () => {
     accounts: [
       {
         id: "ca_1",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "gmail",
         status: "ACTIVE"
       },
       {
         id: "ca_2",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "slack",
         status: "INITIATED"
       }
@@ -660,7 +660,7 @@ test("lists allowlisted apps with real connection state only", async () => {
   assert.equal(apps[0]?.authRequired, true);
   assert.ok(apps[0]?.description.includes("test app"));
   // The status lookup is scoped to the server-derived user.
-  assert.deepEqual(calls.list[0]?.userIds, ["zorqen_user_one"]);
+  assert.deepEqual(calls.list[0]?.userIds, ["user_one"]);
   assert.deepEqual(calls.list[0]?.toolkitSlugs, ["gmail", "slack", "github"]);
 });
 
@@ -669,7 +669,7 @@ test("two Clerk users get isolated connection lists", async () => {
     accounts: [
       {
         id: "ca_a",
-        userId: "zorqen_user_a",
+        userId: "user_a",
         toolkit: "gmail",
         status: "ACTIVE"
       }
@@ -687,7 +687,7 @@ test("an account for a toolkit outside the allowlist is ignored", async () => {
     accounts: [
       {
         id: "ca_gh",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "github",
         status: "ACTIVE"
       }
@@ -707,13 +707,13 @@ test("the strongest state wins when one app has several accounts", async () => {
     accounts: [
       {
         id: "ca_1",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "gmail",
         status: "FAILED"
       },
       {
         id: "ca_2",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "gmail",
         status: "ACTIVE"
       }
@@ -772,7 +772,7 @@ test("the app list carries no identifiers or tokens", async () => {
     accounts: [
       {
         id: "ca_secret",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "gmail",
         status: "ACTIVE"
       }
@@ -785,7 +785,7 @@ test("the app list carries no identifiers or tokens", async () => {
     "ca_secret",
     "auth_config_internal",
     "secret_token",
-    "zorqen_user_one",
+    "user_one",
     "ak_test_key"
   ]) {
     assert.equal(text.includes(leak), false, `leaked ${leak}`);
@@ -813,7 +813,7 @@ test("starts a hosted sign-in for an allowlisted app", async () => {
 
   assert.equal(result.slug, "gmail");
   assert.equal(result.redirectUrl, "https://connect.composio.dev/link/lk_test");
-  assert.equal(calls.create[0]?.userId, "zorqen_user_one");
+  assert.equal(calls.create[0]?.userId, "user_one");
   assert.deepEqual(calls.authorize, [
     {
       toolkit: "gmail",
@@ -881,13 +881,13 @@ test("disconnects the account found for this user only", async () => {
     accounts: [
       {
         id: "ca_a",
-        userId: "zorqen_user_a",
+        userId: "user_a",
         toolkit: "gmail",
         status: "ACTIVE"
       },
       {
         id: "ca_b",
-        userId: "zorqen_user_b",
+        userId: "user_b",
         toolkit: "gmail",
         status: "ACTIVE"
       }
@@ -896,7 +896,7 @@ test("disconnects the account found for this user only", async () => {
 
   const result = await disconnectApp(client, "user_a", "gmail", env("gmail"));
   assert.equal(result.slug, "gmail");
-  assert.deepEqual(calls.list[0]?.userIds, ["zorqen_user_a"]);
+  assert.deepEqual(calls.list[0]?.userIds, ["user_a"]);
   assert.deepEqual(calls.deleted, ["ca_a"]);
 });
 
@@ -905,7 +905,7 @@ test("another user's account id never reaches a delete call", async () => {
     accounts: [
       {
         id: "ca_b",
-        userId: "zorqen_user_b",
+        userId: "user_b",
         toolkit: "gmail",
         status: "ACTIVE"
       }
@@ -938,7 +938,7 @@ test("an app outside the allowlist is never disconnected", async () => {
     accounts: [
       {
         id: "ca_gh",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "github",
         status: "ACTIVE"
       }
@@ -959,7 +959,7 @@ test("a provider failure while disconnecting is safe and typed", async () => {
     accounts: [
       {
         id: "ca_a",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "gmail",
         status: "ACTIVE"
       }
@@ -984,7 +984,7 @@ test("redeems a verifier URI for the signed-in user", async () => {
     accounts: [
       {
         id: "ca_pending",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "gmail",
         status: "INITIALIZING"
       }
@@ -1001,7 +1001,7 @@ test("redeems a verifier URI for the signed-in user", async () => {
   assert.equal(result.slug, "gmail");
   assert.deepEqual(calls.completed, [
     {
-      userId: "zorqen_user_one",
+      userId: "user_one",
       sessionUri: "https://backend.composio.dev/api/v3/session/abc123"
     }
   ]);
@@ -1022,7 +1022,7 @@ test("an invalid or empty verifier URI never reaches the API", async () => {
 
 test("an expired verifier URI reports a safe callback failure", async () => {
   const { client } = createFakeClient({
-    fail: { completeAuth: "404 session expired for user zorqen_other" }
+    fail: { completeAuth: "404 session expired for user other" }
   });
   try {
     await completeAppAuth(
@@ -1036,7 +1036,7 @@ test("an expired verifier URI reports a safe callback failure", async () => {
   } catch (error) {
     assert.ok(error instanceof ComposioSetupError);
     assert.equal(error.code, "callback_failed");
-    assert.ok(!error.message.includes("zorqen_other"));
+    assert.ok(!error.message.includes("other"));
   }
 });
 
@@ -1046,7 +1046,7 @@ test("a verifier URI for a toolkit outside the allowlist is refused", async () =
     accounts: [
       {
         id: "ca_gh",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "github",
         status: "INITIALIZING"
       }
@@ -1111,19 +1111,19 @@ test("a new link removes this user's stale pending accounts", async () => {
     accounts: [
       {
         id: "ca_pending",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "gmail",
         status: "INITIATED"
       },
       {
         id: "ca_failed",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "gmail",
         status: "FAILED"
       },
       {
         id: "ca_other",
-        userId: "zorqen_user_two",
+        userId: "user_two",
         toolkit: "gmail",
         status: "INITIATED"
       }
@@ -1140,7 +1140,7 @@ test("an already connected app is not linked a second time", async () => {
     accounts: [
       {
         id: "ca_live",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "gmail",
         status: "ACTIVE"
       }
@@ -1180,7 +1180,7 @@ test("a replayed verifier URI is refused", async () => {
   const accounts = [
     {
       id: "ca_pending",
-      userId: "zorqen_user_one",
+      userId: "user_one",
       toolkit: "gmail",
       status: "INITIATED"
     }
@@ -1207,7 +1207,7 @@ test("an active account must also appear in this user's session", async () => {
     accounts: [
       {
         id: "ca_live",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "gmail",
         status: "ACTIVE"
       }
@@ -1230,7 +1230,7 @@ test("a pending account can be cancelled without a session entry", async () => {
     accounts: [
       {
         id: "ca_pending",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "gmail",
         status: "INITIATED"
       }
