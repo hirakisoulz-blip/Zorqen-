@@ -156,11 +156,7 @@ test("executes one discovered Gmail action through the session meta-tool", async
   assert.deepEqual(accessCalls, [
     {
       userId: "user_one",
-      access: {
-        toolkits: ["gmail"],
-        tools: { gmail: { enable: [TOOL.slug] } },
-        blockWriteHints: true
-      }
+      access: {}
     }
   ]);
 });
