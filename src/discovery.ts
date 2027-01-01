@@ -200,76 +200,6 @@ function normaliseToolkitIdentifier(value: unknown): string {
     : "";
 }
 
-/** Extract tool records from the SDK list response without trusting its
- * shape. */
-function rawToolEntries(value: unknown): unknown[] {
-  if (Array.isArray(value)) return value;
-  if (!value || typeof value !== "object") return [];
-
-  const record = value as Record<string, unknown>;
-  for (const candidate of [record.items, record.tools]) {
-    if (Array.isArray(candidate)) return candidate;
-  }
-
-  const data = record.data;
-  if (Array.isArray(data)) return data;
-  if (data && typeof data === "object") {
-    const nested = data as Record<string, unknown>;
-    for (const candidate of [nested.items, nested.tools]) {
-      if (Array.isArray(candidate)) return candidate;
-    }
-  }
-  return [];
-}
-
-/**
- * Accept the SDK's documented camelCase shape and API-style snake_case
- * variants. The toolkit mapping from the user's scoped search remains the
- * authority when a raw catalogue record omits toolkit metadata.
- */
-function normaliseRawTool(
-  value: unknown,
-  entry: DiscoveredTool,
-  toolkits: string[]
-): {
-  tool: Record<string, unknown>;
-  inputSchema: Record<string, unknown>;
-} | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const tool = value as Record<string, unknown>;
-  if (tool.slug !== entry.slug) return null;
-
-  const toolkitValue = tool.toolkit;
-  const toolkitRecord =
-    toolkitValue &&
-    typeof toolkitValue === "object" &&
-    !Array.isArray(toolkitValue)
-      ? (toolkitValue as Record<string, unknown>)
-      : undefined;
-  const reportedToolkit =
-    (typeof toolkitValue === "string" ? toolkitValue : undefined) ??
-    (toolkitRecord?.slug || toolkitRecord?.name) ??
-    tool.toolkitSlug ??
-    tool.toolkit_slug;
-  if (
-    reportedToolkit !== undefined &&
-    reportedToolkit !== null &&
-    normaliseToolkitIdentifier(reportedToolkit) !==
-      normaliseToolkitIdentifier(entry.toolkit)
-  ) {
-    return null;
-  }
-  if (!toolkits.includes(entry.toolkit)) return null;
-
-  const inputSchema = boundedSchema(
-    tool.inputParameters ??
-      tool.input_parameters ??
-      tool.inputSchema ??
-      tool.input_schema
-  );
-  return inputSchema ? { tool, inputSchema } : null;
-}
-
 // ── Per-user registry ─────────────────────────────────────────────────
 
 /**
@@ -478,7 +408,7 @@ function mapSearchResponse(
  *
  * The session is created with the server allowlist and the server-derived
  * user ID, so the provider cannot return another user's tools or a toolkit
- * outside the allowlist. Only `session.search()` is called.
+ * outside the allowlist. COMPOSIO_SEARCH_TOOLS is called inside the router session.
  */
 export async function searchAppTools(
   client: ComposioClient,
@@ -532,13 +462,8 @@ export async function searchAppTools(
 }
 
 /**
- * Read the full schema of a discovered tool from the provider catalogue.
- *
- * This uses the public read-only SDK method `tools.getRawComposioToolBySlug`.
- * It returns tool metadata only: no user session, no connection, no execution.
- * The slug must already be in this user's registry, and the tool the provider
- * returns must have the same slug and the same allowlisted toolkit. Anything
- * else is refused.
+ * Read a discovered tool's schema through COMPOSIO_GET_TOOL_SCHEMAS in the
+ * same user-scoped Composio workflow.
  */
 export async function getFullToolSchema(
   client: ComposioClient,
