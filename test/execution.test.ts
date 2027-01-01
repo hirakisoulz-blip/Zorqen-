@@ -609,7 +609,11 @@ test("a completed session envelope trusts resultType even when tool data has a f
     accounts: [ACCOUNT],
     executeResult: {
       resultType: "completed",
-      data: { successful: false, error: "an error described by a fetched record", messages: [] }
+      data: {
+        successful: false,
+        error: "an error described by a fetched record",
+        messages: []
+      }
     }
   });
   const registry = new DiscoveryRegistry("user_one");

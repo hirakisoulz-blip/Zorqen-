@@ -726,34 +726,16 @@ export async function runAppTool(
   let result: Awaited<ReturnType<typeof session.execute>>;
   try {
     result = await session.execute(toolSlug, args);
-  } catch (error) {
-    // Keep diagnostics useful without logging arguments, account/user IDs,
-    // provider messages or connected-app content.
-    console.warn("[zorqen] Composio session execution threw", {
-      toolkit,
-      toolSlug,
-      errorName:
-        error && typeof error === "object" && "name" in error
-          ? String(error.name).slice(0, 80)
-          : "unknown"
-    });
+  } catch {
+    // Transport and authentication errors throw instead of returning a
+    // result envelope. Never retry an uncertain write.
     throw new ComposioSetupError(
       "execution_failed",
       "The app did not return a confirmed result. Check the app before trying again."
     );
   }
 
-  const logId =
-    result && typeof result.logId === "string"
-      ? result.logId.slice(0, 120)
-      : undefined;
-
   if (result?.resultType === "blocked") {
-    console.warn("[zorqen] Composio blocked a session execution", {
-      toolkit,
-      toolSlug,
-      ...(logId ? { logId } : {})
-    });
     throw new ComposioSetupError(
       "not_allowed_action",
       "The app blocked this action, so it was not run."
@@ -761,12 +743,6 @@ export async function runAppTool(
   }
 
   if (result?.resultType === "failed") {
-    console.warn("[zorqen] Composio session execution failed", {
-      toolkit,
-      toolSlug,
-      hasProviderError: typeof result.error === "string" && result.error.length > 0,
-      ...(logId ? { logId } : {})
-    });
     throw new ComposioSetupError(
       "execution_failed",
       "The app reported a failure. Zorqen cannot confirm whether it completed; check the app before trying again."
@@ -776,11 +752,6 @@ export async function runAppTool(
   // Unknown or missing statuses are not success. Do not inspect data fields
   // such as successful: they are tool-specific and not part of the envelope.
   if (result?.resultType !== "completed") {
-    console.warn("[zorqen] Composio returned an unknown execution status", {
-      toolkit,
-      toolSlug,
-      ...(logId ? { logId } : {})
-    });
     throw new ComposioSetupError(
       "execution_failed",
       "The app did not confirm that the action completed. Check the app before trying again."
