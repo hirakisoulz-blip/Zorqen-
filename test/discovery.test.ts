@@ -201,7 +201,7 @@ test("reports which discovered toolkits are connected", async () => {
     accounts: [
       {
         id: "ca_gmail",
-        userId: "zorqen_user_one",
+        userId: "user_one",
         toolkit: "gmail",
         status: "ACTIVE"
       }
@@ -258,7 +258,7 @@ test("the session and search carry only the server allowlist", async () => {
 
   assert.deepEqual(calls.create[0]?.config.toolkits, ["gmail", "slack"]);
   assert.deepEqual(calls.search[0]?.toolkits, ["gmail", "slack"]);
-  assert.equal(calls.create[0]?.userId, "zorqen_user_one");
+  assert.equal(calls.create[0]?.userId, "user_one");
 });
 
 test("a malformed allowlist fails closed before any request", async () => {
@@ -360,7 +360,7 @@ test("one user's discovery results never reach another user", async () => {
   );
   assert.deepEqual(result.schemas, []);
   assert.deepEqual(result.unknownSlugs, ["GMAIL_SEND_EMAIL"]);
-  assert.equal(secondClient.calls.create.at(-1)?.userId, "zorqen_user_two");
+  assert.equal(secondClient.calls.create.at(-1)?.userId, "user_two");
   // The first user's memory is untouched by the second user's request.
   assert.equal(first.get("GMAIL_SEND_EMAIL")?.toolkit, "gmail");
   assert.equal(second.size, 0);
@@ -648,7 +648,7 @@ test("a tool is recovered by search after the registry is lost", async () => {
   assert.equal(result.schemas[0]?.slug, "GITHUB_CREATE_ISSUE");
   assert.equal(result.schemas[0]?.schemaAvailable, true);
   assert.ok(calls.search.length >= 2, "a recovery search happened");
-  assert.equal(calls.create.at(-1)?.userId, "zorqen_user_one");
+  assert.equal(calls.create.at(-1)?.userId, "user_one");
 });
 
 test("recovery is capped and stays inside the allowlist", async () => {
@@ -1048,9 +1048,9 @@ test("a tool call can never pick another user", async () => {
     clerkUserId: "user_two"
   });
 
-  assert.equal(calls.create[0]?.userId, "zorqen_user_one");
+  assert.equal(calls.create[0]?.userId, "user_one");
   assert.equal(
-    calls.create.some((call) => call.userId === "zorqen_user_two"),
+    calls.create.some((call) => call.userId === "user_two"),
     false
   );
 });
