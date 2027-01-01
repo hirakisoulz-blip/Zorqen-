@@ -6,6 +6,7 @@ import {
   allowlistFromEnv,
   composioUserId,
   createUserSession,
+  type SessionAccessOptions
 } from "../composio";
 import { type DiscoveredTool, type DiscoveryRegistry } from "../discovery";
 import {
@@ -340,6 +341,13 @@ export async function executeDiscoveredAction(
   // Reuse the same user-scoped router session that performed discovery.
   // The per-action workflow ID is passed to MULTI_EXECUTE_TOOL below; making
   // a second narrowed Composio session would detach execution from discovery.
+  if (!deps.sessionStore && !deps.createSession) {
+    return fail(
+      "session_failed",
+      "The discovery session could not be restored. Search for the action again."
+    );
+  }
+
   let session: ComposioSession;
   try {
     const createSession = deps.createSession ?? createUserSession;
