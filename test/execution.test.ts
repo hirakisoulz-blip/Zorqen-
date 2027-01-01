@@ -2370,7 +2370,8 @@ test("the execution modules use multi-execute without proxy or direct tools.exec
     new URL("../src/execution.ts", import.meta.url),
     "utf8"
   );
-  assert.ok(
-    executionSource.includes('executeMeta("COMPOSIO_MULTI_EXECUTE_TOOL"')
+  assert.match(
+    executionSource,
+    /executeMeta\(\s*"COMPOSIO_MULTI_EXECUTE_TOOL"/
   );
 });
